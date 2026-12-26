@@ -258,13 +258,15 @@ function regionsFor(g) {
   if (!g || state.route === "detonate") return [];
   return [...new Set((g.findings || []).filter((f) => f.kind === "geography").flatMap((f) => f.regions || []))];
 }
-function paint({ fit = true, reveal = true } = {}) {
+function paint({ fit = true, reveal = true, redraw = false } = {}) {
   const g = current();
   app.dataset.route = state.route;
   app.classList.toggle("doc-mode", ["calibration", "developers"].includes(state.route));
   stage.setLayer("money", state.route === "money");
   if (g) {
-    stage.render(g, { simulation: state.route === "detonate", fitView: fit, reveal });
+    // The map a live run produced names every node, until another incident or view is opened.
+    stage.setLayer("names", state.route === "live" && !state.asOf && state.live.named === state.incidentId);
+    stage.render(g, { simulation: state.route === "detonate", fitView: fit, reveal, redraw });
     stage.setRegions(regionsFor(g));
     applyDim(g);
     if (state.selected && g.nodes.some((n) => n.id === state.selected)) stage.select(state.selected, { focus: false });
@@ -562,8 +564,14 @@ function runLive() {
   state.live = { running: true, events: [], source: null };
   const working = { ...state.cascade, nodes: [...state.cascade.nodes.filter((n) => n.depth === 0)], links: [], findings: [], questions: [], calls: [] };
   let timer = null;
+  let done = false;
+  // A repaint still waiting must not draw the half-built map over the result.
+  const stop = () => {
+    done = true;
+    clearTimeout(timer);
+  };
   const repaint = () => {
-    if (timer) return;
+    if (done || timer) return;
     timer = setTimeout(() => {
       timer = null;
       if (state.incidentId !== id) return;
@@ -620,11 +628,18 @@ function runLive() {
   es.addEventListener("result", (m) => {
     const { graph, change } = JSON.parse(m.data);
     es.close();
+    stop();
     cache.set(id, graph);
     state.live.running = false;
+    state.live.named = id;
+    const row = state.index?.incidents.find((i) => i.id === id);
+    if (row) Object.assign(row, { stats: graph.stats, version: graph.version, generatedAt: graph.generatedAt });
     if (state.incidentId === id) {
       state.cascade = graph;
-      paint({ fit: true, reveal: false });
+      // The incident list, the timeline and every node were drawn from the old map or the partial one.
+      if (["live", "replay", "money"].includes(state.route)) renderLeft();
+      renderTimeline();
+      paint({ fit: true, reveal: false, redraw: true });
       renderRight();
       const added = change?.addedNodes?.length || 0;
       toast(change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
@@ -632,10 +647,11 @@ function runLive() {
   });
   es.onerror = () => {
     es.close();
+    stop();
     if (state.live.running) {
       state.live.running = false;
       log("error", "The stream closed. The last saved cascade is shown.");
-      state.cascade = cache.get(id) || state.cascade;
+      if (state.incidentId === id) state.cascade = cache.get(id) || state.cascade;
       paint({ fit: false });
       renderRight();
     }

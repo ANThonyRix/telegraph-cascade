@@ -604,6 +604,23 @@ svg.icon {
 .node:focus-visible .label {
   opacity: 1;
 }
+/* After a live run every node is named, dimmed ones too. */
+.layer-names .node .label {
+  font-size: 11px;
+}
+.layer-names .node.o-0 .label {
+  font-size: 13px;
+}
+.layer-names .node.dim {
+  opacity: 0.55 !important;
+}
+.layer-names .node.dim .label {
+  opacity: 1 !important;
+}
+.tether {
+  stroke: rgb(210 232 246 / 0.4);
+  stroke-width: 0.8px;
+}
 .leader {
   stroke: rgb(210 232 246 / 0.32);
   stroke-width: calc(0.8px * var(--zk));

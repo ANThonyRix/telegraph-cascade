@@ -21,6 +21,34 @@ const axe = fs.readFileSync("node_modules/axe-core/axe.min.js", "utf8");
 const nodes = (page) => page.locator(".stage .node").count();
 const settle = (page) => page.waitForFunction(() => document.querySelectorAll(".stage .node").length > 3, null, { timeout: 20000 });
 
+// A recorded live run played back to the page, so no miner is called. The screen must end on the result.
+const saved = JSON.parse(fs.readFileSync("public/data/cascades/au-woolworths-dc.json", "utf8"));
+const drawn = saved.nodes.filter((n) => n.kind !== "provider").length;
+const sse = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+const recording = [
+  sse("hello", { transport: "direct-endpoint" }),
+  ...saved.nodes.slice(0, 6).map((node) => sse("node", { node })),
+  ...saved.links.slice(0, 4).map((link) => sse("link", { link })),
+  sse("result", { graph: { ...saved, version: "feedfacecafe" }, change: { addedNodes: [], statusChanges: [], newFindings: [] } }),
+].join("");
+async function liveRun(page) {
+  await page.route(/\/api\/cascade\?.*live=1/, (route) => route.fulfill({ status: 200, contentType: "text/event-stream", body: recording }));
+  await page.goto(`${base}/live?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  await page.getByRole("button", { name: "Investigate now" }).click();
+  await page.waitForTimeout(1500);
+  assert.match(await page.locator(".panel.right").innerText(), /feedfacecafe/i, "the result is still on screen after the run");
+  assert.equal(await nodes(page), drawn, "every node of the result is drawn");
+  assert.equal(await page.locator(".stage .node.label-off").count(), 0, "every node is named");
+  await page.unroute(/\/api\/cascade\?.*live=1/);
+}
+// Pairs of node names that cover each other.
+const clashes = (page) =>
+  page.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".stage .node .label")].map((e) => e.getBoundingClientRect());
+    return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4)).length;
+  });
+
 try {
   for (const theme of ["dark", "light"]) {
     for (const [w, h, mobile] of viewports) {
@@ -121,6 +149,8 @@ try {
         await page.click("#theme-toggle");
         await page.reload({ waitUntil: "domcontentloaded" });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+        await liveRun(page);
+        assert.equal(await clashes(page), 0, "names do not cover each other");
       }
       if (w === 360 && theme === "light") {
         await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
@@ -134,6 +164,8 @@ try {
         await page.locator(".sheet-grip").click();
         await page.waitForTimeout(700);
         assert.ok((await page.locator("#sheet").boundingBox()).height > sheet.height, "tapping the grip opens the sheet");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await liveRun(page);
       }
       assert.deepEqual(errors, [], `${w}x${h} ${theme}: ${errors.join("; ")}`);
       await ctx.close();

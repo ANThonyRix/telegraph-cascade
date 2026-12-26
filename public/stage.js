@@ -47,7 +47,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     linkEls = new Map(),
     selected = null,
     view = { x: 0, y: 0, k: 1 },
-    layers = { infrastructure: false, labels: true, money: false, flow: true };
+    layers = { infrastructure: false, labels: true, money: false, flow: true, names: false };
 
   // ---------- view transform ----------
   // Glyphs, labels and line widths are sized in screen pixels: divide out both the zoom and the viewBox scale.
@@ -307,7 +307,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
 
   /** Draw a cascade. Nodes appear in order of consequence, each order after the last. */
-  function render(g, { reveal = true, fitView = true, simulation = false } = {}) {
+  // `redraw` rebuilds every node and link: after a live run their order, amounts and names may all have changed.
+  function render(g, { reveal = true, fitView = true, simulation = false, redraw = false } = {}) {
     const firstDraw = !graph || graph.incidentId !== g.incidentId || graph.origin !== g.origin;
     graph = g;
     banner.hidden = !simulation;
@@ -322,13 +323,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       if (!pos.has(n.id)) continue;
       keepNodes.add(n.id);
       let e = prevNodes.get(n.id);
-      if (!e || e.dataset.status !== n.status || e.dataset.kind !== n.kind || firstDraw) {
+      if (!e || redraw || e.dataset.status !== n.status || e.dataset.kind !== n.kind || firstDraw) {
         const fresh = drawNode(n);
         fresh.dataset.status = n.status;
         fresh.dataset.kind = n.kind;
         if (e) e.replaceWith(fresh);
         else incoming.push([n, fresh]);
-        if (e && !firstDraw) fresh.classList.add("changed");
+        if (e && !firstDraw && !redraw) fresh.classList.add("changed");
         e = fresh;
       }
       const [x, y] = pos.get(n.id).xy;
@@ -344,14 +345,14 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const l of g.links) {
       if (!pos.has(l.from) || !pos.has(l.to)) continue;
       let e = prevLinks.get(l.id);
-      if (!e || e.dataset.status !== l.status || firstDraw) {
+      if (!e || redraw || e.dataset.status !== l.status || firstDraw) {
         const fresh = drawLink(l, depthOf);
         if (!fresh) continue;
         fresh.dataset.status = l.status;
         if (e) e.replaceWith(fresh);
         else links.append(fresh);
         e = fresh;
-        if (!firstDraw) e.classList.add("entering");
+        if (!firstDraw && !redraw) e.classList.add("entering");
       } else for (const p of e.querySelectorAll("path")) p.setAttribute("d", linkPath(l));
       linkEls.set(l.id, e);
     }
@@ -408,11 +409,15 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         (n.depth ?? 5) * 8;
       const items = [...nodeEls].map(([id, e]) => ({ id, e, n: byId.get(id) })).filter((x) => x.n);
       items.sort((a, b) => prio(b.n, b.e) - prio(a.n, a.e));
+      if (layers.names) return nameAll(items.filter((x) => pos.get(x.id) && x.e.querySelector(".label")));
       const boxes = [];
       for (const { id, e, n } of items) {
         const xy = pos.get(id)?.xy;
         const label = e.querySelector(".label");
         if (!xy || !label) continue;
+        e.querySelector(".tether")?.remove();
+        label.setAttribute("x", 0);
+        label.setAttribute("y", -(radius(n) + 9));
         const sx = ox + s * (view.x + view.k * xy[0]),
           sy = oy + s * (view.y + view.k * xy[1]);
         const r = radius(n) + 9;
@@ -426,6 +431,53 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         boxes.push(dot);
       }
     }, 60);
+  }
+  // Every node gets its name: each label takes the nearest free space, joined to its node by a line when moved away.
+  function nameAll(items) {
+    const { r, s, ox, oy } = viewBoxSize();
+    const inset = insets();
+    const [left, top, right, bottom] = [inset.left, inset.top, r.width - inset.right, r.height - inset.bottom];
+    const at = (id) => [ox + s * (view.x + view.k * pos.get(id).xy[0]), oy + s * (view.y + view.k * pos.get(id).xy[1])];
+    const overlap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    const taken = items.map(({ id, n }) => {
+      const [x, y] = at(id);
+      return [x - radius(n), y - radius(n), x + radius(n), y + radius(n)];
+    });
+    for (const { id, e, n } of items) {
+      const label = e.querySelector(".label");
+      e.querySelector(".tether")?.remove();
+      e.classList.remove("label-off");
+      const [x, y] = at(id);
+      const w = label.getComputedTextLength() + 4,
+        h = n.depth === 0 ? 18 : 14,
+        rad = radius(n);
+      // Above, below, right and left of the node first, then wider and wider circles around it.
+      const spots = [[0, -(rad + 3 + h / 2)], [0, rad + 3 + h / 2], [rad + 4 + w / 2, 0], [-(rad + 4 + w / 2), 0]];
+      for (let d = rad + 16; d <= 460; d += 10)
+        for (let a = 0; a < 20; a++) {
+          const t = (a * Math.PI) / 10 - Math.PI / 2;
+          spots.push([Math.cos(t) * (d + w / 2), Math.sin(t) * d]);
+        }
+      let best = spots[0],
+        box = null,
+        cost = Infinity;
+      for (const [dx, dy] of spots) {
+        const b = [x + dx - w / 2, y + dy - h / 2, x + dx + w / 2, y + dy + h / 2];
+        let c = b[0] < left || b[1] < top || b[2] > right || b[3] > bottom ? 1e6 : 0;
+        for (const t of taken) c += overlap(t, b);
+        if (c < cost) [best, box, cost] = [[dx, dy], b, c];
+        if (!c) break;
+      }
+      taken.push(box);
+      const [dx, dy] = best;
+      label.setAttribute("x", dx.toFixed(1));
+      label.setAttribute("y", (dy + 4).toFixed(1));
+      // The line ends at the nearest point of the label.
+      const ex = Math.max(dx - w / 2, Math.min(0, dx + w / 2)),
+        ey = Math.max(dy - h / 2, Math.min(0, dy + h / 2)),
+        far = Math.hypot(ex, ey);
+      if (far > rad + 8) label.before(svg("line", { class: "tether", x1: (ex / far) * rad, y1: (ey / far) * rad, x2: ex, y2: ey }));
+    }
   }
   function leave(e) {
     if (reduced()) return e.remove();
@@ -501,6 +553,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   function setLayer(name, on) {
     layers[name] = on;
     root.classList.toggle(`layer-${name}`, on);
+    if (name === "names") declutter();
     if (name === "infrastructure" && graph) render(graph, { reveal: false, fitView: false });
   }
   function pulseNode(id) {
