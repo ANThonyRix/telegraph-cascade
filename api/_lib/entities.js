@@ -83,6 +83,11 @@ export function hasName(text, name) {
 
 export const company = (code) => byCode.get(String(code || "").toUpperCase()) || null;
 
+/** Whether a share code, as a miner gives it, is the organisation's own: by its trading name, or the registered name. */
+export function owns(name, code, registered = company(code)?.name) {
+  return listed(name)?.code === code || (!!core(name) && core(name) === core(registered));
+}
+
 /** Best ASX match for an organisation name, or null. Exact core or alias only: no fuzzy guesses. */
 export function listed(name) {
   const c = core(name);

@@ -24,6 +24,7 @@ import { eventStudy } from "./markets.js";
 import { listed, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
+import { owns } from "./entities.js";
 import { INCIDENTS } from "./records.js";
 import { STATUS, stats, strongest, recomputeDepths } from "../../public/core.js";
 
@@ -796,6 +797,7 @@ class Investigation {
         .map((x) => x.trim())
         .filter(Boolean);
       const group = /\(([^)]*)\)/.exec(c.name)?.[1];
+      const ticker = c.ticker && names.length === 1 && owns(names[0], c.ticker) ? c.ticker : null;
       for (const raw of names.length > 1 ? names : [c.name.replace(/\s*\(.*\)/, "")]) {
         const name = /independent grocers/i.test(raw) ? "Metcash" : raw;
         const id = keyOf(name);
@@ -823,7 +825,7 @@ class Investigation {
           kind: "organisation",
           status: "estimated",
           firstSeen: published,
-          ticker: c.ticker && names.length === 1 ? c.ticker : null,
+          ticker,
           tags: ["possible beneficiary"],
           timeline: published ? [{ at: published, status: "estimated", findingId: f.id }] : [],
           money: est ? [{ ...est.amount, sign: 1, measure: est.measure, basis: "estimated", estimatedBy: est.estimatedBy, publishedAt: est.evidence.publishedAt, evidence: est.evidence, findingId: f.id }] : [],
@@ -843,12 +845,12 @@ class Investigation {
         const asx = listed(name);
         if (asx) this.node({ id, industry: asx.industry, marketCap: asx.cap });
         await this.place(id, name.replace(/\s*\(.*\)/, ""), { hint: "AU" });
-        if (c.ticker && names.length === 1) this.marketQuestions(id, c.ticker, name, 1, `${name} is a listed company that may gain displaced demand.`);
-        if (c.ticker && names.length === 1)
+        if (ticker) this.marketQuestions(id, ticker, name, 1, `${name} is a listed company that may gain displaced demand.`);
+        if (ticker)
           this.question({
             capability: "disclosures",
             text: `Has ${name} told the ASX anything since ${this.seed.start}?`,
-            payload: { entity: c.ticker, period: `since ${this.seed.start}` },
+            payload: { entity: ticker, period: `since ${this.seed.start}` },
             about: id,
             depth: 1,
             parent: f.id,
@@ -905,6 +907,11 @@ class Investigation {
     if (!r.ok) return { status: "failed", answer: r.provenance.error };
     const d = readDisclosures(r.data);
     if (!d.listed) return { status: "unanswerable", answer: "Not ASX-listed or not found" };
+    // Asked about a name it does not hold, the miner can answer with another company's code. Nothing of that answer
+    // is used unless the code was the one asked for or belongs to the organisation named.
+    const asked = q.payload.entity;
+    if (d.code && asked !== d.code && !owns(asked, d.code, d.company || undefined))
+      return { status: "unanswerable", answer: `The answer was for ${d.code}, a different company` };
     const info = company(d.code);
     if (this.nodes.has(q.about)) this.node({ id: q.about, ticker: this.nodes.get(q.about).ticker || d.code, industry: info?.industry });
     const originWords = this.seed.name.replace(/ Group$/, "");

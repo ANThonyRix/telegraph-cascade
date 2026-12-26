@@ -160,6 +160,33 @@ test("Follow-up questions come from findings, and media leads need a primary sou
   assert.ok(g.calls.filter((c) => c.transport === "direct-endpoint").every((c) => c.routedThroughTelegraph === false));
 });
 
+test("A share code is kept only when it belongs to the organisation", async () => {
+  const original = globalThis.fetch;
+  const fallback = network([]);
+  const agency = "National Emergency Management Agency";
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (u.searchParams.get("organisation") === "Theta Foods")
+      return json({ result: { query: "impact", reason: "Theta links", relies_on_it: [{ order: 1, organisation: agency, path: [step("Theta Foods", agency, "relief supplies", "2026-03-01")] }], sells_to_it: [] } });
+    if (u.host === "adversarialeval.vercel.app" && body.entity === agency) return json({ filing_count: 0, asx_code: "AU1", company: "THE AGENCY GROUP AUSTRALIA LTD", filings: [], urls: [], verified: true });
+    if (u.host === "telegraph-hub.belgiumcentral.cloudapp.azure.com")
+      return json({ status: "evidence", estimated: [], competitors: [{ name: "Aldi", ticker: "AU1", evidence: [] }, { name: "Coles", ticker: "COL", evidence: [] }] });
+    return fallback(url, opts);
+  };
+  try {
+    const g = await investigate({ ...SEED, name: "Theta Foods", display: "Theta Foods", consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+    const by = (name) => g.nodes.find((n) => n.name === name);
+    assert.ok(!by(agency).ticker, "a government agency does not take a property company's code");
+    assert.notEqual(by(agency).industry, "Real Estate Management & Development");
+    assert.ok(!by("Aldi").ticker, "a code from another miner is checked too");
+    assert.equal(by("Coles").ticker, "COL");
+    assert.equal(g.nodes.some((n) => n.id === "mkt:au1"), false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("Limits stop the investigation and leave the rest visibly deferred", async () => {
   const { g } = await run({ maxCalls: 4 });
   assert.ok(g.calls.filter((c) => c.miner).length <= 4);
