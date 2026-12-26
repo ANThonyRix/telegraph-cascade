@@ -246,6 +246,54 @@ test("Paths, diffs and materiality", async () => {
   assert.equal(isMaterial(diff(g, g)), false);
 });
 
+test("A quote that is not in the cited page lowers the finding and takes its amount off the map", async () => {
+  const claim = "The incident cost Alpha Foods $900 million in sales this half.";
+  const estimate = "Coles picked up an extra $360 million in sales while Acme was offline.";
+  // Each run has its own name and links: the miner client reuses the answer to an identical request.
+  const investigateWith = async (tag, page) => {
+    const original = globalThis.fetch;
+    const fallback = network([]);
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = new URL(url);
+      if (u.searchParams.get("incident"))
+        return json({ result: { reason: "Saved run", rewind: { available: true, as_of: "2026-12-09", relies_on_it: [{ organisation: "Alpha Foods", supplies: "buys chilled freight", quote: "Acme supplies Alpha Foods", source_url: "https://alpha.example/annual.pdf", document_date: "2026-02-01", reported_later: { reported: "lost sales", url: `https://alpha.example/update-${tag}`, by: "Alpha Foods", date: "2026-12-08", quotes: [claim] } }] } } });
+      if (u.host === "telegraph-hub.belgiumcentral.cloudapp.azure.com")
+        return json({ status: "evidence", estimated: [{ id: "r1", company: "Coles", phase: "after", linked_to_incident: true, measure: "extra sales", estimated_by: "An analyst", quote: estimate, url: `https://news.example/coles-${tag}`, publisher: "News Example", published: "2026-12-09" }], competitors: [{ name: "Coles", evidence: ["r1"] }] });
+      if (u.host === "telegraph-s2-docgraph.margyn.workers.dev") return json({ content: page, method: "text" });
+      return fallback(url, opts);
+    };
+    try {
+      return await investigate({ ...SEED, name: `Acme ${tag}`, display: `Acme ${tag}`, rewind: `acme-${tag}`, consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+    } finally {
+      globalThis.fetch = original;
+    }
+  };
+  const filler = "This page describes the company, its board, its stores and its supply arrangements. ".repeat(5);
+
+  const failed = await investigateWith("missing", filler);
+  const by = (g, name) => g.nodes.find((n) => n.name === name);
+  assert.equal(by(failed, "Alpha Foods").status, "reported");
+  assert.deepEqual(by(failed, "Alpha Foods").money, []);
+  assert.deepEqual(by(failed, "Coles").money, []);
+  assert.equal(by(failed, "Coles").status, "reported");
+  for (const l of failed.links.filter((l) => [by(failed, "Alpha Foods").id, by(failed, "Coles").id].includes(l.to))) {
+    assert.notEqual(l.status, "confirmed", l.relation);
+    assert.ok(!l.money, l.relation);
+  }
+  for (const f of failed.findings.filter((f) => f.verification?.matched === false && f.evidence.some((e) => e.quote === claim || e.quote === estimate)))
+    assert.deepEqual([f.status, f.amount ?? null], ["reported", null], f.statement);
+
+  // The same words, spaced differently by the text layer, still match and nothing is lowered.
+  const matched = await investigateWith("present", `${filler}${claim.replace("million", "mil lion")} ${estimate}`);
+  assert.equal(by(matched, "Alpha Foods").status, "confirmed");
+  assert.equal(by(matched, "Alpha Foods").money[0].low, 900);
+  assert.equal(by(matched, "Coles").money[0].low, 360);
+
+  // A page that could not be read is not a failed check.
+  const unreadable = await investigateWith("blocked", "Access to this site is denied. " + filler);
+  assert.equal(by(unreadable, "Alpha Foods").money[0].low, 900);
+});
+
 test("Normalisers keep figures, quotes and dates exactly as published", () => {
   assert.deepEqual(amountOf("between $10 million and $20 million for the 1H27 period"), { low: 10, high: 20, currency: "AUD", unit: "million" });
   assert.deepEqual(amountOf("impacted by approximately $180 million"), { low: 180, high: 180, currency: "AUD", unit: "million" });

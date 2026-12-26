@@ -4,7 +4,7 @@
 export const STATUS = {
   origin: { label: "Origin incident", rank: 0, tone: "origin" },
   confirmed: { label: "Confirmed by the organisation", rank: 1, tone: "confirmed" },
-  reported: { label: "Reported in media, unverified", rank: 3, tone: "reported" },
+  reported: { label: "Reported, unverified", rank: 3, tone: "reported" },
   stated: { label: "Named in the company's own disclosure", rank: 2, tone: "stated" },
   estimated: { label: "Estimate by a named source", rank: 2, tone: "estimated" },
   documented: { label: "Documented dependency, effect unknown", rank: 4, tone: "documented" },

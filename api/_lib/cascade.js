@@ -113,6 +113,9 @@ class Investigation {
     this.env = env;
     this.nodes = new Map();
     this.links = new Map();
+    // Every amount as it arrived, and every quote a second read did not find, so a failed check can be undone.
+    this.amounts = new Map();
+    this.failedQuotes = new Set();
     this.findings = [];
     this.questions = [];
     this.calls = [];
@@ -162,6 +165,7 @@ class Investigation {
       a.at.localeCompare(b.at),
     );
     merged.money = mergeMoney(merged.money);
+    if (n.money?.length) this.amounts.set(n.id, [...(this.amounts.get(n.id) || []), ...n.money]);
     this.nodes.set(n.id, merged);
     if (!prev) this.emit("node", { node: merged });
     else if (prev.status !== merged.status) this.emit("node-update", { node: merged, from: prev.status });
@@ -665,19 +669,62 @@ class Investigation {
       if (f) f.verification = { ...f.verification, result: "Source could not be read by the extraction miner", by: MINERS.extraction.slug };
       return { status: "failed", answer: r.provenance?.error || "No finding" };
     }
-    const text = plain(r.data?.content);
-    const words = plain(q.quote);
-    const matched = !!(words && text.includes(words));
+    const page = String(r.data?.content || "").normalize("NFKC");
+    const text = plain(page);
+    const words = plain(String(q.quote || "").normalize("NFKC"));
+    // A text layer can split or join words, so spacing is not held against the quote.
+    const matched = !!(words && (text.includes(words) || text.replace(/ /g, "").includes(words.replace(/ /g, ""))));
+    // Failed means the page was read and the words are not there. A page that could not be read proves nothing.
+    const read = text.length > 200 && !BLOCKED.test(page.slice(0, 300));
     f.verification = {
       method: `Independent read by ${MINERS.extraction.slug} (${r.data?.method || "extraction"})`,
-      result: matched ? "Quote matched in source document" : text.length > 200 ? "Quote not found in the extracted text" : "Document text unavailable",
+      result: matched ? "Quote matched in source document" : read ? "Quote not found in the extracted text" : "Document text unavailable",
       matched,
+      failed: !!words && !matched && read,
       by: MINERS.extraction.slug,
       callId: r.provenance.id,
       retrievedAt: r.data?.as_of || null,
     };
     this.emit("verification", { findingId: f.id, verification: f.verification });
+    if (f.verification.failed) {
+      this.failedQuotes.add(quoteKey({ url: q.payload.content, quote: q.quote }));
+      this.demoteFailedQuotes();
+    }
     return { answer: f.verification.result };
+  }
+
+  // A quote that is not on the page it cites backs nothing: its finding drops to unverified, its amount comes off the
+  // map, and whatever it raised falls back to what the other evidence supports.
+  demoteFailedQuotes() {
+    if (!this.failedQuotes.size) return;
+    const bad = (e) => !!e && this.failedQuotes.has(quoteKey(e));
+    const failed = this.findings.filter((f) => f.verification?.failed || (f.evidence?.length && f.evidence.every(bad)));
+    const ids = new Set(failed.map((f) => f.id));
+    for (const f of failed) {
+      f.verification = { ...f.verification, result: "Quote not found in the extracted text", matched: false, failed: true };
+      if (STATUS[f.status].rank < STATUS.reported.rank) f.status = "reported";
+      f.amount = null;
+    }
+    const backed = (ownIds) => {
+      const rest = (ownIds || []).filter((id) => !ids.has(id)).map((id) => this.findings.find((f) => f.id === id)?.status).filter(Boolean);
+      return rest.length ? rest.reduce((a, b) => strongest(a, b)) : "reported";
+    };
+    for (const [id, n] of this.nodes) {
+      const money = this.amounts.get(id) || [];
+      const touched = failed.some((f) => f.subject === id) || (n.timeline || []).some((t) => ids.has(t.findingId)) || money.some((m) => ids.has(m.findingId) || bad(m.evidence));
+      if (!touched) continue;
+      const timeline = (n.timeline || []).map((t) => (ids.has(t.findingId) ? { ...t, status: "reported" } : t));
+      const standing = (n.timeline || []).filter((t) => !ids.has(t.findingId)).map((t) => t.status);
+      const status = n.status === "origin" ? "origin" : standing.length ? standing.reduce((a, b) => strongest(a, b)) : "reported";
+      const node = { ...n, status, timeline, money: mergeMoney(money.filter((m) => !ids.has(m.findingId) && !bad(m.evidence))) };
+      this.nodes.set(id, node);
+      this.emit("node-update", { node, from: n.status });
+    }
+    for (const l of this.links.values()) {
+      if (!(l.findingIds || []).some((id) => ids.has(id))) continue;
+      l.status = backed(l.findingIds);
+      if (l.money && (l.evidence || []).some(bad)) l.money = null;
+    }
   }
 
   // 4. Where consumer spending moved (Spillway).
@@ -1354,6 +1401,8 @@ class Investigation {
   }
 
   result() {
+    // Again at the end: an answer that arrived after the check may have raised the same quote.
+    this.demoteFailedQuotes();
     this.mergePairs();
     const consequence = [...this.links.values()].filter((l) => l.kind !== "infrastructure");
     const all = [...this.nodes.values()];
@@ -1398,6 +1447,7 @@ class Investigation {
   }
 }
 
+const BLOCKED = /access to this site|access denied|enable javascript|are you a robot|captcha/i;
 const IMPACT = /impact|disrupt|lower|weak|wastage|loss|delay|reduc|shortage|cancel|withdraw/i;
 const CONTINUITY = /\bcontinues?\b|no material|not (been )?(affected|impacted)|unaffected/i;
 const DOWNSTREAM = [
@@ -1471,6 +1521,7 @@ function dedupeBy(list, fn) {
     return true;
   });
 }
+const quoteKey = (e) => `${e.url || ""}|${plain(e.quote)}`;
 const signed = (v) => (v > 0 ? "+" : "") + v.toFixed(2);
 
 // Nearest state or territory for a headquarters point. Used for labels and footprint regions only.
