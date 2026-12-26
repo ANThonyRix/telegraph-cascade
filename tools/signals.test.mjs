@@ -5,6 +5,7 @@ import { INCIDENTS, CALIBRATION_LEDGER, computeBrierMetrics, cite, replay } from
 import { compareNotice, runCascadeInvestigation } from "../api/investigate.js";
 import { deliver, discover, extendLedger, mergeEvents } from "../api/_lib/signals.js";
 import { createHmac } from "node:crypto";
+import { registerHooks } from "node:module";
 import handler from "../api/signals.js";
 import { updatedCases } from "../api/_lib/current.js";
 
@@ -110,4 +111,46 @@ test("A public visitor cannot trigger storage writes or set publisher destinatio
   assert.equal(res.statusCode, 401);
   const r = await runCascadeInvestigation({ sourceKey: "https://example.org/" });
   assert.equal(r.statusCode, 400);
+});
+
+test("A failed read of the version list never replaces it", async () => {
+  // A stand-in for Blob storage, whose reads of one file can be made to fail.
+  const files = new Map();
+  let failing = 0;
+  globalThis.testBlob = {
+    get: async (name) => {
+      if (name.endsWith("history.json") && failing > 0) {
+        failing--;
+        throw Error("Failed to fetch blob: 503");
+      }
+      return files.has(name) ? { statusCode: 200, stream: new Response(files.get(name)).body } : null;
+    },
+    put: async (name, body) => void files.set(name, body),
+  };
+  const fake = "data:text/javascript,export const get=(n)=>globalThis.testBlob.get(n);export const put=(n,b)=>globalThis.testBlob.put(n,b);export const head=()=>null";
+  const hooks = registerHooks({ resolve: (spec, context, next) => (spec === "@vercel/blob" ? { url: fake, shortCircuit: true } : next(spec, context)) });
+  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  process.env.BLOB_READ_WRITE_TOKEN = "local-test-only";
+  try {
+    const { save, history, latest } = await import("../api/_lib/store.js?fake-storage");
+    const graph = (v) => ({ incidentId: "au-test-history", version: v.repeat(12), generatedAt: "2026-12-26T00:00:00Z", stats: {}, calls: [], nodes: [], links: [], findings: [] });
+    const listed = async () => (await history("au-test-history")).map((h) => h.version[0]).join("");
+    for (const v of ["a", "b", "c"]) await save(graph(v));
+    assert.equal(await listed(), "cba");
+    failing = 2;
+    await save(graph("d"));
+    assert.equal(await listed(), "cba", "an unreadable list is left as it is");
+    assert.equal((await latest("au-test-history")).version, "d".repeat(12));
+    assert.ok(files.has(`cascade/au-test-history/${"d".repeat(12)}.json`), "the new version itself is still stored");
+    failing = 1;
+    await save(graph("e"));
+    assert.equal(await listed(), "ecba", "one failed read is retried");
+    failing = 1;
+    await assert.rejects(history("au-test-history"), /503/, "a reader is told, not given a shorter list");
+  } finally {
+    hooks.deregister();
+    delete globalThis.testBlob;
+    if (token === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = token;
+  }
 });

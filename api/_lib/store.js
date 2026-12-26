@@ -42,11 +42,9 @@ export async function latest(id) {
   return s ? { ...s, storage: "snapshot" } : null;
 }
 
+/** The stored version list, newest first. A failed read throws: a list that cannot be read is not an empty one. */
 export async function history(id) {
-  if (enabled())
-    try {
-      return (await readBlob(`cascade/${id}/history.json`)) || [];
-    } catch {}
+  if (enabled()) return (await readBlob(`cascade/${id}/history.json`)) || [];
   const s = snapshot(id);
   return s ? [{ version: s.version, at: s.generatedAt, stats: s.stats, transport: s.snapshot?.transport, change: null }] : [];
 }
@@ -69,11 +67,12 @@ export async function save(graph) {
   };
   memory.set(graph.incidentId, graph);
   if (enabled()) {
-    const list = await history(graph.incidentId).catch(() => []);
-    if (list[0]?.version !== graph.version) {
-      await writeBlob(`cascade/${graph.incidentId}/${graph.version}.json`, graph);
-      await writeBlob(`cascade/${graph.incidentId}/history.json`, [entry, ...list].slice(0, 200));
-    }
+    // Read once more before giving up. If it still fails, the version is stored but the list is not rewritten.
+    const list = await history(graph.incidentId)
+      .catch(() => history(graph.incidentId))
+      .catch((e) => console.warn(`Version list for ${graph.incidentId} unreadable, left unchanged: ${e.message}`) || null);
+    if (!list || list[0]?.version !== graph.version) await writeBlob(`cascade/${graph.incidentId}/${graph.version}.json`, graph);
+    if (list && list[0]?.version !== graph.version) await writeBlob(`cascade/${graph.incidentId}/history.json`, [entry, ...list].slice(0, 200));
     await writeBlob(`cascade/${graph.incidentId}/latest.json`, graph);
   }
   return { change, entry, previous: prev?.version || null };
