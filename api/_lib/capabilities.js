@@ -4,6 +4,8 @@
 // nodes, links and evidence. Nothing here invents a relationship, an amount or a date: every fact carries the
 // miner's quote, URL and publication date, and anything a miner reports as unknown stays unknown.
 
+import { hasName } from "./entities.js";
+
 export const MINERS = {
   dependencies: {
     id: "7039",
@@ -417,14 +419,15 @@ export function readDisclosures(data) {
 // Sentences in a document that mention the origin, a cyber incident or a financial effect. Figures first.
 const LIGATURES = { "ﬁ": "fi", "ﬂ": "fl", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl" };
 const BOILERPLATE = /ASX Market Announcements Off|Please see attached|Authorised by|For further information|This announcement has been authorised|For personal use only|Investor (and|&) Media Enquiries/i;
-export function relevantSentences(text, words, max = 5) {
+// `names` is for company names and tickers, matched as whole words. Otherwise the words are stems ("suppl").
+export function relevantSentences(text, words, max = 5, { names = false } = {}) {
   const clean = norm(String(text || "").replace(/[ﬁﬂﬀﬃﬄ]/g, (c) => LIGATURES[c])).replace(/^.*?NSW 2000 /, "");
   const parts = clean
     .split(/(?<=[.!?])\s+(?=[A-Z"'(])/)
     .map((s) => s.trim())
     .filter((s) => s.length > 40 && s.length < 520 && !BOILERPLATE.test(s));
   const re = new RegExp(words.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i");
-  const hits = parts.filter((s) => re.test(s));
+  const hits = parts.filter((s) => (names ? words.filter(Boolean).some((w) => hasName(s, w)) : re.test(s)));
   const scored = hits.map((s, i) => [s, (amountOf(s) ? 0 : 1) * 1000 + i]);
   return scored.sort((a, b) => a[1] - b[1]).slice(0, max).map((x) => x[0]);
 }

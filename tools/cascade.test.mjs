@@ -242,6 +242,39 @@ test("Company names in text are matched conservatively", () => {
   assert.equal(listed("Not A Listed Company Pty"), null);
 });
 
+test("A name or ticker matches whole words only, never part of another word", async () => {
+  const notice = "We are unable to say more about our systems, and the inability to take orders has disrupted sales by $5 million.";
+  assert.deepEqual(relevantSentences(notice, ["NAB"], 5, { names: true }), []);
+  assert.equal(relevantSentences("The NAB incident disrupted our settlement runs for two days this week.", ["NAB"], 5, { names: true }).length, 1);
+  const codes = (t) => mentions(t).map((c) => c.code).sort();
+  assert.deepEqual(codes("Gujarat Police nab accused in Maharashtra"), []);
+  assert.deepEqual(codes("We will make every endeavour to restore service"), []);
+  assert.deepEqual(codes("The Department of Finance issued advice on insurance"), []);
+  assert.deepEqual(codes("NAB, ANZ and Australian Finance Group report delays"), ["AFG", "ANZ", "NAB"]);
+
+  // End to end: a customer's notice about its own trouble must not become a confirmed effect of the NAB incident.
+  const original = globalThis.fetch;
+  const fallback = network([]);
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    const org = u.searchParams.get("organisation");
+    if (org === "NAB")
+      return json({ result: { query: "impact", reason: "NAB links", relies_on_it: [], sells_to_it: [{ order: 1, organisation: "Beta Logistics", path: [step("Beta Logistics", "NAB", "courier runs", "2026-02-01")], effect: "unknown" }] } });
+    if (u.host === "telegraph-s2-docgraph.margyn.workers.dev")
+      return json({ content: `Beta Logistics Limited advises of a cyber security incident on its own systems. ${notice} ${"Trading continues across all depots this week. ".repeat(4)}`, method: "pdfjs-text-layer" });
+    return fallback(url, opts);
+  };
+  try {
+    const g = await investigate({ ...SEED, id: "test-nab", name: "NAB", display: "NAB", asx: "NAB" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+    const beta = g.nodes.find((n) => n.name === "Beta Logistics");
+    assert.equal(beta.status, "documented", "its own notice does not name NAB");
+    assert.equal(beta.money.length, 0);
+    assert.equal(g.findings.some((f) => /affected it/.test(f.statement)), false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("Investor reaction is recomputed from closes available on the day", () => {
   const m = { base: { date: "2026-12-01", close: 10 }, series: [["2026-12-01", 10], ["2026-12-02", 9], ["2026-12-09", 8]], indexSeries: [["2026-12-01", 100], ["2026-12-02", 101], ["2026-12-09", 102]] };
   const a = marketAsOf(m, "2026-12-03");

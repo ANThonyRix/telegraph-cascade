@@ -21,7 +21,7 @@ import {
   relevantSentences,
 } from "./capabilities.js";
 import { eventStudy } from "./markets.js";
-import { listed, mentions, mentions as mentionsOf, company } from "./entities.js";
+import { listed, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { INCIDENTS } from "./records.js";
@@ -33,6 +33,15 @@ const plain = (s) =>
   clean(s)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+// Whole words only: "nab" is not found inside "unable".
+const hasWords = (text, words) => ` ${plain(text)} `.includes(` ${plain(words)} `);
+// The name a headline would use: without the legal suffix, a bracketed note or "Department of".
+const shortName = (name) =>
+  clean(name)
+    .replace(/\s*\(.*?\)/g, "")
+    .replace(/^Department of /i, "")
+    .replace(/\s+(group|limited|ltd|holdings|pty|corporation|inc)\b.*$/i, "")
     .trim();
 
 // How each tracked incident starts. Anything else (a discovered incident) supplies the same fields.
@@ -688,7 +697,7 @@ class Investigation {
       return { status: "unanswerable", answer: sp?.brief || "No record" };
     }
     for (const row of [...sp.confirmed, ...sp.estimated].filter((x) => x.linked && x.phase === "after")) {
-      const isOrigin = plain(row.company).includes(plain(this.seed.name.replace(/ Group$/, "")));
+      const isOrigin = hasWords(row.company, this.seed.name.replace(/ Group$/, ""));
       const id = isOrigin ? this.origin : keyOf(row.company);
       const f = this.finding({
         kind: "demand",
@@ -809,7 +818,7 @@ class Investigation {
   // names when that organisation is already on the map.
   spendingStatements(sp, q, r) {
     for (const row of sp.statements.filter((x) => x.linked && x.phase === "after" && x.evidence.url && x.evidence.quote)) {
-      const isOrigin = plain(row.company).includes(plain(this.seed.name.replace(/ Group$/, "")));
+      const isOrigin = hasWords(row.company, this.seed.name.replace(/ Group$/, ""));
       const id = isOrigin || !this.nodes.has(keyOf(row.company)) ? this.origin : keyOf(row.company);
       // Name the publisher when someone other than the organisation wrote the words.
       const pub = row.evidence.publisher || "";
@@ -850,9 +859,9 @@ class Investigation {
     if (!d.listed) return { status: "unanswerable", answer: "Not ASX-listed or not found" };
     const info = company(d.code);
     if (this.nodes.has(q.about)) this.node({ id: q.about, ticker: this.nodes.get(q.about).ticker || d.code, industry: info?.industry });
-    const originWords = plain(this.seed.name.replace(/ Group$/, ""));
+    const originWords = this.seed.name.replace(/ Group$/, "");
     const isOrigin = q.about === this.origin;
-    const hits = d.filings.filter((x) => RELEVANT.test(x.headline) || plain(x.headline).includes(originWords));
+    const hits = d.filings.filter((x) => RELEVANT.test(x.headline) || hasWords(x.headline, originWords));
     for (const h of hits.slice(0, isOrigin ? 6 : 3)) {
       if (!h.url) continue;
       this.question({
@@ -889,7 +898,9 @@ class Investigation {
     if (text.length < 200 || /Access to this site/i.test(text.slice(0, 200))) return { status: "unanswerable", answer: "Document text unavailable" };
     const originNames = [this.seed.name, this.seed.display, this.seed.name.replace(/ Group$/, ""), this.seed.asx && `ASX: ${this.seed.asx}`].filter(Boolean);
     const isOrigin = q.about === this.origin;
-    const sentences = relevantSentences(text, isOrigin ? ["million", "billion", "impact", "suppl", "restor", "records", "online"] : originNames);
+    const sentences = isOrigin
+      ? relevantSentences(text, ["million", "billion", "impact", "suppl", "restor", "records", "online"])
+      : relevantSentences(text, originNames, 5, { names: true });
     if (!sentences.length) {
       if (!isOrigin && this.nodes.has(q.about))
         this.node({ id: q.about, open: [`${n.company || n.code} notice of ${n.date} does not name ${this.seed.display}.`] });
@@ -1216,7 +1227,7 @@ class Investigation {
     const items = readHeadlines(r.data);
     const names = [...this.nodes.values()].filter((n) => n.kind === "organisation" && n.id !== this.origin);
     for (const h of items) {
-      const mentions = names.filter((n) => plain(h.title + " " + (h.snippet || "")).includes(plain(n.name).split(" ")[0]) && plain(n.name).length > 3);
+      const mentions = names.filter((n) => plain(n.name).length > 3 && hasName(h.title + " " + (h.snippet || ""), shortName(n.name)));
       this.finding({
         kind: "lead",
         subject: mentions[0]?.id || this.origin,
@@ -1230,7 +1241,7 @@ class Investigation {
         callId: r.provenance.id,
         verification: { method: "Headline as published", result: "Not verified" },
       });
-      if (plain(h.title).includes(plain(this.seed.name.replace(/ Group$/, "")).split(" ")[0]))
+      if (hasName(h.title, shortName(this.seed.name)))
         for (const c of mentionsOf(h.title).filter((c) => c.code !== this.seed.asx))
           this.lead(c, q, `${h.publisher || "A headline"} names ${titleCase(c.name)} alongside ${this.seed.display}.`, (h.publishedAt || "").slice(0, 10));
     }
