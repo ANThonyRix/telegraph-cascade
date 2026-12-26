@@ -26,11 +26,44 @@ export const KINDS = {
 };
 export const strongest = (a, b) => ((STATUS[a]?.rank ?? 9) <= (STATUS[b]?.rank ?? 9) ? a : b);
 
+// A link as it stood: only the evidence and findings published by then, and the status those support.
+function linkAsOf(l, findings, by, market) {
+  const findingIds = (l.findingIds || []).filter((id) => findings.has(id));
+  const known = findingIds.map((id) => findings.get(id));
+  const evidence = (l.evidence || []).map((e) => (l.kind === "market" && market ? { ...e, publishedAt: market.latest?.date } : e)).filter((e) => e && by(e.publishedAt));
+  // A documented relationship or a DNS record stands on its evidence alone. An effect or demand link needs a finding.
+  const alone = { dependency: "documented", infrastructure: "observed", market: "observed" }[l.kind];
+  if (!known.length && !(alone && evidence.length)) return null;
+  const best = (list) => list.map((f) => f.status).reduce((a, b) => strongest(a, b));
+  const out = { ...l, findingIds, evidence, status: known.length ? best(known) : alone };
+  const documented = known.filter((f) => f.kind === "dependency");
+  if (documented.length && !documented.some((f) => f.statement.startsWith(l.relation))) out.relation = documented[0].statement.replace(/( \([^)]*\))?\.$/, "");
+  if (l.money) out.money = known.some((f) => f.kind === "demand") ? l.money : null;
+  if (l.effects)
+    out.effects = l.effects.flatMap((e) => {
+      const same = known.filter((f) => f.kind === e.kind && (e.kind !== "dependency" || f.statement.startsWith(e.relation)));
+      return same.length ? [{ ...e, status: best(same) }] : [];
+    });
+  return out;
+}
+
 /** Only what was published by `date` (YYYY-MM-DD). Links documented before the incident appear from its start. */
 export function projectAsOf(graph, date) {
   if (!date) return graph;
-  const keepNode = new Set(graph.nodes.filter((n) => n.depth === 0 || (n.firstSeen && n.firstSeen <= date)).map((n) => n.id));
-  const links = graph.links.filter((l) => l.firstSeen && l.firstSeen <= date && keepNode.has(l.from) && keepNode.has(l.to));
+  const by = (d) => !!d && d <= date;
+  const findings = graph.findings.filter((f) => by(f.publishedAt)).map((f) => ({ ...f, evidence: (f.evidence || []).filter((e) => e && by(e.publishedAt)) }));
+  const known = new Map(findings.map((f) => [f.id, f]));
+  const beneficiaries = new Set(findings.filter((f) => f.kind === "demand").map((f) => f.subject));
+  const keepNode = new Set(graph.nodes.filter((n) => n.depth === 0 || by(n.firstSeen)).map((n) => n.id));
+  const markets = new Map(graph.nodes.filter((n) => n.market && keepNode.has(n.id)).map((n) => [n.id, marketAsOf(n.market, date)]));
+  const links = graph.links
+    .filter((l) => by(l.firstSeen) && keepNode.has(l.from) && keepNode.has(l.to))
+    .map((l) => linkAsOf(l, known, by, markets.get(l.to)))
+    .filter(Boolean);
+  // Answers and call records were written by a later run, so a question keeps only what it asked.
+  const questions = graph.questions.filter((q) => findings.some((f) => f.questionId === q.id)).map(({ answer, ...q }) => q);
+  const asked = new Set([...questions.flatMap((q) => q.callIds || []), ...findings.map((f) => f.callId)]);
+  const questionIds = new Set(questions.map((q) => q.id));
   const linked = new Set(links.flatMap((l) => [l.from, l.to]));
   const nodes = graph.nodes
     .filter((n) => n.depth === 0 || (keepNode.has(n.id) && linked.has(n.id)))
@@ -42,14 +75,15 @@ export function projectAsOf(graph, date) {
       return {
         ...n,
         status: n.depth === 0 ? n.status : current?.status || fallback,
-        money: (n.money || []).filter((m) => (m.publishedAt || "9999") <= date),
-        market: n.market ? marketAsOf(n.market, date) : n.market,
+        money: (n.money || []).filter((m) => by(m.publishedAt)).map((m) => (m.alsoReportedBy ? { ...m, alsoReportedBy: m.alsoReportedBy.filter((x) => by(x.publishedAt)) } : m)),
+        market: markets.get(n.id) || n.market,
         price: date < new Date().toISOString().slice(0, 10) ? null : n.price,
+        tags: (n.tags || []).filter((t) => t !== "possible beneficiary" || beneficiaries.has(n.id)),
+        questionIds: (n.questionIds || []).filter((id) => questionIds.has(id)),
         open: [],
         timeline,
       };
     });
-  const findings = graph.findings.filter((f) => f.publishedAt && f.publishedAt <= date);
   const depths = recomputeDepths(nodes, links);
   return {
     ...graph,
@@ -57,16 +91,23 @@ export function projectAsOf(graph, date) {
     nodes: nodes.map((n) => ({ ...n, depth: depths.get(n.id) ?? n.depth })),
     links,
     findings,
-    questions: graph.questions.filter((q) => findings.some((f) => f.questionId === q.id)),
+    questions,
+    calls: (graph.calls || []).filter((c) => asked.has(c.id)),
     stats: stats({ nodes, links, findings }),
   };
+}
+
+/** Forecasts issued by `date`, with an outcome only if it was also known by then. */
+export function forecastsAsOf(rows, date) {
+  if (!date) return rows;
+  return rows.filter((r) => r.issuedAt <= date).map((r) => (r.resolvedAt && r.resolvedAt <= date ? r : { ...r, outcome: null, resolvedAt: null, source: null }));
 }
 
 /** Investor reaction recomputed with only the closes available on `date`. */
 export function marketAsOf(m, date) {
   const series = (m.series || []).filter((x) => x[0] <= date);
   const index = (m.indexSeries || []).filter((x) => x[0] <= date);
-  if (series.length < 2 || index.length < 2) return { ...m, series, stockPct: 0, marketPct: 0, abnormalPct: 0, sessions: 0, latest: m.base, pending: true };
+  if (series.length < 2 || index.length < 2) return { ...m, series, indexSeries: index, stockPct: 0, marketPct: 0, abnormalPct: 0, sessions: 0, latest: m.base, pending: true };
   const pct = (a, b) => Number(((a / b - 1) * 100).toFixed(2));
   const [base, last] = [series[0], series.at(-1)];
   const [ib, il] = [index[0], index.filter((x) => x[0] <= last[0]).at(-1) || index.at(-1)];

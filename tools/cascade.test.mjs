@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { investigate } from "../api/_lib/cascade.js";
 import { amountOf, relevantSentences, readDependencies } from "../api/_lib/capabilities.js";
 import { mentions, listed } from "../api/_lib/entities.js";
-import { projectAsOf, pathTo, diff, isMaterial, marketAsOf } from "../public/core.js";
+import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf } from "../public/core.js";
 import { referenceLags } from "../api/_lib/detonate.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -201,6 +201,30 @@ test("Replay shows only what was published by the chosen day", async () => {
   assert.ok(late.nodes.some((n) => n.name === "Growers"));
   const mkt = early.nodes.find((n) => n.kind === "market");
   if (mkt) assert.ok(mkt.market.series.every((x) => x[0] <= "2026-12-04"));
+});
+
+test("Replay restores links, answers, calls and forecasts to what was known that day", async () => {
+  const { g } = await run();
+  const day = "2026-12-04";
+  const early = projectAsOf(g, day);
+  const known = new Set(early.findings.map((f) => f.id));
+  for (const l of early.links) {
+    assert.ok(!(l.evidence || []).some((e) => e.publishedAt > day), `${l.relation}: later evidence`);
+    assert.ok((l.findingIds || []).every((id) => known.has(id)), `${l.relation}: later finding`);
+  }
+  const beta = early.nodes.find((n) => n.name === "Beta Logistics");
+  assert.equal(early.links.find((l) => l.from === beta.id || l.to === beta.id).status, "documented", "confirmed only by a later notice");
+  assert.ok(early.questions.every((q) => !q.answer), "answers were written by a later run");
+  assert.ok(early.calls.every((c) => !/2026-12-(0[5-9]|1|2)/.test(c.question || "")), "no later notice is named in a call");
+  assert.ok(marketAsOf({ base: { date: "2026-12-02", close: 1 }, series: [["2026-12-02", 1], ["2026-12-09", 2]], indexSeries: [["2026-12-02", 1], ["2026-12-09", 2]] }, "2026-12-03").indexSeries.every((x) => x[0] <= "2026-12-03"));
+  // A replay of a day after everything was published is the live map.
+  const now = projectAsOf(g, "2099-01-01");
+  assert.deepEqual(now.links.map((l) => [l.id, l.status]), g.links.map((l) => [l.id, l.status]));
+
+  const rows = [{ issuedAt: "2026-12-10", resolvedAt: "2026-12-14", outcome: 1 }, { issuedAt: "2026-12-15", resolvedAt: null, outcome: null }];
+  assert.deepEqual(forecastsAsOf(rows, "2026-12-12").map((r) => [r.issuedAt, r.outcome]), [["2026-12-10", null]]);
+  assert.equal(forecastsAsOf(rows, "2026-12-14")[0].outcome, 1);
+  assert.equal(forecastsAsOf(rows, null).length, 2);
 });
 
 test("A case can hold the miner's shop list to the notices it cites, on the dates it cites", async () => {

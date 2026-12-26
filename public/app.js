@@ -4,7 +4,7 @@
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
-import { STATUS, KINDS, projectAsOf, stats as cascadeStats, diff, audM, range } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -193,7 +193,7 @@ function mapUi() {
 }
 function legend() {
   const g = state.route === "detonate" ? state.detonate.result : state.cascade;
-  const s = g?.stats || {};
+  const s = (state.asOf && state.route !== "detonate" ? current()?.stats : g?.stats) || {};
   const item = (cls, text) => span(`lg ${cls}`, el("i"), text);
   const box = details(
     "Key",
@@ -311,14 +311,17 @@ function incidentList() {
     state.query = input.value;
     list.replaceChildren(...rows());
   };
+  // Replay shows the list as it stood: no incident reported later, and no status or counts from today.
+  const day = state.route === "replay" ? state.asOf : null;
   const rows = () =>
     (state.index?.incidents || [])
-      .filter((i) => `${i.organisation} ${i.title} ${i.status}`.toLowerCase().includes(state.query.toLowerCase()))
+      .filter((i) => !day || i.id === state.incidentId || (incidentMeta(i.id) || i).reportedAt <= day)
+      .filter((i) => `${i.organisation} ${i.title} ${day ? "" : i.status}`.toLowerCase().includes(state.query.toLowerCase()))
       .map((i) => {
         const meta = incidentMeta(i.id) || i;
         const s = i.stats || {};
         const ico = i.discovered ? "spark" : meta.icon || "cloud";
-        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(meta.updatedAt || i.updatedAt)))), s.nodes ? span("case-stats mono", span("", `${s.organisations ?? s.nodes}`), el("small", "", "orgs"), span("", `${s.depth}`), el("small", "", "deep")) : null);
+        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.organisations ?? s.nodes}`), el("small", "", "orgs"), span("", `${s.depth}`), el("small", "", "deep")) : null);
         a.className = "case";
         a.dataset.route = state.route === "replay" || state.route === "money" ? state.route : "live";
         a.dataset.id = i.id;
@@ -326,10 +329,10 @@ function incidentList() {
         return a;
       });
   const list = div("case-list", ...rows());
-  const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated");
+  const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated" && (!day || c.start <= day));
   left.replaceChildren(
     ...[
-    div("panel-head", el("h2", "", "Incidents"), span("count mono", String(state.index?.incidents.length || 0))),
+    div("panel-head", el("h2", "", "Incidents"), span("count mono", String(day ? list.children.length : state.index?.incidents.length || 0))),
     el("label", "search", icon("search", 15), input),
     list,
     disc.length
@@ -643,7 +646,7 @@ function runLive() {
 function replayBrief(g) {
   const meta = incidentMeta(g.incidentId) || {};
   const steps = (meta.replaySteps || []).filter((s) => !state.asOf || s.at <= state.asOf);
-  const ledger = (seed.calibration?.ledger || []).filter((r) => r.incidentId === g.incidentId && (!state.asOf || r.issuedAt <= state.asOf));
+  const ledger = forecastsAsOf((seed.calibration?.ledger || []).filter((r) => r.incidentId === g.incidentId), state.asOf);
   const lastIssue = ledger.at(-1)?.issuedAt;
   const s = g.stats || cascadeStats(g);
   return div(
@@ -700,6 +703,7 @@ function renderTimeline() {
     }
     paint({ fit, reveal: false });
     renderRight();
+    if (state.route === "replay") renderLeft();
   };
   range.oninput = () => {
     stopPlay();

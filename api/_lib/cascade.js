@@ -763,7 +763,8 @@ class Investigation {
             ? `${name} may have absorbed displaced demand: ${est.measure} ${est.amount ? "≈ $" + est.amount.low + "M" : ""} (estimate by ${est.estimatedBy}).`
             : `${name} was named as a possible beneficiary${group && names.length > 1 ? ` (${group})` : ""}. No figure has been published.`,
           status: "estimated",
-          publishedAt: published,
+          // Dated when everything it states was out: a figure published later than the first mention moves it later.
+          publishedAt: [published, est?.evidence.publishedAt].filter(Boolean).sort().at(-1),
           evidence,
           questionId: q.id,
           callId: r.provenance.id,

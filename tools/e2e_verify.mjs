@@ -86,6 +86,9 @@ try {
         await page.waitForTimeout(600);
         assert.ok((await nodes(page)) < all, "replay hides later consequences");
         assert.doesNotMatch(await page.locator(".panel.right").innerText(), /\$180M|Inghams reported/);
+        // The incident list shows nothing from after the chosen day: no current status or counts, no later incident.
+        assert.equal(await page.locator(".panel.left .case .status, .panel.left .case-stats").count(), 0, "replay list shows today's status");
+        assert.equal(await page.locator(".panel.left .case", { hasText: "Bunnings" }).count(), 0, "replay lists an incident reported later");
         // Detonate: a longer, worse disruption reaches more organisations.
         await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
         await page.waitForSelector(".brief.sim");
