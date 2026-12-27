@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import { createHash, createHmac } from "node:crypto";
 import { get, put, head } from "@vercel/blob";
 import { bounded, read } from "./io.js";

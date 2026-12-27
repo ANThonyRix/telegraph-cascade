@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import { HISTORICAL_BENCHMARKS, INCIDENTS } from "./_lib/cascade-data.js";
 import { bounded } from "./_lib/io.js";
 

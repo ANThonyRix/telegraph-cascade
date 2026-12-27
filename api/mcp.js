@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Model Context Protocol (JSON-RPC 2.0 over HTTP POST). Every tool returns the same intelligence as the map.
 import { evaluateFootprint, replay, SHARED_INFRASTRUCTURE } from "./_lib/cascade-data.js";
 import { feed } from "./_lib/signals.js";

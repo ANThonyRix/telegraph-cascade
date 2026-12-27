@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { INCIDENTS, CALIBRATION_LEDGER, computeBrierMetrics, cite, replay } from "../api/_lib/cascade-data.js";

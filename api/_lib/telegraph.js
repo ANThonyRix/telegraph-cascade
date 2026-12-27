@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Telegraph direct miner requests. Every intelligence call in Cascade goes through ask().
 //
 // Transports, chosen from the server environment (never from a request):

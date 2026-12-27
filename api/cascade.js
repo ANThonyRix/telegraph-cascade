@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // GET /api/cascade                       index: tracked incidents, discovered candidates, versions
 // GET /api/cascade?id=ID[&as_of=DATE]    one cascade; as_of returns only what was published by that date
 // GET /api/cascade?id=ID&history=1       versions with what changed between them

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import fs from "node:fs";
 import path from "node:path";
 import { current } from "./_lib/current.js";

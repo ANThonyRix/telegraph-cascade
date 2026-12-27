@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Autonomous cascade investigation. Starting from one incident, Cascade asks specialist Telegraph miners questions,
 // turns their answers into dated, sourced findings, and generates the next questions from what it found:
 // newly named organisations, listed companies, quoted figures and shared providers. It continues until no new

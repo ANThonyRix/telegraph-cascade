@@ -10,6 +10,7 @@
 | Footprint | The organisation name stays in the browser. Domain, supplier and region names are sent; the domain is read from public DNS only. | `tools/e2e_verify.mjs` |
 | Replay | `as_of` projections drop later findings, statuses, money and prices before they reach the map, REST or MCP. | `tools/cascade.test.mjs`, `tools/test_api.mjs` |
 | Scheduled writes | Cron authorisation with `CRON_SECRET`; private Blob storage; every version kept. | `tools/signals.test.mjs` |
+| Live runs | Capped per day and per visitor. Only a salted hash of a visitor's address is kept, for that day. A count that cannot be saved refuses the run. | `tools/limits.test.mjs` |
 | Webhooks | Server-configured HTTPS destination, HMAC-SHA256 over the exact body, no redirects. | `tools/test_api.mjs` |
 | Browser | Same-origin assets, strict CSP, no inline scripts, no framing, no remote map tiles. | `tools/e2e_verify.mjs` |
 

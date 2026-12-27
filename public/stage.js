@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // The cascade map. One persistent SVG stage: basemap, evidence-backed region shading, consequence links with
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";

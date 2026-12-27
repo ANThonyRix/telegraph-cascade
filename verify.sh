@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
+# Changed in the community continuation, December 2026. See CHANGES.md.
 # Release gates. CASCADE_OFFLINE=1 skips the checks that call live miners and the Telegraph node.
 set -euo pipefail
 cd "$(dirname "$0")"

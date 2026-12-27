@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import assert from "node:assert/strict";

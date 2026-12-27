@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import { bounded } from "./_lib/io.js";
 import { SOURCES, available } from "./_lib/sources.js";
 

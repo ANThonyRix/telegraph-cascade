@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import { INCIDENTS, cite } from "./_lib/records.js";
 import { ask as askTelegraph } from "./_lib/telegraph.js";
 import { input, read, readJSON, send } from "./_lib/io.js";

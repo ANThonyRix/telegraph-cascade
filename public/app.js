@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Telegraph Cascade. One persistent map, panels that float over it, and every route a different lens on the
 // same cascade: Live, Detonate, Replay, Follow the money, My footprint, Forecast scores and Developers.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";

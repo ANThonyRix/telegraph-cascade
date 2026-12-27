@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // One autonomous intelligence cycle, run by the scheduler without a person starting it:
 // discover new incidents, re-investigate tracked cascades, keep every version, and send signed change sets.
 import { createHmac } from "node:crypto";

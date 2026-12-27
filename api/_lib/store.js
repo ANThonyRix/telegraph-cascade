@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Cascade versions. Private Blob storage when linked (history kept, never overwritten), else the baked snapshot.
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";

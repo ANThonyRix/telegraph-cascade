@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Runs the autonomous investigation for each tracked incident and saves the result as the offline snapshot
 // (public/data/cascades/<id>.json). Each snapshot records when it ran and how every call was transported.
 // Usage: node tools/bake_cascades.mjs [incident-id ...]

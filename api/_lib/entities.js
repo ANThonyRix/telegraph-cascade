@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // ASX-listed company directory (code, name, GICS industry group, market capitalisation) and name matching.
 // A name found in text is a lead to check with a primary source, never a relationship by itself.
 import { readFileSync } from "node:fs";

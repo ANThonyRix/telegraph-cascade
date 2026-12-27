@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Specialist intelligence used by Cascade. Each capability is a Telegraph miner built by another builder (or by us),
 // asked through api/_lib/telegraph.js. Normalisers turn each miner's documented output into Cascade facts:
 // nodes, links and evidence. Nothing here invents a relationship, an amount or a date: every fact carries the

@@ -5,9 +5,11 @@
 
 # Telegraph Cascade
 
+> **Community continuation.** This is a community continuation of zkasuran's Telegraph Cascade, restored on 27 December 2026 while the original is offline (its site, telegraph-cascade.vercel.app, and its repository, github.com/zkasuran/telegraph-cascade, no longer load). The design and the original code are zkasuran's, used under the Apache License 2.0. See [who built what](#who-built-what) and [what changed](#what-changed).
+
 Follow an Australian cyber incident through every organisation, industry, region and market it reaches. Each step on the map carries its evidence, the question that found it and the Telegraph miner that answered.
 
-[Open the map](https://telegraph-cascade.vercel.app/) · [Plan and builder requests](docs/PLAN.md) · [Developer quickstart](docs/QUICKSTART.md) · [Sources](DATA-SOURCES.md) · [Security](SECURITY.md)
+[Deploy your own](DEPLOY.md) · [Plan and builder requests](docs/PLAN.md) · [Developer quickstart](docs/QUICKSTART.md) · [Sources](DATA-SOURCES.md) · [Security](SECURITY.md)
 
 ![Node](https://img.shields.io/badge/Node-24-142038) ![MCP](https://img.shields.io/badge/MCP-JSON--RPC-087d76) ![Licence](https://img.shields.io/badge/licence-Apache--2.0-087d76)
 
@@ -79,18 +81,21 @@ A miner that is still pending validation cannot be routed by the node yet; Casca
 | Where spending moved | #7083 `spillway` | Spillway | Displaced demand and beneficiaries |
 | ASX continuous disclosure | #7054 `asx-announcements` | AdversarialEval | Confirming effects, discovery |
 | Document text | #5230 `zk-docgraph` | zkasuran | Reading notices in full, quote verification |
+| Second reader for the notice check | #6121 `txlens` | Sireadell | Confirming a notice's title and wording |
 | ASX price | #7052 `truvian-asx-price` | Truvian | Price cross-check |
 | Headlines | #7065 `truvian-news-headlines` | Truvian | Discovery, media leads |
 | Article search | #6762 `countersign-intel` | Countersign | Leads to check |
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
+The share price sample and the service status sample are waiting for new miners and show "source unavailable": see [docs/SOURCES_WANTED.md](docs/SOURCES_WANTED.md). To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
+
 Capabilities still missing are listed in [docs/PLAN.md](docs/PLAN.md) and in the product.
 
 ## API
 
 ```bash
-base=https://telegraph-cascade.vercel.app
+base=http://127.0.0.1:4972   # or your deployment's address
 curl -s "$base/api/cascade"                                        # incidents, versions, discovered, miners, gaps
 curl -s "$base/api/cascade?id=au-woolworths-dc&as_of=2026-12-15"     # what was published by that date
 curl -s "$base/api/cascade?id=au-woolworths-dc&trace=org:inghams"    # chain of evidence to one node
@@ -129,7 +134,37 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 - Investor reaction uses public daily closes until a Telegraph miner serves ASX price history. Calls say "public data, not via Telegraph".
 - Headquarters come from Wikidata and place a node on the map; they are not evidence of where an effect happened. Region shading comes only from the organisation's own notices.
 - Regulator duties need contract terms or facts the obligations miner can match; without them nothing is shown.
-- The schedule runs daily on the current Vercel plan.
+- The schedule runs once a day on a Vercel free plan.
+- Live runs are capped at 3 a day and 2 per visitor (`CASCADE_DAILY_LIVE_RUNS`, `CASCADE_VISITOR_LIVE_RUNS`). Past the cap the saved map is shown with its date. Saved maps reach other visitors within about 15 minutes.
+- The Woolworths and Bunnings sites refuse automated reads, so their pages can show as not read. A run that would lose something for that reason does not replace the saved map.
+
+## Who built what
+
+| Builder | Contribution |
+|---|---|
+| zkasuran | Telegraph Cascade: the idea, design, investigation engine and interface. Miner #5230 `zk-docgraph` |
+| investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint |
+| ace-coderr | The Bazaarvoice incident, six fixes, this restoration. Miner #7039 `osuwon-footing` |
+| Spillway | Miner #7083 `spillway` |
+| AdversarialEval (Ritapossible) | Miner #7054 `asx-announcements` |
+| Truvian (mrnetwork0001) | Miners #7052 `truvian-asx-price` and #7065 `truvian-news-headlines` |
+| Countersign (ANThonyRix) | Miner #6762 `countersign-intel` |
+| defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
+| Sireadell | Miner #6121 `txlens` |
+| AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), currently offline |
+
+## What changed
+
+- Company names and tickers match whole words only; a wrong share code is dropped.
+- Replay shows only what was published by the chosen day.
+- A failed quote check lowers the finding and removes its amount.
+- A failed storage read never replaces the version list, and a failed or partial run never replaces a good map.
+- A live run stays on screen when it finishes, with every node named.
+- Sources that are down show as unavailable instead of an old or stand-in value. `txlens` replaces the offline second reader.
+- Daily and per-visitor limits on live runs, fewer storage reads, and more caching.
+- Links to the old site are replaced by one setting, `CASCADE_SITE_URL`.
+
+The file by file list is in [CHANGES.md](CHANGES.md).
 
 ## Licence
 

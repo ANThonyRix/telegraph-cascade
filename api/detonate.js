@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // GET  /api/detonate                 targets with evidence, scenario definitions and observed propagation lags
 // POST /api/detonate                 { target, durationHours: 24|168|720, scenario: best|baseline|worst, contract? }
 import { detonate, targets, referenceLags, SCENARIOS } from "./_lib/detonate.js";

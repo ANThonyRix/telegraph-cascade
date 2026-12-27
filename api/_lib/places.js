@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Where an organisation is headquartered, from Wikidata (P159 headquarters location, P625 coordinates).
 // A location places a node on the map. It is not evidence of geographic impact.
 import { readFileSync } from "node:fs";

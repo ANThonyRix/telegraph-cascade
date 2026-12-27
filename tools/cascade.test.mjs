@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // The autonomous investigation, run offline against a scripted miner network. Checks that every node and link
 // rests on evidence, that follow-up questions come from findings, that leads never become nodes without a
 // primary source, and that replay never shows what was published later.
