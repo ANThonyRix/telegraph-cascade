@@ -218,10 +218,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const v = Math.max(...m.map((x) => Math.abs(x.high ?? x.low)));
     return Math.min(46, 9 + Math.sqrt(v) * 1.5);
   }
+  const country = (n) => (pos.get(n.id)?.overseas && n.place?.country ? ` · ${n.place.country}` : "");
   function label(n) {
     const t = svg("text", { class: "label", x: 0, y: 0, "text-anchor": "middle" });
     const name = n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
-    t.textContent = pos.get(n.id)?.overseas && n.place?.country ? `${name} · ${n.place.country}` : name;
+    t.textContent = name + country(n);
     return t;
   }
   function drawNode(n) {
@@ -230,7 +231,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       tabindex: "0",
       role: "button",
       "data-id": n.id,
-      "aria-label": `${n.name}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? `Order ${n.depth}` : "Infrastructure"}. ${n.status}.`,
+      "aria-label": `${n.name}${country(n)}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? `Order ${n.depth}` : "Infrastructure"}. ${n.status}.`,
     });
     const glyph = svg("g", { class: "glyph" });
     const r = radius(n);
