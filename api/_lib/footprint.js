@@ -8,6 +8,7 @@ import { ask } from "./telegraph.js";
 import { MINERS, readInfrastructure, readGridEvents, keyOf } from "./capabilities.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
+import { sociView } from "./soci.js";
 import { pathTo } from "../../public/core.js";
 
 const plain = (s) =>
@@ -94,7 +95,7 @@ async function gridExposure({ states, gridDate, env }) {
   };
 }
 
-export async function footprint({ orgName = "", domain = "", suppliers = [], customers = [], states = [], industries = [], gridDate = "", env = process.env } = {}) {
+export async function footprint({ orgName = "", domain = "", suppliers = [], customers = [], states = [], industries = [], gridDate = "", sociSectors = [], env = process.env } = {}) {
   const cascades = loadCascades();
   const names = [...suppliers, ...customers].filter((x) => typeof x === "string").map((x) => x.trim().slice(0, 80)).filter(Boolean).slice(0, 20);
   const routes = [];
@@ -184,6 +185,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     self,
     routes,
     grid,
+    soci: sociView(sociSectors),
     direct: routes.filter((r) => ["supplier", "customer"].includes(r.route)).length,
     indirect: routes.filter((r) => !["supplier", "customer"].includes(r.route)).length,
     calls,

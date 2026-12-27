@@ -61,6 +61,8 @@ An organisation is counted as **affected** only when a source says it was affect
 
 Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; tablets and laptops get collapsible panels; large screens get wider panels. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.
 
+**Critical infrastructure.** Footprint takes the sectors as named in section 8D of the [Security of Critical Infrastructure Act 2018](https://www.legislation.gov.au/C2018A00029/latest/text). It says duties may apply; it does not decide whether they do, and it is not legal advice.
+
 ## Telegraph integration
 
 Every intelligence request goes through `api/_lib/telegraph.js` as a **Telegraph direct miner request**:

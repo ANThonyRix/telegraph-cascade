@@ -94,7 +94,7 @@ export const SOCI_SECTORS = Object.entries({
   "data-cloud": "Data storage or processing",
   communications: "Communications",
   energy: "Energy",
-  health: "Healthcare and medical",
+  health: "Health care and medical",
   research: "Higher education and research",
   defence: "Defence industry",
   water: "Water and sewerage",

@@ -32,11 +32,14 @@ const state = {
   live: { running: false, events: [], source: null },
   query: "",
 };
+// Sector names as in section 8D of the Security of Critical Infrastructure Act 2018; ids match api/_lib/soci.js.
+const SOCI_CHOICES = [["communications", "Communications"], ["data-cloud", "Data storage or processing"], ["financial", "Financial services and markets"], ["water", "Water and sewerage"], ["energy", "Energy"], ["health", "Health care and medical"], ["research", "Higher education and research"], ["food-grocery", "Food and grocery"], ["transport", "Transport"], ["space", "Space technology"], ["defence", "Defence industry"]];
+const SOCI_URL = "https://www.legislation.gov.au/C2018A00029/latest/text";
 // Stored profiles come from this browser only; anything malformed is reset rather than trusted.
 function normaliseProfile(p) {
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x) => x.slice(0, 80)).slice(0, 20) : []);
   const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
-  return { orgName: text(p?.orgName, 80), domain: text(p?.domain, 120), suppliers: list(p?.suppliers), customers: list(p?.customers), states: list(p?.states).filter((s) => /^(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)$/.test(s)), industries: list(p?.industries), gridDate: /^\d{4}-\d{2}-\d{2}$/.test(p?.gridDate || "") ? p.gridDate : "" };
+  return { orgName: text(p?.orgName, 80), domain: text(p?.domain, 120), suppliers: list(p?.suppliers), customers: list(p?.customers), sociSectors: list(p?.sociSectors).filter((s) => SOCI_CHOICES.some(([id]) => id === s)), states: list(p?.states).filter((s) => /^(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)$/.test(s)), industries: list(p?.industries), gridDate: /^\d{4}-\d{2}-\d{2}$/.test(p?.gridDate || "") ? p.gridDate : "" };
 }
 const app = $("#app");
 const left = $("#left");
@@ -945,6 +948,15 @@ function footprintForm() {
     };
     return el("label", "field", span("", label), i);
   };
+  const sectors = div("chips", ...SOCI_CHOICES.map(([id, name]) => {
+    const b = btn("chip toggle", name, () => {
+      f.sociSectors = f.sociSectors.includes(id) ? f.sociSectors.filter((x) => x !== id) : [...f.sociSectors, id];
+      b.setAttribute("aria-pressed", String(f.sociSectors.includes(id)));
+      save("cascade-footprint-v3", f);
+    }, name);
+    b.setAttribute("aria-pressed", String(f.sociSectors.includes(id)));
+    return b;
+  }));
   const states = div("chips", ...["NSW", "VIC", "QLD", "WA", "SA", "TAS", "ACT", "NT"].map((s) => {
     const b = btn("chip toggle", s, () => {
       f.states = f.states.includes(s) ? f.states.filter((x) => x !== s) : [...f.states, s];
@@ -971,10 +983,13 @@ function footprintForm() {
     field("suppliers", "Suppliers and providers", "Comma separated, e.g. Telstra, Inghams", true),
     field("customers", "Major customers", "Comma separated, e.g. Coles", true),
     el("div", "field", span("", "Where you operate"), states),
+    el("div", "field", span("", "Critical infrastructure sector (SOCI Act)"), sectors),
+    el("small", "muted", "Sector names are from section 8D of the Security of Critical Infrastructure Act 2018. This is not legal advice."),
+    link(SOCI_URL, icon("external", 13), "Read the Act"),
     el("label", "field", span("", "Power grid day (empty for the last 24 hours)"), day),
     field("industries", "Industries", "e.g. Food, Beverage & Tobacco", true),
     btn("btn primary", "Find my exposure", runFootprint, icon("target", 16), "Find my exposure", icon("arrow", 15)),
-    el("small", "muted", "Only the domain, names, states and grid day are sent to the exposure service. The organisation name stays in this browser."),
+    el("small", "muted", "Only the domain, names, states, sectors and grid day are sent to the exposure service. The organisation name stays in this browser."),
   );
 }
 async function runFootprint() {
@@ -1022,6 +1037,18 @@ function footprintBrief(g) {
         : [el("p", "muted", "No route found. Add suppliers, customers or a domain.")]),
     ),
     gridSection(r.grid),
+    sociSection(r.soci),
+  );
+}
+function sociSection(s) {
+  if (!s) return null;
+  return section(
+    "Critical infrastructure (SOCI Act)",
+    div("row wrap", ...s.sectors.map((name) => chip(name))),
+    el("p", "", s.duties),
+    s.sameSector.length ? el("p", "muted", `Cascade's case files put these incidents in the same sector: ${s.sameSector.map((i) => i.organisation).join(", ")}. That alone does not show they reach you.`) : null,
+    el("small", "muted", s.disclaimer),
+    link(s.act.url, icon("external", 13), `${s.act.name}, ${s.act.section}`),
   );
 }
 // A grid event belongs to a region, not to an incident on the map, so its card opens AEMO's notices instead of a cascade.
