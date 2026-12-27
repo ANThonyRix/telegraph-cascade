@@ -41,7 +41,7 @@ export function evidenceItem(e, { verification } = {}) {
 // What the second page reader found when it read the cited page again.
 function rereadLine(r) {
   const ok = r.result === "re-read and matched";
-  const said = ok ? "Quote re-read and matched" : r.result === "not found" ? "Quote not found on the page" : "Page not readable, so not re-verified";
+  const said = `Second reader: ${ok ? "quote re-read and matched" : r.result === "not found" ? "quote not found" : "page not readable"}`;
   return div(`verify ${ok ? "ok" : r.result === "not found" ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", `${said}, ${date(r.at)}${r.why ? `. ${r.why}` : ""}`), span("mono muted", r.by));
 }
 

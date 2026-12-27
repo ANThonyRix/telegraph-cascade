@@ -180,6 +180,19 @@ try {
       await ctx.close();
     }
   }
+  // A browser that kept a Footprint profile with a sector must still load the app.
+  {
+    const ctx = await browser.newContext();
+    await ctx.addInitScript(() => localStorage.setItem("cascade-footprint-v3", JSON.stringify({ sociSectors: ["food-grocery"], suppliers: ["Inghams"] })));
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(base + "/live", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(1500);
+    assert.deepEqual(errors, [], "a saved sector does not stop the app");
+    await settle(page);
+    await ctx.close();
+  }
   console.log("Headless Chrome E2E (4 viewports x 2 themes x 7 routes, CSP, axe, journeys, reduced motion): ALL PASSED");
 } finally {
   await browser.close();

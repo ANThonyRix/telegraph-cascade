@@ -18,6 +18,9 @@ const ROUTES = {
   calibration: { title: "Forecast scores", short: "Scores", icon: "pulse" },
   developers: { title: "Developers", short: "API", icon: "book" },
 };
+// Sector names as in section 8D of the Security of Critical Infrastructure Act 2018; ids match api/_lib/soci.js.
+const SOCI_CHOICES = [["communications", "Communications"], ["data-cloud", "Data storage or processing"], ["financial", "Financial services and markets"], ["water", "Water and sewerage"], ["energy", "Energy"], ["health", "Health care and medical"], ["research", "Higher education and research"], ["food-grocery", "Food and grocery"], ["transport", "Transport"], ["space", "Space technology"], ["defence", "Defence industry"]];
+const SOCI_URL = "https://www.legislation.gov.au/C2018A00029/latest/text";
 const state = {
   route: "live",
   index: null,
@@ -33,9 +36,6 @@ const state = {
   live: { running: false, events: [], source: null },
   query: "",
 };
-// Sector names as in section 8D of the Security of Critical Infrastructure Act 2018; ids match api/_lib/soci.js.
-const SOCI_CHOICES = [["communications", "Communications"], ["data-cloud", "Data storage or processing"], ["financial", "Financial services and markets"], ["water", "Water and sewerage"], ["energy", "Energy"], ["health", "Health care and medical"], ["research", "Higher education and research"], ["food-grocery", "Food and grocery"], ["transport", "Transport"], ["space", "Space technology"], ["defence", "Defence industry"]];
-const SOCI_URL = "https://www.legislation.gov.au/C2018A00029/latest/text";
 // Stored profiles come from this browser only; anything malformed is reset rather than trusted.
 function normaliseProfile(p) {
   const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").map((x) => x.slice(0, 80)).slice(0, 20) : []);
