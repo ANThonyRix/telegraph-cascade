@@ -223,7 +223,7 @@ function score(rows) {
 }
 export const FORECAST_GROUPS = [
   { id: "states", label: "Woolworths state bulletins", of: (r) => r.kind !== "asx-price" },
-  { id: "shares", label: "Share prices, one per listed company", of: (r) => r.kind === "asx-price" },
+  { id: "shares", label: "Share prices of the listed companies", of: (r) => r.kind === "asx-price" },
 ];
 
 export function computeBrierMetrics(ledger = CALIBRATION_LEDGER) {

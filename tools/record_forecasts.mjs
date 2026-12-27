@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // New in the community continuation, December 2026. See CHANGES.md.
 // Records dated share price forecasts for the listed companies among the saved maps, before their outcome is known.
-// The issue date is today's and cannot be set, a recorded forecast is never rewritten, and a company with an open
-// forecast gets no second one. Prices are Yahoo Finance daily closes, free and public.
+// The issue date is today's and cannot be set, a recorded forecast is never rewritten, and a company gets no second
+// forecast for the same last day. Prices are Yahoo Finance daily closes, free and public.
 //   node tools/record_forecasts.mjs 2027-01-08        the last day the forecasts run to
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { windows } from "../api/_lib/forecasts.js";
 
 const FILE = "public/data/share-forecasts.json";
-// Weekdays the ASX is closed around the turn of the year.
+// Weekdays the ASX is closed around the turn of the year, from its trading calendar:
+// https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar
+// 24 and 31 December are trading days that close early, at 14:10 Sydney time.
 const CLOSED = ["2026-12-25", "2026-12-28", "2027-01-01", "2027-01-26"];
 
 export function sessionsBetween(after, by) {
@@ -42,13 +44,13 @@ async function record(by) {
   const sessions = sessionsBetween(today, by);
   for (const g of maps) {
     const ticker = g.seed?.asx;
-    if (!ticker || list.some((f) => f.ticker === ticker && f.by >= today)) continue;
+    if (!ticker || list.some((f) => f.ticker === ticker && f.by === by)) continue;
     const { url, rows } = await closes(ticker);
     const known = rows.filter(([date]) => date <= today);
     const [lastDay, price] = known.at(-1);
     const past = windows(known.map((x) => x[1]), sessions);
     list.push({
-      id: `px-${ticker}-${today}`,
+      id: list.some((f) => f.id === `px-${ticker}-${today}`) ? `px-${ticker}-${today}-to-${by}` : `px-${ticker}-${today}`,
       kind: "asx-price",
       incidentId: g.incidentId,
       region: ticker,

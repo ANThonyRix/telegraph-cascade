@@ -53,8 +53,8 @@ test("The daily job asks only about open share forecasts, and they do not distur
 test("The ledger the server sends counts the recorded forecasts", async () => {
   const { feed } = await import("../api/_lib/signals.js");
   const { calibration } = await feed(0);
-  assert.equal(calibration.ledger.length, CALIBRATION_LEDGER.length + 5);
-  assert.equal(calibration.metrics.groups.find((g) => g.id === "shares").unresolvedCount, 5);
+  assert.equal(calibration.ledger.length, CALIBRATION_LEDGER.length + 10);
+  assert.equal(calibration.metrics.groups.find((g) => g.id === "shares").unresolvedCount, 10);
 });
 
 test("A share forecast is asked about only after its last day", async () => {
@@ -66,7 +66,9 @@ test("A share forecast is asked about only after its last day", async () => {
 test("The recorded share forecasts were made before anything they forecast, on five companies", async () => {
   const { SHARE_FORECASTS, windows } = await import("../api/_lib/forecasts.js");
   const { sessionsBetween } = await import("./record_forecasts.mjs");
-  assert.deepEqual(SHARE_FORECASTS.map((f) => f.ticker).sort(), ["AFG", "NAB", "PPS", "WES", "WOW"]);
+  const five = ["AFG", "NAB", "PPS", "WES", "WOW"];
+  for (const by of ["2026-12-31", "2027-01-08"]) assert.deepEqual(SHARE_FORECASTS.filter((f) => f.by === by).map((f) => f.ticker).sort(), five, by);
+  assert.equal(new Set(SHARE_FORECASTS.map((f) => f.id)).size, SHARE_FORECASTS.length);
   for (const f of SHARE_FORECASTS) {
     assert.ok(f.issuedAt >= "2026-12-27", "never dated before this list was begun");
     assert.ok(f.inputs.to < f.issuedAt, "the last price used is from before the forecast was made");
@@ -76,6 +78,8 @@ test("The recorded share forecasts were made before anything they forecast, on f
   assert.deepEqual(windows([1, 2, 1, 1], 2), [true, false]);
   // 28 December and 1 January are not trading days.
   assert.equal(sessionsBetween("2026-12-27", "2027-01-08"), 8);
+  // 29, 30 and 31 December: the last closes early but is a trading day.
+  assert.equal(sessionsBetween("2026-12-27", "2026-12-31"), 3);
 });
 
 test("Every score has the simple baseline beside it, also when the baseline wins", async () => {
