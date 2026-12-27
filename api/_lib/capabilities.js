@@ -485,16 +485,33 @@ export function relevantSentences(text, words, max = 5, { names = false } = {}) 
 
 // AEMO's grid emergency notices, one entry per region asked. supplyLost is true, false or null; null means AEMO's
 // notices do not settle it or could not all be read, and is never shown as "no loss". Figures are region-wide.
+// A region whose answer is malformed (a null region, event or notice) is left out, so the caller reports it as unknown.
 export function readGridEvents(data) {
   const list = Array.isArray(data?.regions) ? data.regions : data?.region ? [data] : [];
-  return list.map((r) => ({
+  return list.flatMap((r) => {
+    try {
+      return [readGridRegion(r)];
+    } catch {
+      return [];
+    }
+  });
+}
+// A list may be left out; anything else in its place, or an entry that is not an object, is malformed. Without this a
+// bare string where an event belongs would be drawn as a grid event.
+function records(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || !list.every((x) => x && typeof x === "object" && !Array.isArray(x))) throw Error("malformed");
+  return list;
+}
+function readGridRegion(r) {
+  return {
     region: r.region,
     window: { start: r.window?.start || null, end: r.window?.end || null },
     supplyLost: typeof r.supply_lost === "boolean" ? r.supply_lost : null,
     noticesChecked: r.notices_checked ?? null,
     noticesUnread: r.notices_unread ?? null,
     reason: norm(r.reason),
-    events: (r.events || []).map((e) => ({
+    events: records(r.events).map((e) => ({
       title: norm(e.title),
       at: e.event_time_utc || null,
       supplyLost: typeof e.supply_lost === "boolean" ? e.supply_lost : null,
@@ -503,14 +520,14 @@ export function readGridEvents(data) {
       outageHours: Number.isFinite(e.outage_hours) ? e.outage_hours : null,
       cause: e.cause ? norm(e.cause) : null,
       // AEMO's sentence sits on the first notice; follow-ups are kept as links with their own dates.
-      evidence: (e.notices || []).map((n, i) => ({
+      evidence: records(e.notices).map((n, i) => ({
         ...evidence({ quote: i === 0 ? e.aemo_says : null, url: n.url, publisher: "AEMO", publishedAt: n.published_utc, sourceType: "market notice" }),
         noticeId: n.notice_id ?? null,
       })),
     })),
     siteNote: norm(r.site_note),
     scope: norm(r.scope),
-  }));
+  };
 }
 
 export function readPrice(data) {

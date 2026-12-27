@@ -35,6 +35,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/forecasts.js`, `tools/record_forecasts.mjs`, `public/data/share-forecasts.json`, `api/_lib/cascade-data.js`, `api/_lib/records.js`, `api/_lib/signals.js`, `public/app.js` | Dated share price forecasts on five listed companies, recorded 27 December 2026 before the next trading day and settled by Hindcast after 8 January. Every score has "same as last time" beside it. Hindcast is asked once per forecast, after its last day. A second set on the same five, also recorded 27 December, ends 31 December, the ASX's last trading day of 2026 (early close) |
 | `api/footprint.js`, `api/_lib/footprint.js`, `api/mcp.js`, `api/_lib/records.js`, `public/app.js` | Footprint takes critical infrastructure sectors, named as in the SOCI Act; says duties may apply and that it is not legal advice |
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
+| `api/_lib/capabilities.js`, `api/_lib/footprint.js`, `api/_lib/telegraph.js`, `tools/grid.test.mjs` | A malformed grid answer leaves that region unknown, keeps the other routes and is not cached (Chrysolite) |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files
