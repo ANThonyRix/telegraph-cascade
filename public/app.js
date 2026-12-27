@@ -1088,6 +1088,8 @@ async function runFootprint() {
     right.replaceChildren(el("p", "notice", e.limited || "The exposure check failed. Try again."));
   }
 }
+// Your side of a shared provider is read now; the other organisation's side is what its saved map recorded.
+const routeDates = (x) => [x.checkedAt ? `Checked live ${date(x.checkedAt, true)}` : "Live check date not given", x.mapDate ? `map saved ${date(x.mapDate, true)}` : "map date not given"].join(" · ");
 function footprintBrief(g) {
   const r = state.footprint.result;
   if (!r) return div("brief", div("brief-head", span("eyebrow", "My footprint"), el("h1", "", "How could this reach you?")), el("p", "muted", "Fill in your profile and select Find my exposure. Routes appear here and on the map."), liveBrief(g));
@@ -1107,7 +1109,7 @@ function footprintBrief(g) {
       ...(r.routes.length
         ? r.routes.slice(0, 30).map((x) => {
             if (x.route === "grid") return gridRoute(x);
-            const b = btn("route action", `Show route via ${x.viaName || x.route}`, () => pick(x), div("row", chip(x.route), badge(x.status), span("muted mono", x.origin)), el("p", "", x.statement));
+            const b = btn("route action", `Show route via ${x.viaName || x.route}`, () => pick(x), div("row", chip(x.route), badge(x.status), span("muted mono", x.origin)), el("p", "", x.statement), x.route === "shared provider" ? el("small", "muted", routeDates(x)) : null);
             if (state.footprint.route === x) b.setAttribute("aria-current", "true");
             return b;
           })

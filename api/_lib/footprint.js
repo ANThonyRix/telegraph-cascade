@@ -17,6 +17,8 @@ const plain = (s) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 const DOMAIN = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
+// The day of a date as given, or nothing: a missing date stays missing.
+const dayOf = (s) => (/^\d{4}-\d{2}-\d{2}/.test(s || "") ? String(s).slice(0, 10) : null);
 
 // The National Electricity Market by state. The ACT is supplied within the New South Wales region. Western Australia
 // and the Northern Territory run separate grids that AEMO's market notices do not cover.
@@ -134,7 +136,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     for (const g of cascades)
       for (const n of g.nodes)
         if (n.kind === "organisation" && n.domain && (n.depth ?? n.linkSteps ?? 99) <= 1 && !peers.some((p) => p.domain === n.domain))
-          peers.push({ domain: n.domain, node: n, incidentId: g.incidentId, origin: g.seed.name });
+          peers.push({ domain: n.domain, node: n, incidentId: g.incidentId, origin: g.seed.name, mapDate: dayOf(g.generatedAt) });
     const picked = peers.slice(0, 10);
     const batches = [picked.slice(0, 5), picked.slice(5, 10)].filter((b) => b.length);
     const [results, enrich] = await Promise.all([
@@ -166,6 +168,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
           route: "shared provider",
           provider: u.provider,
           status: "observed",
+          checkedAt: dayOf(u.readAt),
+          mapDate: peer.mapDate,
           depth: (peer.node.depth ?? peer.node.linkSteps ?? 0) + 2,
           statement: `You and ${peer.node.name} (${peer.node.depth === 0 ? "origin" : peer.node.standing === "possible" ? "possible exposure" : "step " + peer.node.depth}) both use ${u.provider} for ${u.services.join(", ")}. A shared provider is exposure, not evidence of a common attack.`,
           callId: r.provenance.id,
@@ -174,7 +178,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     }
     calls.push(enrich.provenance);
     if (enrich.ok) {
-      const observed = readEnrichment(enrich.data).providers.filter((p) => p.strength === "in use now");
+      const read = readEnrichment(enrich.data);
+      const observed = read.providers.filter((p) => p.strength === "in use now");
       self.providers = [...new Set([...(self.providers || []), ...observed.map((p) => p.provider)])];
       const byName = new Map(observed.map((p) => [plain(p.provider), p]));
       for (const g of cascades) {
@@ -194,6 +199,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
               route: "shared provider",
               provider: directProv.provider,
               status: "observed",
+              checkedAt: read.checkedAt,
+              mapDate: dayOf(g.generatedAt),
               depth: 2,
               statement: `Public DNS or HTTP headers on ${self.domain} show ${directProv.provider} (${directProv.categories.join(", ")}), which is the origin of the ${g.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
               callId: enrich.provenance.id,
@@ -223,6 +230,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
             route: "shared provider",
             provider: hit.provider,
             status: "observed",
+            checkedAt: read.checkedAt,
+            mapDate: dayOf(g.generatedAt),
             depth: (orgNode.depth ?? orgNode.linkSteps ?? 0) + 2,
             statement: `You (${hit.categories.join(", ")}) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${hit.provider}. A shared provider is exposure, not evidence of a common attack.`,
             callId: enrich.provenance.id,

@@ -142,3 +142,33 @@ test("An item with no evidence text is not in use now, and neither is any owners
   assert.deepEqual(strength, { Salesforce: "no evidence", Okta: "no evidence", Zendesk: "verification only", Akamai: "in use now" });
   assert.equal(parsed.checkedAt, null, "a missing date stays missing");
 });
+
+const answers = (body, status = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+async function withMiners({ enrich }, run) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.host === "countersign.ink" && u.pathname.includes("/enrich")) return enrich();
+    if (u.host === "osuwon-footing.ace-won.workers.dev") {
+      const records = [{ provider: "Akamai", service: "Akamai Edge DNS", strength: "in use now" }];
+      // Footing is asked about a few domains at a time; it answers for those.
+      const asked = u.searchParams.get("domains").split(",");
+      return answers({ result: { organisations: asked.map((d) => ({ domain: d, read_at: "2026-12-27T17:00:00Z", records })) } });
+    }
+    return answers({});
+  };
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+test("A shared provider route says when it was checked live and when the map was saved", async () => {
+  const domain = "dates-example.com.au";
+  const enrich = () => answers({ domain, checked_at: "2026-12-27T18:00:00Z", shared_infrastructure: [{ vendor: "Shopify", category: "saas", evidence: "HTTP header: x-shopid" }] });
+  const r = await withMiners({ enrich, domain }, () => footprint({ domain, env: {} }));
+  const shared = r.routes.filter((x) => x.route === "shared provider");
+  assert.ok(shared.some((x) => x.provider === "Shopify") && shared.some((x) => x.provider === "Akamai"), "one route from each check");
+  for (const x of shared) assert.match(`${x.checkedAt} ${x.mapDate}`, /^2026-12-27 2026-\d\d-\d\d$/);
+});
