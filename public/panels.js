@@ -44,13 +44,32 @@ export function verificationLine(v) {
 }
 
 /** One Telegraph call: who answered, how it travelled, how long it took. */
+// Says plainly whether a call went through Telegraph.
+export function callRoute(c) {
+  if (c.transport === "public-data") return ["Public data, not through Telegraph", "warn"];
+  if (c.transport === "none") return ["Not sent", "warn"];
+  if (!c.transport?.startsWith("telegraph")) return ["Direct to the miner, not through Telegraph", "warn"];
+  if (!c.routedThroughTelegraph) return ["Not sent through Telegraph", "warn"];
+  return c.ok === false ? ["Sent to Telegraph, failed", "warn"] : ["Through Telegraph", "tg"];
+}
+export function routeSummary(calls) {
+  const through = calls.filter((c) => callRoute(c)[1] === "tg").length;
+  const tried = calls.filter((c) => c.transport?.startsWith("telegraph")).length - through;
+  const rest = calls.length - through - tried;
+  return [
+    `${calls.length} call${calls.length === 1 ? "" : "s"}`,
+    through ? `${through} through Telegraph` : "none through Telegraph",
+    tried ? `${tried} tried through Telegraph without an answer` : null,
+    through && rest ? `${rest} not through Telegraph` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function callCard(c) {
   if (!c) return null;
-  const via = c.routedThroughTelegraph
-    ? chip("Telegraph direct miner request", "tg")
-    : c.transport === "public-data"
-      ? chip("Public data, not via Telegraph", "warn")
-      : chip("Miner endpoint, not via Telegraph", "warn");
+  const via = chip(...callRoute(c));
+  const receipt = safeUrl(c.receiptUrl);
   return div(
     "call",
     div("row", el("strong", "", c.miner?.slug || c.provider || "Data source"), via),
@@ -62,12 +81,15 @@ export function callCard(c) {
       c.registration?.activation ? span("", `registration ${c.registration.activation}${c.registration.routable === false ? " · not routable yet" : ""}`) : null,
       c.telegraphEpoch ? span("", `epoch ${c.telegraphEpoch}`) : null,
       c.latencyMs != null ? span("", `${c.latencyMs} ms`) : null,
-      c.costUsd ? span("", `$${c.costUsd}`) : null,
+      c.costUsd ? span("", `${c.costUsd} USDC`) : null,
+      c.cached ? span("", "reused, not charged again") : null,
       c.ok === false ? span("bad", c.error || "failed") : null,
     ),
     c.miner?.builder ? el("small", "", `Built by ${c.miner.builder}`) : null,
-    c.fallbackReason ? el("small", "warn", `Telegraph refused: ${c.fallbackReason}`) : null,
-    c.receipt ? details("Receipt", json(c.receipt)) : null,
+    c.fallbackReason ? el("small", "warn", `Tried Telegraph first, then asked the miner directly: ${c.fallbackReason}`) : null,
+    receipt ? div("row wrap", link(receipt, icon("external", 13), "Telegraph receipt"), el("small", "muted", "Its public page is ready within about 3 hours of the call.")) : null,
+    c.receipt ? details("Receipt details", json(c.receipt)) : null,
+    !c.receipt && callRoute(c)[1] === "tg" ? el("small", "muted", "No receipt came back with this call.") : null,
   );
 }
 

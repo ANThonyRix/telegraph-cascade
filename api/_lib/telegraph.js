@@ -3,7 +3,7 @@
 // Telegraph direct miner requests. Every intelligence call in Cascade goes through ask().
 //
 // Transports, chosen from the server environment (never from a request):
-//   telegraph-key     TELEGRAPH_API_KEY set. POST {TELEGRAPH_API_URL}/engine/ask/{miner}, paid by the Anjoman account.
+//   telegraph-key     TELEGRAPH_API_KEY set. POST {TELEGRAPH_API_URL}/engine/ask/{miner id}, paid by the Anjoman account.
 //   telegraph-escrow  TELEGRAPH_PRIVATE_KEY set. POST {TELEGRAPH_URL}/engine/v1/ask/{miner}; the 402 escrow challenge is
 //                     signed with EIP-191 personal_sign and the ask is sent again with X-PAYMENT. Charged in the epoch ledger.
 //   direct-endpoint   Development fallback when no Telegraph credentials exist, or when a miner is still pending
@@ -187,6 +187,12 @@ const cache = new Map();
 const cacheKey = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
 // The engine result envelope shared by the node (escrow) and the Anjoman account (key mode).
+// The node's public record of one billed call. It answers once the call's epoch is recorded.
+export const receiptUrl = (receipt, node) =>
+  /^0x[0-9a-fA-F]{16,128}$/.test(receipt?.receipt_hash) && Number.isSafeInteger(receipt?.epoch_id) && node.startsWith("https://")
+    ? `${node}/v1/blocks/${receipt.epoch_id}/deliveries/${receipt.receipt_hash}`
+    : null;
+
 function engineAnswer(body) {
   const b = body?.result && typeof body.result === "object" && "result" in body.result ? body.result : body;
   return {
@@ -256,17 +262,19 @@ async function viaEscrow(c, miner, request, timeout, sent) {
   const answer = engineAnswer(body);
   answer.receipt = receipt || answer.receipt;
   return {
+    reached: true,
     status: res.status,
     ok: res.ok,
     answer,
     path,
-    authorisedUsd: paid,
+    // A request the node did not serve is not billed.
+    authorisedUsd: res.ok ? paid : null,
     error: res.ok ? null : String(body?.reason || body?.error || body?.message || `HTTP ${res.status}`).slice(0, 300),
   };
 }
 
 async function viaKey(c, miner, request, timeout, sent) {
-  const path = `/engine/ask/${encodeURIComponent(miner.slug)}`;
+  const path = `/engine/ask/${encodeURIComponent(miner.id)}`;
   const refused = charge(PRICE_USD, c);
   if (refused) return { status: 429, ok: false, error: refused, path };
   sent.paid = true;
@@ -282,6 +290,7 @@ async function viaKey(c, miner, request, timeout, sent) {
   // A failed request is not charged. A successful one is counted at what it cost, or at the listed price.
   adjust((res.ok ? answer.costUsd ?? PRICE_USD : answer.costUsd ?? 0) - PRICE_USD);
   return {
+    reached: true,
     status: res.status,
     ok: res.ok,
     answer,
@@ -314,7 +323,10 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
   const request = { method: miner.method || "GET", endpoint: miner.endpoint, payload };
   const key = cacheKey([miner.id, request]);
   if (useCache && cache.has(key) && Date.now() - cache.get(key).at < (miner.ttl || 900) * 1000)
-    return { ...cache.get(key).value, cached: true };
+  {
+    const hit = cache.get(key).value;
+    return { ...hit, provenance: { ...hit.provenance, cached: true }, cached: true };
+  }
   const started = Date.now();
   const [reg, ep] = await Promise.all([registration(miner.id, c.node), epoch(c.node)]);
   const until = Math.min(deadline, limit.getStore() ?? Infinity);
@@ -345,7 +357,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
       await once(Math.ceil(Math.min(timeout, left)));
       break;
     } catch (e) {
-      result = { ok: false, status: 0, error: String(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
+      result = { ok: false, status: 0, reached: sent.paid, error: String(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
       if (!isTimeout(e) || sent.paid) break;
     }
   }
@@ -360,7 +372,8 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     endpoint: miner.endpoint,
     request: redact(payload),
     transport: used,
-    routedThroughTelegraph: used.startsWith("telegraph"),
+    // True only if the request was sent to Telegraph. One stopped here first, for a limit or a price, was not.
+    routedThroughTelegraph: used.startsWith("telegraph") && Boolean(result.reached),
     ...(result.fallbackFrom ? { fallbackFrom: result.fallbackFrom, fallbackReason: result.fallbackReason } : {}),
     node: used.startsWith("telegraph") ? (used === "telegraph-key" ? c.api : c.node) + (result.path || "") : null,
     url: used === "direct-endpoint" && result.url ? result.url.origin + result.url.pathname : null,
@@ -374,6 +387,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     error: result.ok ? null : result.error || `HTTP ${result.status}`,
     costUsd: a.costUsd ?? (used.startsWith("telegraph") ? result.authorisedUsd ?? null : 0),
     receipt: a.receipt || null,
+    receiptUrl: used.startsWith("telegraph") ? receiptUrl(a.receipt, c.node) : null,
     signalHash: a.signalHash || null,
     answeredBy: a.minerId ? { id: a.minerId, name: a.minerName } : null,
     fulfillment: a.fulfillment || null,

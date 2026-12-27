@@ -6,7 +6,7 @@ import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, s
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding } from "./core.js";
-import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, questionRow, evidenceItem, verificationLine } from "./panels.js";
+import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
 const ROUTES = {
@@ -166,11 +166,11 @@ function netStatus(feed) {
   n.replaceChildren(
     span(`dot ${viaTelegraph ? "ok" : "warn"}`),
     span("", feed?.telegraph?.epoch ? `Epoch ${feed.telegraph.epoch}` : "Telegraph"),
-    span("muted net-mode", viaTelegraph ? "direct miner requests" : "miner endpoints"),
+    span("muted net-mode", viaTelegraph ? "calls via Telegraph" : "calls go direct"),
   );
   n.title = viaTelegraph
-    ? "Intelligence requests go through Telegraph's direct miner request mechanism."
-    : "No Telegraph key is configured on this server, so each miner is asked at the miner's own endpoint. Each finding is labelled.";
+    ? "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."
+    : "No Telegraph key is configured on this server, so each miner is asked directly, not through Telegraph. Each call says how it went.";
 }
 
 // Say "through Telegraph" only when this server's calls go through it.
@@ -307,6 +307,10 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
     stage.setRegions(regionsFor(g));
     applyDim(g);
     if (state.selected && g.nodes.some((n) => n.id === state.selected)) stage.select(state.selected, { focus: false });
+  } else if (state.route === "detonate" && !selfStarts()) {
+    // No simulation has been asked for yet, so the map of another view does not stay behind it.
+    stage.render({ origin: "sim:none", nodes: [], links: [], findings: [] }, { simulation: true, fitView: false, reveal: false });
+    stage.setRegions([]);
   }
   mapUi();
 }
@@ -441,6 +445,8 @@ function renderRight() {
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
+  else if (!g && r === "detonate" && !selfStarts())
+    body = div("brief sim", div("brief-head", span("eyebrow", "Simulation"), el("h1", "", "Choose what fails"), el("p", "muted", "Then press Run simulation. It asks miners through Telegraph, which costs test USDC, so it does not start by itself.")));
   else if (!g) body = div("loading", span("spinner"), el("p", "muted", "Loading the cascade…"));
   else if (state.selected && g.nodes.some((n) => n.id === state.selected))
     body = nodeInspector(g, state.selected, { onPick: (id) => select(id), onClose: () => select(null) });
@@ -622,16 +628,16 @@ function scenarioPanel(g) {
 function liveControls(g) {
   const meta = incidentMeta(g.incidentId);
   const calls = g.calls || [];
-  const via = calls.filter((c) => c.routedThroughTelegraph).length;
   const running = state.live.running;
   const b = btn("btn primary", running ? "Investigating" : "Investigate now", runLive, icon(running ? "refresh" : "radio", 16), running ? "Investigating…" : throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", icon("arrow", 15));
   b.disabled = running || !meta;
   return section(
     "Autonomous investigation",
-    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${calls.length} calls (${via ? `${via} through Telegraph` : "each asked at the miner's own endpoint"}). Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
+    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${routeSummary(calls)}. Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
     state.live.notice && state.live.noticeFor === g.incidentId ? el("p", "notice run-notice", state.live.notice) : null,
     b,
     state.live.events.length ? streamFeed() : null,
+    calls.length ? details(`All calls · ${calls.length}`, ...calls.slice(0, 100).map(callCard)) : null,
     details(`All questions · ${g.questions.length}`, ...g.questions.slice(0, 60).map((q) => questionRow(q, new Map(calls.map((c) => [c.id, c]))))),
   );
 }
@@ -686,7 +692,7 @@ function runLive() {
   es.addEventListener("call", (m) => {
     const { call } = JSON.parse(m.data);
     working.calls.push(call);
-    log("call", `${call.miner?.slug || call.provider} · ${call.routedThroughTelegraph ? "Telegraph" : call.transport} · ${call.latencyMs} ms${call.ok ? "" : " · " + call.error}`);
+    log("call", `${call.miner?.slug || call.provider} · ${callRoute(call)[0]} · ${call.latencyMs} ms${call.ok ? "" : " · " + call.error}`);
   });
   es.addEventListener("node", (m) => {
     const { node } = JSON.parse(m.data);
@@ -888,9 +894,10 @@ async function detonateControls() {
     select.append(og);
   }
   select.value = d.target;
+  const changed = () => (selfStarts() ? runDetonate() : d.result && toast("Press Run simulation to update the result."));
   select.onchange = () => {
     d.target = select.value;
-    runDetonate();
+    changed();
   };
   const seg = (items, key, label) => {
     const s = div("segment", ...items.map(([v, text], i) => {
@@ -898,7 +905,7 @@ async function detonateControls() {
         d[key] = v;
         s.style.setProperty("--i", String(i));
         for (const x of s.children) x.setAttribute("aria-pressed", String(x === b));
-        runDetonate();
+        changed();
       }, text);
       b.setAttribute("aria-pressed", String(d[key] === v));
       return b;
@@ -923,13 +930,16 @@ async function detonateControls() {
     el("label", "field", span("", "Your contract (optional)"), contract),
     btn("btn primary", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
   );
-  if (!d.result) runDetonate();
+  if (!d.result && selfStarts()) runDetonate();
 }
+// Calls through Telegraph are paid for, so a paying server simulates only when asked.
+const selfStarts = () => state.index?.transport === "direct-endpoint";
 let detSeq = 0;
 async function runDetonate() {
   const d = state.detonate;
   const n = ++detSeq;
   right.setAttribute("aria-busy", "true");
+  if (!d.result) right.replaceChildren(div("loading", span("spinner"), el("p", "muted", "Simulating…")));
   try {
     const { result } = await request("/api/detonate", { target: d.target, durationHours: d.hours, scenario: d.scenario, contract: d.contract || "" }, 60000);
     if (n !== detSeq) return;
@@ -1102,6 +1112,7 @@ function footprintBrief(g) {
     ),
     gridSection(r.grid),
     sociSection(r.soci),
+    section("How this was asked", r.calls?.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : el("small", "muted", "No miner was asked: these routes come from saved maps.")),
   );
 }
 function sociSection(s) {

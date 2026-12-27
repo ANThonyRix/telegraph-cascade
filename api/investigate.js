@@ -84,6 +84,7 @@ async function ask(source, input) {
       transport: p.transport,
       routedThroughTelegraph: p.routedThroughTelegraph,
       receipt: p.receipt,
+      receiptUrl: p.receiptUrl,
       costUsd: p.costUsd,
       callId: p.id,
     },

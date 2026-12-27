@@ -69,4 +69,6 @@ A request costs at most: notice, price or website check 0.05; footprint 0.06; de
 
 ## Checking it worked
 
-Run one investigation. The run summary then says how many calls went through Telegraph, and each call record shows the transport and any receipt.
+Run one investigation. The run summary then says how many calls went through Telegraph. Each call says one of: through Telegraph; sent to Telegraph and failed; not sent through Telegraph; or direct to the miner. A call that was billed links its receipt at `/v1/blocks/{epoch}/deliveries/{receipt hash}` on the node, which answers once that epoch is recorded, within about three hours. The header says "calls via Telegraph" or "calls go direct".
+
+With a key, Detonate waits for **Run simulation** instead of starting by itself, so that opening the page spends nothing.

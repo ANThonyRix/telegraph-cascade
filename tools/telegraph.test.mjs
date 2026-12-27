@@ -204,3 +204,24 @@ test("Without a reserved allowance nothing is paid for", () => {
     assert.deepEqual(sent, []);
   });
 });
+
+test("An account key names the miner by id, and a call that was never sent is not called routed", () => {
+  const env = { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) };
+  const receipt = { receipt_hash: "0x" + "ab".repeat(32), epoch_id: 314, amount_uusdc: "10000" };
+  const sent = [];
+  return withFetch(async (url) => {
+    const r = registry(url);
+    if (r) return r;
+    sent.push(String(url));
+    return json({ result: { result: { ok: 1 }, cost_usd: 0.01 }, receipt });
+  }, async () => {
+    const done = await ask(MINER, { organisation: "Myer" }, { env, useCache: false });
+    assert.ok(sent[0].endsWith("/engine/ask/" + MINER.id), sent[0]);
+    assert.equal(done.provenance.routedThroughTelegraph, true);
+    assert.equal(done.provenance.receiptUrl, "https://devnode.telegraphprotocol.com/v1/blocks/314/deliveries/" + receipt.receipt_hash);
+    const refused = await unbudgeted(MINER, { organisation: "David Jones" }, { env, useCache: false });
+    assert.equal(sent.length, 1);
+    assert.equal(refused.provenance.routedThroughTelegraph, false);
+    assert.equal(refused.provenance.receiptUrl, null);
+  });
+});
