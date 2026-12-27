@@ -9,6 +9,7 @@
 //   direct-endpoint   Development fallback when no Telegraph credentials exist, or when a miner is still pending
 //                     validation and the node cannot route it. The provenance says so on every finding.
 // The provenance record returned with each answer reflects what actually executed.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -266,11 +267,18 @@ const redact = (payload) =>
     Object.entries(payload || {}).map(([k, v]) => [k, typeof v === "string" && v.length > 400 ? v.slice(0, 400) + "…" : v]),
   );
 
+// A request that times out is tried once more, never past the time the caller has left.
+const MIN_RETRY_MS = 3_000;
+const limit = new AsyncLocalStorage();
+/** Run `fn` so that no miner request inside it waits beyond `ms` from now. */
+export const withDeadline = (ms, fn) => limit.run(Date.now() + ms, fn);
+const isTimeout = (e) => e?.name === "TimeoutError" || e?.cause?.name === "TimeoutError";
+
 /**
  * Ask one named miner. `miner` comes from the capability registry (id, slug, endpoint, method, direct URL).
  * Returns { ok, data, provenance }. Never throws for network or miner failures; the failure is part of provenance.
  */
-export async function ask(miner, payload, { question = "", timeout = 45_000, env = process.env, useCache = true } = {}) {
+export async function ask(miner, payload, { question = "", timeout = 25_000, deadline = Infinity, env = process.env, useCache = true } = {}) {
   const c = config(env);
   // A capability without a miner id has nothing for the node to route, so it is asked at its own endpoint or not at all.
   const mode = miner.id ? transport(env) : c.allowDirect ? "direct-endpoint" : "none";
@@ -280,20 +288,35 @@ export async function ask(miner, payload, { question = "", timeout = 45_000, env
     return { ...cache.get(key).value, cached: true };
   const started = Date.now();
   const [reg, ep] = await Promise.all([registration(miner.id, c.node), epoch(c.node)]);
+  const until = Math.min(deadline, limit.getStore() ?? Infinity);
   let result,
+    used = mode,
+    attempts = 0;
+  const once = async (wait) => {
     used = mode;
-  try {
+    result = undefined;
     if (mode === "none") result = { ok: false, status: 0, error: miner.id ? "Telegraph credentials are not configured" : "Not registered on Telegraph, and direct requests are off" };
-    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, timeout);
-    else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, timeout);
+    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait);
+    else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, wait);
     // A miner that the node cannot route yet (pending validation) is asked at its registered endpoint, labelled as such.
     if (result && !result.ok && mode.startsWith("telegraph") && reg.routable === false && c.allowDirect) {
       used = "direct-endpoint";
-      result = { ...(await viaDirect(miner, payload, timeout)), fallbackFrom: mode, fallbackReason: result.error };
+      result = { ...(await viaDirect(miner, payload, wait)), fallbackFrom: mode, fallbackReason: result.error };
     }
-    if (mode === "direct-endpoint") result = await viaDirect(miner, payload, timeout);
-  } catch (e) {
-    result = { ok: false, status: 0, error: String(e?.name === "TimeoutError" ? "Timed out" : e?.message || e).slice(0, 200) };
+    if (mode === "direct-endpoint") result = await viaDirect(miner, payload, wait);
+  };
+  while (attempts < 2) {
+    const left = until - Date.now();
+    if (attempts && left < MIN_RETRY_MS) break;
+    attempts++;
+    try {
+      if (left <= 0) throw Object.assign(Error("Timed out"), { name: "TimeoutError" });
+      await once(Math.ceil(Math.min(timeout, left)));
+      break;
+    } catch (e) {
+      result = { ok: false, status: 0, error: String(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
+      if (!isTimeout(e)) break;
+    }
   }
   const a = result.answer || {};
   if (result.ok && a.data?.status === "unavailable" && a.data?.error)
@@ -314,6 +337,7 @@ export async function ask(miner, payload, { question = "", timeout = 45_000, env
     telegraphEpoch: ep,
     startedAt: new Date(started).toISOString(),
     latencyMs: Date.now() - started,
+    attempts,
     httpStatus: result.status,
     ok: !!result.ok,
     error: result.ok ? null : result.error || `HTTP ${result.status}`,

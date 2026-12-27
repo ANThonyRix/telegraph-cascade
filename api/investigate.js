@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 import { INCIDENTS, cite } from "./_lib/records.js";
-import { ask as askTelegraph } from "./_lib/telegraph.js";
+import { ask as askTelegraph, withDeadline } from "./_lib/telegraph.js";
 import { input, read, readJSON, send } from "./_lib/io.js";
 import { SOURCES, UNAVAILABLE, available, describe } from "./_lib/sources.js";
 
@@ -334,7 +334,7 @@ export async function runCascadeInvestigation({
   return { statusCode: payload.ok ? 200 : payload.unavailable ? 503 : 502, payload };
 }
 export const config = { maxDuration: 45 };
-export default async function handler(req, res) {
+async function handle(req, res) {
   try {
     const args =
       req.method === "POST"
@@ -346,3 +346,4 @@ export default async function handler(req, res) {
     send(res, { ok: false, error: "Invalid investigation request." }, 400);
   }
 }
+export default (req, res) => withDeadline(38_000, () => handle(req, res));

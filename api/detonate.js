@@ -2,12 +2,13 @@
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // GET  /api/detonate                 targets with evidence, scenario definitions and observed propagation lags
 // POST /api/detonate                 { target, durationHours: 24|168|720, scenario: best|baseline|worst, contract? }
+import { withDeadline } from "./_lib/telegraph.js";
 import { detonate, targets, referenceLags, SCENARIOS } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
 
 export const config = { maxDuration: 60 };
 
-export default async function handler(req, res) {
+async function handle(req, res) {
   if (req.method !== "POST") {
     const t = targets();
     res.setHeader("cache-control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
@@ -38,3 +39,4 @@ export default async function handler(req, res) {
     return send(res, { ok: false, error: String(e.message || e).slice(0, 200) }, 400);
   }
 }
+export default (req, res) => withDeadline(50_000, () => handle(req, res));

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // POST /api/footprint { orgName?, domain?, suppliers?: [], customers?: [], states?: [], industries?: [], gridDate?: "YYYY-MM-DD" }
 // Returns every route by which a cascade could reach the organisation, with the evidence for each step.
+import { withDeadline } from "./_lib/telegraph.js";
 import { footprint } from "./_lib/footprint.js";
 import { input, send } from "./_lib/io.js";
 import { SOCI_SECTORS } from "./_lib/records.js";
@@ -8,7 +10,7 @@ import { SOCI_SECTORS } from "./_lib/records.js";
 export const config = { maxDuration: 45 };
 const strings = (v, n = 20) => (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, n).map((x) => x.slice(0, 80)) : []);
 
-export default async function handler(req, res) {
+async function handle(req, res) {
   if (req.method !== "POST")
     return send(res, {
       ok: true,
@@ -32,3 +34,4 @@ export default async function handler(req, res) {
   });
   send(res, { ok: true, ...result });
 }
+export default (req, res) => withDeadline(38_000, () => handle(req, res));

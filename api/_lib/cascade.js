@@ -226,7 +226,8 @@ class Investigation {
     }
     this.callCount++;
     const miner = MINERS[capability];
-    const r = await ask(miner, payload, { question: question.text, env: this.env });
+    // The retry of a timed-out request must still leave time to finish and save the run.
+    const r = await ask(miner, payload, { question: question.text, env: this.env, deadline: this.started + this.limits.budgetMs + 8_000 });
     this.calls.push(r.provenance);
     question.callIds = [...(question.callIds || []), r.provenance.id];
     this.emit("call", { call: r.provenance, questionId: question.id });
