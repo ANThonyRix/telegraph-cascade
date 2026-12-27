@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Dated ASX share price forecasts in the calibration ledger, settled by Hindcast (#7082, by NFT KING).
-// Hindcast may answer "yes" from a day before the forecast was made, so its date is checked here.
+// Hindcast is told when the forecast was made and replies with the day it counted from. Both that day and the date
+// of a "yes" are checked here.
 import { ask } from "./telegraph.js";
 import { SOURCES } from "./sources.js";
 
@@ -14,8 +15,10 @@ export const SHARE_FORECASTS = [];
 const MAX_PER_RUN = 5;
 const day = (v) => String(v || "").slice(0, 10);
 
+const spoken = (v) => new Date(day(v)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+// "By" a date, not "between" two: Hindcast reads the first of two dates as the deadline.
 export const questionFor = (f) =>
-  `Did the ASX share price of ${f.ticker} close ${f.direction} A$${f.price.toFixed(2)} at any time between ${day(f.issuedAt)} and ${day(f.by)}?`;
+  `Did the ASX share price of ${f.ticker} close ${f.direction} A$${f.price.toFixed(2)} by ${day(f.by)}? (forecast made on ${spoken(f.issuedAt)})`;
 
 /** The forecast, settled if Hindcast's answer settles it, otherwise unchanged and still open. */
 export function settle(f, answer, today) {
@@ -26,6 +29,8 @@ export function settle(f, answer, today) {
     resolvedAt,
     source: { url: answer.sources?.[0] || null, label: "Hindcast #7082", at: resolvedAt },
   });
+  // An answer that did not count from the day of the forecast is not used. "Not due yet" is unresolved: it stays open.
+  if (day(answer?.counted_after) !== day(f.issuedAt)) return f;
   if (answer?.outcome === "yes" && /^\d{4}-\d\d-\d\d$/.test(on) && on >= day(f.issuedAt) && on <= day(f.by)) return closed(1, on);
   // "No" can only be final once the last day has passed.
   if (answer?.outcome === "no" && day(today) > day(f.by)) return closed(0, day(f.by));
