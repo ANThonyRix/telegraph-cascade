@@ -4,6 +4,7 @@
 // Runs the autonomous investigation for each tracked incident and saves the result as the offline snapshot
 // (public/data/cascades/<id>.json). Each snapshot records when it ran and how every call was transported.
 // Usage: node tools/bake_cascades.mjs [incident-id ...]
+import { runEstimate, withBudget } from "../api/_lib/budget.js";
 import fs from "node:fs";
 import path from "node:path";
 import { investigate, incidentById } from "../api/_lib/cascade.js";
@@ -23,9 +24,14 @@ for (const id of ids) {
     continue;
   }
   const t0 = Date.now();
-  const graph = await investigate(inc, { limits: { budgetMs: 120_000, maxCalls: 90 } });
   const file = path.join(out, `${id}.json`);
   const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  const done = await withBudget(runEstimate(prev), () => investigate(inc, { limits: { budgetMs: 120_000, maxCalls: 90 } }));
+  if (!done.ran) {
+    console.log(`${id.padEnd(20)} not run. ${done.message}`);
+    continue;
+  }
+  const graph = done.value;
   const kept = keepReason(prev, graph);
   if (kept) {
     console.log(`${id.padEnd(20)} snapshot kept. ${kept}`);
@@ -40,11 +46,15 @@ for (const id of ids) {
 }
 // Discovery: incidents confirmed by the company's own ASX notice, investigated like tracked ones.
 if (!process.argv.slice(2).length || process.argv.includes("--discover")) {
-  const d = await discoverIncidents();
+  const looked = await withBudget(0.1, () => discoverIncidents());
+  if (!looked.ran) console.log(`discovery not run. ${looked.message}`);
+  const d = looked.ran ? looked.value : { candidates: [], checked: 0, calls: [] };
   const found = [];
   for (const c of d.candidates.slice(0, 3)) {
     const t0 = Date.now();
-    const graph = await investigate(seedFromCandidate(c), { limits: { budgetMs: 90_000, maxCalls: 45 } });
+    const done = await withBudget(0.45, () => investigate(seedFromCandidate(c), { limits: { budgetMs: 90_000, maxCalls: 45 } }));
+    if (!done.ran) break;
+    const graph = done.value;
     const existing = path.join(out, `${c.id}.json`);
     const kept = keepReason(fs.existsSync(existing) ? JSON.parse(fs.readFileSync(existing, "utf8")) : null, graph);
     if (kept) {

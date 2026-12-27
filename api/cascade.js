@@ -13,6 +13,7 @@ import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { takeRun, liveLimits } from "./_lib/limits.js";
+import { runEstimate, whyNot, withBudget } from "./_lib/budget.js";
 import { transport } from "./_lib/telegraph.js";
 
 export const config = { maxDuration: 90 };
@@ -126,17 +127,28 @@ async function stream(req, res, id) {
   let closed = false;
   req.on?.("close", () => (closed = true));
   write("hello", { id, transport: transport(), at: new Date().toISOString() });
-  const run = await takeRun(req);
+  // The spending limit is looked at first, so a run it refuses does not use up one of the visitor's live runs.
+  const before = await latest(id);
+  const cost = runEstimate(before);
+  const short = await whyNot(cost);
+  const run = short ? { ok: false, message: short } : await takeRun(req);
   if (!run.ok) {
-    write("result", { graph: await latest(id), limited: run.message });
+    write("result", { graph: before, limited: run.message });
     return res.end();
   }
   const seed = inc ? seedFor(inc) : seedFromCandidate(cand);
   try {
-    const graph = await investigate(seed, {
-      limits: { budgetMs: 60_000, maxCalls: 90 },
-      onEvent: (e) => !closed && write(e.type, e),
-    });
+    const done = await withBudget(cost, () =>
+      investigate(seed, {
+        limits: { budgetMs: 60_000, maxCalls: 90 },
+        onEvent: (e) => !closed && write(e.type, e),
+      }),
+    );
+    if (!done.ran) {
+      write("result", { graph: before, limited: done.message });
+      return res.end();
+    }
+    const graph = done.value;
     let saved = null;
     try {
       saved = await save(graph);

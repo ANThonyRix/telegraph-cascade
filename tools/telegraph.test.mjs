@@ -5,7 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { personalSign, addressOf, escrowChallenge, escrowHeader, transport, ask } from "../api/_lib/telegraph.js";
+import { personalSign, addressOf, escrowChallenge, escrowHeader, transport, ask as unbudgeted, withAllowance } from "../api/_lib/telegraph.js";
+
+// Paid requests are made inside an allowance, as budget.js gives one.
+const ask = (...args) => withAllowance({ usd: 10, spent: 0 }, () => unbudgeted(...args));
 
 const PK = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"; // public test key, never funded
 const MESSAGE = "Telegraph Escrow Payment\n\nWallet: x\nNonce: 0x01";
@@ -185,4 +188,19 @@ test("A paid request that times out is not sent a second time", () => {
     assert.equal(r.provenance.error, "Timed out");
     assert.equal(paidSends, 1);
   }).finally(() => clearInterval(alive));
+});
+
+test("Without a reserved allowance nothing is paid for", () => {
+  const env = { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) };
+  const sent = [];
+  return withFetch(async (url) => {
+    const r = registry(url);
+    if (r) return r;
+    sent.push(url);
+    return json({});
+  }, async () => {
+    const r = await unbudgeted(MINER, { organisation: "Kmart" }, { env, useCache: false });
+    assert.match(r.provenance.error, /No spending allowance was reserved/);
+    assert.deepEqual(sent, []);
+  });
 });

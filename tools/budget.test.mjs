@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: Apache-2.0
+// Every path that can pay a miner draws on one daily count in Blob storage. Gaps found by onchaindc.
+// Keys here are fake and every request is answered locally: nothing is paid.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { Readable } from "node:stream";
+
+// A stand-in for Blob storage. Every operation takes a moment, so that requests overlap as they do on a server.
+const files = new Map();
+const writes = [];
+let tag = 0;
+let between = null;
+const moment = () => new Promise((r) => setTimeout(r, Math.random() * 3));
+globalThis.budgetBlob = {
+  get: async (name) => {
+    await moment();
+    const f = files.get(name);
+    return f ? { statusCode: 200, stream: new Response(f.body).body, blob: { etag: f.etag } } : null;
+  },
+  head: async (name) => {
+    if (between) between(name);
+    await moment();
+    return { etag: files.get(name)?.etag };
+  },
+  put: async (name, body, opts) => {
+    await moment();
+    const f = files.get(name);
+    if (f && !opts.allowOverwrite) throw Error("exists");
+    if (opts.ifMatch && f?.etag !== opts.ifMatch) throw Error("precondition failed");
+    files.set(name, { body, etag: `"${++tag}"` });
+    writes.push({ name, value: JSON.parse(body) });
+  },
+};
+const fake = "data:text/javascript,export const get=(...a)=>globalThis.budgetBlob.get(...a);export const put=(...a)=>globalThis.budgetBlob.put(...a);export const head=(...a)=>globalThis.budgetBlob.head(...a)";
+registerHooks({
+  resolve: (spec, context, next) => {
+    if (spec === "@vercel/blob") return { url: fake, shortCircuit: true };
+    // A copy of budget.js gets its own copy of blob.js, so it takes no turns with the others: another instance.
+    const copy = context.parentURL?.match(/\?copy=\d+$/)?.[0];
+    if (copy && spec === "./blob.js") return { url: new URL(spec, context.parentURL).href + copy, shortCircuit: true };
+    return next(spec, context);
+  },
+});
+const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) };
+const day = () => new Date().toISOString().slice(0, 10);
+const count = () => JSON.parse(files.get(`cascade/spend/${day()}.json`)?.body || '{"usd":0,"runs":0}');
+const clear = () => (files.clear(), (writes.length = 0));
+const instance = (n) => import(`../api/_lib/budget.js?copy=${n}`);
+const { allowanceLeft } = await import("../api/_lib/telegraph.js");
+
+test("Forty requests at once on four instances stay inside the day's limit", async () => {
+  clear();
+  const all = await Promise.all([1, 2, 3, 4].map(instance));
+  let ran = 0;
+  await Promise.all(
+    // Each run stays open while the others ask, so none of its money is back yet.
+    Array.from({ length: 40 }, (_, i) => all[i % 4].withBudget(0.3, async () => (ran++, new Promise((r) => setTimeout(r, 2500))), env)),
+  );
+  assert.equal(ran, 3, "three runs of 0.30 fit in 1.00");
+  assert.ok(writes.every((w) => w.value.usd <= 1), "no saved total passes the limit");
+  assert.equal(count().usd, 0, "nothing was paid, so everything is given back");
+  assert.equal(count().runs, 3);
+});
+
+test("A day has a fixed number of paid runs, however small", async () => {
+  clear();
+  const { withBudget, MAX_RESERVATIONS } = await instance(5);
+  const done = await Promise.all(Array.from({ length: 30 }, () => withBudget(0.01, async () => moment(), env)));
+  assert.equal(done.filter((d) => d.ran).length, MAX_RESERVATIONS);
+  assert.ok(writes.length <= MAX_RESERVATIONS * 2, "refused requests write nothing");
+});
+
+test("A write that lands between reading the total and its ETag is not overwritten", async () => {
+  clear();
+  const { withBudget } = await instance(6);
+  const name = `cascade/spend/${day()}.json`;
+  files.set(name, { body: JSON.stringify({ usd: 0.2, runs: 1, mcp: { usd: 0, runs: 0 } }), etag: '"a"' });
+  // The second ETag request is the one after the text was read.
+  let asked = 0;
+  between = () => {
+    if (++asked !== 2) return;
+    between = null;
+    files.set(name, { body: JSON.stringify({ usd: 0.7, runs: 2, mcp: { usd: 0, runs: 0 } }), etag: '"b"' });
+  };
+  const done = await withBudget(0.5, async () => {}, env);
+  assert.equal(done.ran, false);
+  assert.equal(count().usd, 0.7);
+});
+
+test("What a run spends stays counted, and the rest is given back", async () => {
+  clear();
+  const { withBudget } = await instance(7);
+  const { ask } = await import("../api/_lib/telegraph.js");
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) =>
+    new Response(String(url).includes("/engine/") ? JSON.stringify({ result: { result: { ok: 1 }, cost_usd: 0.01 } }) : "{}", { headers: { "content-type": "application/json" } });
+  try {
+    await withBudget(0.3, () => ask({ id: "1", slug: "a-miner", method: "GET", endpoint: "/x" }, {}, { env, useCache: false }), env);
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.equal(count().usd, 0.01);
+  let seen;
+  await withBudget(1_000, async () => (seen = allowanceLeft()), env, { upTo: true });
+  assert.equal(seen, 0.99, "the daily job takes what is left");
+  assert.equal(count().usd, 0.01);
+});
+
+test("MCP cannot use more than its share, and the website still runs", async () => {
+  clear();
+  const { withBudget } = await instance(8);
+  const mcp = await Promise.all(Array.from({ length: 20 }, () => withBudget(0.1, async () => moment(), env, { share: "mcp" })));
+  assert.equal(mcp.filter((d) => d.ran).length, 2);
+  assert.match(mcp.find((d) => !d.ran).message, /MCP may use 0\.25/);
+  assert.equal((await withBudget(0.5, async () => {}, env)).ran, true);
+  assert.ok(count().runs <= 3);
+});
+
+test("With the day's money gone, no endpoint, MCP tool or daily job sends a paid request", async () => {
+  clear();
+  files.set(`cascade/spend/${day()}.json`, { body: JSON.stringify({ usd: 1, runs: 2, mcp: { usd: 0, runs: 0 } }), etag: '"full"' });
+  Object.assign(process.env, env, { CRON_SECRET: "test-only", CASCADE_DAILY_LIVE_RUNS: "3" });
+  const real = globalThis.fetch;
+  const paidRequests = [];
+  globalThis.fetch = async (url) => {
+    if (/\/engine\//.test(String(url))) paidRequests.push(String(url));
+    return new Response("{}", { headers: { "content-type": "application/json" } });
+  };
+  const call = async (handler, req) => {
+    let body = "";
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (body += s), end: (s) => (body += s || "") };
+    const chunks = req.body ? [Buffer.from(JSON.stringify(req.body))] : [];
+    await handler(Object.assign(Readable.from(chunks), { headers: {}, url: "/api/x", ...req, body: undefined }), res);
+    return { status: res.statusCode, body };
+  };
+  const post = (url, body) => ({ method: "POST", url, body });
+  try {
+    const load = async (name) => (await import(`../api/${name}.js`)).default;
+    const asked = [
+      ["investigate", post("/api/investigate", { incidentId: "au-woolworths-dc" })],
+      ["footprint", post("/api/footprint", { domain: "example.com.au" })],
+      ["detonate", post("/api/detonate", { target: "Telstra" })],
+    ];
+    for (const [name, req] of asked) {
+      const r = await call(await load(name), req);
+      assert.equal(r.status, 429, name);
+      assert.match(r.body, /spending limit/, name);
+    }
+    const live = await call(await load("cascade"), { method: "GET", url: "/api/cascade?id=au-woolworths-dc&live=1" });
+    assert.match(live.body, /spending limit/);
+    const mcp = await load("mcp");
+    for (const [name, args] of [
+      ["cascade_run_investigation", { incidentId: "au-woolworths-dc" }],
+      ["cascade_investigate", { incidentId: "au-woolworths-dc" }],
+      ["cascade_footprint", { domain: "example.com.au" }],
+      ["cascade_detonate", { target: "Telstra" }],
+    ]) {
+      const r = await call(mcp, post("/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }));
+      assert.match(r.body, /spending limit|MCP may use/, name);
+    }
+    const job = await call(await load("signals"), { method: "GET", url: "/api/signals?run=1", headers: { authorization: "Bearer test-only" } });
+    assert.match(job.body, /skipped/);
+    assert.deepEqual(paidRequests, []);
+  } finally {
+    globalThis.fetch = real;
+    for (const k of ["TELEGRAPH_API_KEY", "BLOB_READ_WRITE_TOKEN", "CRON_SECRET"]) delete process.env[k];
+  }
+});
+
+test("The daily job passes over maps that do not fit, and every map gets its turn", async () => {
+  const { rotation, runCycle } = await import("../api/_lib/cycle.js");
+  const list = ["a", "b", "c", "d", "e"];
+  const firsts = new Set(Array.from({ length: 5 }, (_, d) => rotation(list, d * 86_400_000, 2)[0]));
+  assert.equal(firsts.size, 5);
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
+  try {
+    const r = await withAllowance({ usd: 0.01, spent: 0 }, () => runCycle({ env: {} }));
+    assert.ok(r.log.some((l) => l.step === "skipped"));
+    assert.ok(!r.log.some((l) => l.step === "investigate"));
+  } finally {
+    globalThis.fetch = real;
+  }
+});

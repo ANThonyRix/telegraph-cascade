@@ -7,6 +7,7 @@ import { collectLiveFeed } from "./live-feed.js";
 import { current } from "./_lib/current.js";
 import { input } from "./_lib/io.js";
 import { runCascadeInvestigation, MINER_ROUTES } from "./investigate.js";
+import { budgeted, runEstimate, whyNot, withBudget, COST } from "./_lib/budget.js";
 import { takeRun } from "./_lib/limits.js";
 import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
@@ -77,6 +78,8 @@ function findingPage(g, offset = 0) {
   };
 }
 
+// MCP needs no sign-in, so it has its own small share of the day's spending.
+const MCP = { share: "mcp" };
 const TOOLS = [
   ["cascade_list_incidents", "List tracked Australian cyber incidents with their latest cascade version and size, plus newly discovered candidates.", {}],
   ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, standing (consequence: a source says it was affected; possible: only a documented relationship), depth (consequences only), linkSteps, evidence, money and open questions. as_of returns only what was published by that date. The summary lists 80 findings at a time and says when more are left.", { ...id, findingsOffset: { type: "integer", minimum: 0 }, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
@@ -126,22 +129,25 @@ async function call(name, a, req) {
     case "cascade_run_investigation": {
       const inc = incidentById(a.incidentId);
       if (!inc) throw Object.assign(Error("Unknown incidentId"), { code: -32602 });
-      const run = await takeRun(req);
-      if (!run.ok) {
-        const map = await getCascade(inc.id);
-        return { ...(map ? summary(map) : {}), limited: run.message, change: null };
-      }
-      const graph = await investigate(seedFor(inc), { limits: { budgetMs: 50_000, maxCalls: 90 } });
+      const map = await getCascade(inc.id);
+      const cost = runEstimate(map);
+      const short = await whyNot(cost, process.env, MCP);
+      const run = short ? { ok: false, message: short } : await takeRun(req);
+      const refused = (message) => ({ ...(map ? summary(map) : {}), limited: message, change: null });
+      if (!run.ok) return refused(run.message);
+      const done = await withBudget(cost, () => investigate(seedFor(inc), { limits: { budgetMs: 50_000, maxCalls: 90 } }), process.env, MCP);
+      if (!done.ran) return refused(done.message);
+      const graph = done.value;
       const saved = await save(graph);
       if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
       return { ...summary(graph), change: saved.change };
     }
     case "cascade_detonate":
-      return detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "" });
+      return budgeted(COST.detonate, () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "" }), process.env, MCP);
     case "cascade_detonate_targets":
       return { targets: targets().map((t) => ({ id: t.id, name: t.name, kind: t.kind, evidence: t.evidence !== false })), scenarios: SCENARIOS };
     case "cascade_footprint":
-      return footprint(a);
+      return budgeted(COST.footprint, () => footprint(a), process.env, MCP);
     case "cascade_capabilities":
       return { miners: Object.values(MINERS).map(({ direct, ...m }) => m), gaps: GAPS };
     case "cascade_discovered":
@@ -162,7 +168,7 @@ async function call(name, a, req) {
     case "cascade_calibration_ledger":
       return (await feed()).calibration;
     case "cascade_investigate":
-      return (await runCascadeInvestigation(a)).payload;
+      return budgeted(COST.investigate, async () => (await runCascadeInvestigation(a)).payload, process.env, MCP);
     case "cascade_check_footprint":
       return evaluateFootprint(a, (await current()).incidents);
     default:

@@ -5,6 +5,7 @@
 import { withDeadline } from "./_lib/telegraph.js";
 import { footprint } from "./_lib/footprint.js";
 import { input, send } from "./_lib/io.js";
+import { COST, withBudget } from "./_lib/budget.js";
 import { ACT_SECTORS, SOCI_ACT } from "./_lib/soci.js";
 
 export const config = { maxDuration: 45 };
@@ -23,7 +24,7 @@ async function handle(req, res) {
   } catch {
     return send(res, { ok: false, error: "Invalid request" }, 400);
   }
-  const result = await footprint({
+  const done = await withBudget(COST.footprint, () => footprint({
     orgName: typeof b.orgName === "string" ? b.orgName.slice(0, 80) : "",
     domain: typeof b.domain === "string" ? b.domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") : "",
     suppliers: strings(b.suppliers),
@@ -32,7 +33,8 @@ async function handle(req, res) {
     industries: strings(b.industries, 10),
     sociSectors: strings(b.sociSectors, 11),
     gridDate: typeof b.gridDate === "string" ? b.gridDate.slice(0, 10) : "",
-  });
-  send(res, { ok: true, ...result });
+  }));
+  if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
+  send(res, { ok: true, ...done.value });
 }
 export default (req, res) => withDeadline(38_000, () => handle(req, res));

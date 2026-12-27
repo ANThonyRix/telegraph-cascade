@@ -4,6 +4,7 @@ import { INCIDENTS, cite } from "./_lib/records.js";
 import { ask as askTelegraph, withDeadline } from "./_lib/telegraph.js";
 import { input, read, readJSON, send } from "./_lib/io.js";
 import { SOURCES, UNAVAILABLE, available, describe } from "./_lib/sources.js";
+import { COST, withBudget } from "./_lib/budget.js";
 
 const extraction = "CONTENT_EXTRACTION_GENERAL",
   stock = "STOCK_PRICE_ASX_EQUITY",
@@ -361,8 +362,9 @@ async function handle(req, res) {
       req.method === "POST"
         ? await input(req)
         : Object.fromEntries(new URL(req.url, "https://cascade.local").searchParams);
-    const { statusCode, payload } = await runCascadeInvestigation(args);
-    send(res, payload, statusCode);
+    const done = await withBudget(COST.investigate, () => runCascadeInvestigation(args));
+    if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
+    send(res, done.value.payload, done.value.statusCode);
   } catch {
     send(res, { ok: false, error: "Invalid investigation request." }, 400);
   }

@@ -8,6 +8,17 @@ import { discoverIncidents, seedFromCandidate } from "./discover.js";
 import { save, candidates, saveCandidates, latest } from "./store.js";
 import { INCIDENTS } from "./records.js";
 import { isMaterial } from "../../public/core.js";
+import { allowanceLeft } from "./telegraph.js";
+import { runEstimate } from "./budget.js";
+
+// Headline topics and up to six ASX lookups.
+const DISCOVERY_USD = 0.1;
+
+/** The day decides where the queue starts, so every map gets its turn even when only some fit a day's limit. */
+export function rotation(list, now, step) {
+  const at = (Math.floor(now / 86_400_000) * step) % list.length;
+  return [...list.slice(at), ...list.slice(0, at)];
+}
 
 export async function runCycle({ maxCascades = 2, env = process.env, transport = fetch, now = Date.now() } = {}) {
   const started = Date.now();
@@ -15,22 +26,31 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
   // 1. Discovery. A candidate needs the company's own ASX notice.
   const known = await candidates();
   let found = [];
-  try {
-    const d = await discoverIncidents({ env });
-    found = d.candidates.filter((c) => !known.some((k) => k.id === c.id));
-    log.push({ step: "discover", checked: d.checked, found: found.length });
-    if (found.length) await saveCandidates([...found, ...known].slice(0, 40));
-  } catch (e) {
-    log.push({ step: "discover", error: String(e.message || e) });
-  }
-  // 2. Re-investigate the cascades least recently refreshed, plus the newest discovery.
-  const ages = await Promise.all(INCIDENTS.map(async (i) => [i, (await latest(i.id))?.generatedAt || ""]));
-  const due = ages.sort((a, b) => a[1].localeCompare(b[1])).slice(0, maxCascades).map(([i]) => seedFor(i));
+  if (allowanceLeft() < DISCOVERY_USD) log.push({ step: "discover", skipped: "Not enough of today's spending limit is left." });
+  else
+    try {
+      const d = await discoverIncidents({ env });
+      found = d.candidates.filter((c) => !known.some((k) => k.id === c.id));
+      log.push({ step: "discover", checked: d.checked, found: found.length });
+      if (found.length) await saveCandidates([...found, ...known].slice(0, 40));
+    } catch (e) {
+      log.push({ step: "discover", error: String(e.message || e) });
+    }
+  // 2. Re-investigate tracked cascades in turn, plus the newest discovery.
+  const queue = rotation(INCIDENTS, now, maxCascades).map(seedFor);
   const fresh = [...found, ...known].find((c) => c.status === "candidate");
-  if (fresh) due.push(seedFromCandidate(fresh));
   const changes = [];
-  for (const seed of due) {
+  let tracked = 0;
+  for (const seed of fresh ? [...queue, seedFromCandidate(fresh)] : queue) {
     if (Date.now() - started > 70_000) break;
+    const isFresh = fresh && seed.id === fresh.id;
+    if (!isFresh && tracked >= maxCascades) continue;
+    const need = runEstimate(await latest(seed.id));
+    if (need > allowanceLeft() + 1e-9) {
+      log.push({ step: "skipped", id: seed.id, reason: `May need ${need.toFixed(2)} test USDC and ${allowanceLeft().toFixed(2)} is left today.` });
+      continue;
+    }
+    if (!isFresh) tracked++;
     const graph = await investigate(seed, { limits: { budgetMs: 35_000, maxCalls: 90 }, env });
     const { change, entry, kept } = await save(graph);
     if (kept) {
@@ -38,7 +58,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       continue;
     }
     log.push({ step: "investigate", id: seed.id, version: graph.version, nodes: graph.stats.nodes, calls: graph.stats.calls });
-    if (fresh && seed.id === fresh.id) {
+    if (isFresh) {
       fresh.status = "investigated";
       await saveCandidates([...found, ...known].map((c) => (c.id === fresh.id ? fresh : c)));
     }

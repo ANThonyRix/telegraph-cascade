@@ -30,7 +30,7 @@ export function config(env = process.env) {
     apiKey: /^(anjoman|tgk)_[A-Za-z0-9_-]{20,}$/.test(apiKey) ? apiKey : null,
     allowDirect: env.CASCADE_ALLOW_DIRECT !== "0",
     maxAskUsd: Number(env.CASCADE_MAX_ASK_USD || 0.05),
-    dailyLimitUsd: Number(env.CASCADE_DAILY_LIMIT_USD || 2),
+    dailyLimitUsd: Number(env.CASCADE_DAILY_LIMIT_USD || 1),
   };
 }
 
@@ -103,15 +103,40 @@ export function escrowChallenge(headers, body) {
   return { ...c, amount: String(amount), priceUsd: Number(amount) / 1e6 };
 }
 
-// Spending is capped per ask and per UTC day for each server instance; scheduled runs also pass a run budget.
+// Spending is capped per ask and per UTC day. The day's total is shared by all server instances through budget.js,
+// which reserves an allowance for each run; this is where paid requests draw from it.
+export const PRICE_USD = 0.01; // what each miner Cascade asks lists for one call
+const allowances = new AsyncLocalStorage();
+/** Run `fn` with at most `allowance.usd` of paid requests. `allowance.spent` is what was used. */
+export const withAllowance = (allowance, fn) => allowances.run(allowance, fn);
 const spend = { day: "", usd: 0 };
-function reserve(usd, limit) {
+function today() {
   const day = new Date().toISOString().slice(0, 10);
   if (spend.day !== day) Object.assign(spend, { day, usd: 0 });
-  if (spend.usd + usd > limit) return false;
-  spend.usd += usd;
-  return true;
+  return spend;
 }
+// Returns why the request may not be paid for, or null once the amount is counted. Every paid request needs an
+// allowance reserved in shared storage first (budget.js). This instance's own total is only a second guard.
+function charge(usd, c) {
+  const a = allowances.getStore();
+  if (!a || a.closed) return "No spending allowance was reserved for this request";
+  if (a.spent + usd > a.usd + 1e-9) return "This run's spending allowance is used up";
+  if (today().usd + usd > c.dailyLimitUsd) return "Daily limit reached for Telegraph spending";
+  a.spent += usd;
+  spend.usd += usd;
+  return null;
+}
+// Corrects an amount already charged, once the real cost is known.
+function adjust(usd) {
+  const a = allowances.getStore();
+  if (a) a.spent += usd;
+  today().usd += usd;
+}
+/** What is left of the current allowance, or no limit where nothing is paid for. */
+export const allowanceLeft = () => {
+  const a = allowances.getStore();
+  return a ? a.usd - a.spent : Infinity;
+};
 export const spentToday = () => ({ day: spend.day, usd: Number(spend.usd.toFixed(4)) });
 
 // Registration state is read from the node and cached, so provenance shows whether the miner was routable.
@@ -219,12 +244,12 @@ async function viaEscrow(c, miner, request, timeout, sent) {
     if (!challenge) return { status: 402, ok: false, error: "No escrow payment offered by the node", path };
     if (challenge.priceUsd > c.maxAskUsd)
       return { status: 402, ok: false, error: `Miner price $${challenge.priceUsd} exceeds CASCADE_MAX_ASK_USD`, path };
-    if (!reserve(challenge.priceUsd, c.dailyLimitUsd))
-      return { status: 429, ok: false, error: "Daily Telegraph spending limit reached", path };
+    const refused = charge(challenge.priceUsd, c);
+    if (refused) return { status: 429, ok: false, error: refused, path };
     paid = challenge.priceUsd;
     sent.paid = true;
     res = await send({ "X-PAYMENT": escrowHeader(challenge, c.privateKey) });
-    if (!res.ok) reserve(-paid, Infinity);
+    if (!res.ok) adjust(-paid);
   }
   const body = await readBody(res);
   const receipt = decode64(res.headers.get("x-payment-response") || res.headers.get("payment-response") || "");
@@ -242,7 +267,8 @@ async function viaEscrow(c, miner, request, timeout, sent) {
 
 async function viaKey(c, miner, request, timeout, sent) {
   const path = `/engine/ask/${encodeURIComponent(miner.slug)}`;
-  if (!reserve(c.maxAskUsd, c.dailyLimitUsd)) return { status: 429, ok: false, error: "Daily limit reached", path };
+  const refused = charge(PRICE_USD, c);
+  if (refused) return { status: 429, ok: false, error: refused, path };
   sent.paid = true;
   const res = await fetch(c.api + path, {
     method: "POST",
@@ -252,9 +278,9 @@ async function viaKey(c, miner, request, timeout, sent) {
     body: JSON.stringify(request),
   });
   const body = await readBody(res);
-  reserve(-c.maxAskUsd, Infinity);
   const answer = engineAnswer(body);
-  if (answer.costUsd) reserve(answer.costUsd, Infinity);
+  // A failed request is not charged. A successful one is counted at what it cost, or at the listed price.
+  adjust((res.ok ? answer.costUsd ?? PRICE_USD : answer.costUsd ?? 0) - PRICE_USD);
   return {
     status: res.status,
     ok: res.ok,

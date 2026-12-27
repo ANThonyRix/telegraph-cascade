@@ -5,8 +5,7 @@
 //   CASCADE_DAILY_LIVE_RUNS    default 3, 0 turns live runs off
 //   CASCADE_VISITOR_LIVE_RUNS  default 2
 import { createHash } from "node:crypto";
-import { get, put, head } from "@vercel/blob";
-import { bounded } from "./io.js";
+import { updateShared } from "./blob.js";
 
 const whole = (value, fallback) => (/^\d{1,5}$/.test(String(value ?? "").trim()) ? Number(value) : fallback);
 export const liveLimits = (env = process.env) => ({ daily: whole(env.CASCADE_DAILY_LIVE_RUNS, 3), visitor: whole(env.CASCADE_VISITOR_LIVE_RUNS, 2) });
@@ -33,26 +32,8 @@ function count(usage, visitor, limits) {
 }
 
 async function countInStorage(day, visitor, limits) {
-  const name = `cascade/usage/${day}.json`;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const file = await get(name, { access: "private", useCache: false, abortSignal: AbortSignal.timeout(6000) });
-      const usage = file?.statusCode === 200 ? JSON.parse(await bounded(file.stream, 1_000_000)) : { total: 0, visitors: {} };
-      const refused = count(usage, visitor, limits);
-      if (refused) return refused;
-      // Write only over the version that was read, so two runs starting together are both counted.
-      const etag = file ? (await head(name, { abortSignal: AbortSignal.timeout(6000) }))?.etag : null;
-      await put(name, JSON.stringify(usage), {
-        access: "private",
-        contentType: "application/json",
-        allowOverwrite: Boolean(etag),
-        ...(etag ? { ifMatch: etag } : {}),
-        abortSignal: AbortSignal.timeout(12000),
-      });
-      return null;
-    } catch {}
-  }
-  return "Live runs are paused: today's run count could not be saved.";
+  const saved = await updateShared(`cascade/usage/${day}.json`, (usage) => count(usage, visitor, limits), () => ({ total: 0, visitors: {} }));
+  return saved === undefined ? "Live runs are paused: today's run count could not be saved." : saved;
 }
 
 /** Claims one live run. Returns { ok: true }, or { ok: false, message } saying why it may not start. */

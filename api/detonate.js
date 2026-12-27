@@ -5,6 +5,7 @@
 import { withDeadline } from "./_lib/telegraph.js";
 import { detonate, targets, referenceLags, SCENARIOS } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
+import { COST, withBudget } from "./_lib/budget.js";
 
 export const config = { maxDuration: 60 };
 
@@ -33,8 +34,9 @@ async function handle(req, res) {
   if (![24, 168, 720].includes(Number(durationHours)) || !SCENARIOS[scenario])
     return send(res, { ok: false, error: "durationHours must be 24, 168 or 720; scenario best, baseline or worst" }, 400);
   try {
-    const result = await detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000) });
-    return send(res, { ok: true, result });
+    const done = await withBudget(COST.detonate, () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000) }));
+    if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
+    return send(res, { ok: true, result: done.value });
   } catch (e) {
     return send(res, { ok: false, error: String(e.message || e).slice(0, 200) }, 400);
   }

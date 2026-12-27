@@ -9,14 +9,15 @@ One of these, not both:
 1. **A Telegraph account API key** (it starts with `tgk_`, or the older Anjoman prefix). Calls are paid by that account.
 2. **The private key of a wallet made only for this app** (`0x` followed by 64 hex characters), with Telegraph escrow funded on the network the node uses (the project notes say Sepolia). Fund it with `npx -y @telegraphprotocol/telegraph-protocol-mcp fund`. Never a personal wallet, and never the Osuwon wallet.
 
-Also confirm the two spending limits below, or accept the defaults.
+Also confirm the spending limits below, or accept the defaults.
 
 ## Where you enter it
 
 1. Open Vercel, then the project `telegraph-cascade-community`, then Settings, then Environment Variables.
 2. Add `TELEGRAPH_API_KEY` (option 1) or `TELEGRAPH_PRIVATE_KEY` (option 2). Choose Production only and mark it Sensitive.
-3. Optional: `CASCADE_MAX_ASK_USD` (most for one call, default 0.05) and `CASCADE_DAILY_LIMIT_USD` (most for one day, default 2).
-4. Redeploy the latest deployment so the new values are read.
+3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
+4. Check that the project has a private Blob store (Storage tab; the free one is enough). The day's spend is counted there, and without it every paid request is refused.
+5. Redeploy the latest deployment so the new values are read.
 
 Do not send the key in a chat, and do not put it in a file in the repository.
 
@@ -24,10 +25,45 @@ Do not send the key in a chat, and do not put it in a file in the repository.
 
 - The daily job, every day, from the first run after the redeploy.
 - Each live run a visitor starts (3 a day at most by default).
+- Each request to `/api/investigate`, `/api/footprint`, `/api/detonate` or an MCP tool that asks a miner. These need no sign-in.
 
-The daily limit is counted by each server instance, so it is not a hard total. Put into the wallet or account only what you are prepared to spend.
+## The daily limit
 
-A request that may already have been charged is not retried when it times out. Free requests are retried once.
+All of the above draw on one count, kept in Blob storage and shared by every server instance. Before anything is asked, the most it may cost is set aside; if that does not fit, it does not start and says why. A live run then shows the saved map. What is not used is given back. A run cut off part way stays counted in full.
+
+- At most 12 paid runs or requests a day, which keeps the count inside Blob's free allowance.
+- MCP may use 0.25 of the limit, in at most 3 runs.
+- The daily job takes what is left when it starts (05:00 UTC). Maps that do not fit wait for their turn. Visitors between 00:00 and 05:00 UTC can use the day's limit before it runs.
+- A request that may already have been charged is not retried when it times out. Free requests are retried once.
+
+The gaps in an earlier version of this limit (paths that did not use it, a count that could be overwritten, a limit per instance, no separate share for MCP) were found by onchaindc.
+
+## What a run costs
+
+Each miner Cascade asks lists 0.01 test USDC a call. Calls are those of the saved run; the amount set aside is half as much again, and never under 0.15.
+
+| Incident | Paid calls | Cost | Set aside |
+|---|---|---|---|
+| Woolworths | 34 | 0.34 | 0.51 |
+| Home Affairs | 28 | 0.28 | 0.42 |
+| Australia Post | 27 | 0.27 | 0.41 |
+| Bunnings | 24 | 0.24 | 0.36 |
+| NAB | 17 | 0.17 | 0.26 |
+| AFG | 8 | 0.08 | 0.15 |
+| Yotpo | 8 | 0.08 | 0.15 |
+| PPS | 7 | 0.07 | 0.15 |
+| Bazaarvoice | 6 | 0.06 | 0.15 |
+
+| Daily job part | Paid calls | Cost |
+|---|---|---|
+| Discovery of new incidents | up to 10 | up to 0.10 |
+| Two incident maps | 14 to 62 | 0.14 to 0.62 |
+| Notice checks on the tracked cases | up to about 40 | up to about 0.40 |
+| Share price forecasts | 1 each, none listed yet | 0 |
+
+A full day of the job can reach the whole 1.00. It runs the maps first and shortens the notice checks to fit.
+
+A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05.
 
 ## Checking it worked
 

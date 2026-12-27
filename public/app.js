@@ -892,8 +892,8 @@ async function runDetonate() {
     paint();
     renderRight();
     renderTimeline();
-  } catch {
-    if (n === detSeq) toast("Simulation failed. Try again.");
+  } catch (e) {
+    if (n === detSeq) toast(e.limited || "Simulation failed. Try again.");
   } finally {
     right.removeAttribute("aria-busy");
   }
@@ -1019,8 +1019,8 @@ async function runFootprint() {
     paint();
     renderRight();
     if (state.footprint.route) stage.select("you");
-  } catch {
-    right.replaceChildren(el("p", "notice", "The exposure check failed. Try again."));
+  } catch (e) {
+    right.replaceChildren(el("p", "notice", e.limited || "The exposure check failed. Try again."));
   }
 }
 function footprintBrief(g) {

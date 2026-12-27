@@ -4,6 +4,7 @@ import { feed, monitor } from "./_lib/signals.js";
 import { send } from "./_lib/io.js";
 import { updatedCases } from "./_lib/current.js";
 import { runCycle } from "./_lib/cycle.js";
+import { withBudget } from "./_lib/budget.js";
 export const config = { maxDuration: 300 };
 export default async function handler(req, res) {
   const params = new URL(req.url, "https://cascade.local").searchParams;
@@ -14,13 +15,17 @@ export default async function handler(req, res) {
     // Without storage a serverless run would ask miners and keep nothing.
     if (run && process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN) return send(res, { ok: false, error: "Link private storage before scheduling." }, 503);
     if (run) {
-      // Notice checks and the cascade cycle are independent; one failing does not stop the other.
-      const [notices, cascades] = await Promise.allSettled([monitor(), runCycle()]);
-      return send(res, {
-        ok: true,
-        notices: notices.status === "fulfilled" ? notices.value : { error: String(notices.reason?.message || notices.reason) },
-        cascades: cascades.status === "fulfilled" ? cascades.value : { error: String(cascades.reason?.message || cascades.reason) },
-      });
+      // One allowance for the whole job: the maps first, then notice checks with what is left. One failing does
+      // not stop the other.
+      const failed = (e) => ({ error: String(e?.message || e) });
+      const done = await withBudget(
+        1_000,
+        async () => ({ cascades: await runCycle().catch(failed), notices: await monitor().catch(failed) }),
+        process.env,
+        { upTo: true },
+      );
+      // With nothing left, nothing is checked, so that no saved reading is replaced by "unavailable".
+      return send(res, done.ran ? { ok: true, ...done.value } : { ok: true, skipped: done.message });
     }
     const offset = Number(params.get("offset") || 0);
     if (!Number.isSafeInteger(offset) || offset < 0)

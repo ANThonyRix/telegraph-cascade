@@ -6,6 +6,8 @@ import { bounded, read } from "./io.js";
 import { checkNotice, runCascadeInvestigation, getEpoch } from "../investigate.js";
 import { INCIDENTS, CALIBRATION_LEDGER, cite } from "./records.js";
 import { computeBrierMetrics } from "./cascade-data.js";
+import { allowanceLeft } from "./telegraph.js";
+import { COST } from "./budget.js";
 import { settleShareForecasts, withShareForecasts } from "./forecasts.js";
 
 const filename = "cascade/stream-v1.json";
@@ -116,20 +118,19 @@ export async function deliver(events, env = process.env, transport = fetch) {
 export async function monitor() {
   if (!enabled()) throw Error("Link private storage before scheduling.");
   const { etag, ...history } = await readHistory(true);
-  const [pages, checks] = await Promise.all([
-    read(index)
-      .then(discover)
-      .catch(() => null),
-    Promise.all(
-      INCIDENTS.map(async (i) => (await runCascadeInvestigation({ incidentId: i.id, follow: true })).payload),
-    ),
-  ]);
+  const pages = await read(index)
+    .then(discover)
+    .catch(() => null);
   const first = INCIDENTS[0];
   const extra = (pages || []).filter((p) => !first.sources.some((s) => s.url === p.url));
-  const reports = [
-    ...checks,
-    ...(await Promise.all([cite("w20"), ...extra].map((src) => checkNotice(first, src)))),
-  ];
+  // Each case takes up to four paid calls. When they do not all fit, the day decides where to start.
+  const notices = [cite("w20"), ...extra];
+  const room = Math.floor((allowanceLeft() + 1e-9) / COST.investigate);
+  const start = Math.floor(Date.now() / 86_400_000) % INCIDENTS.length;
+  const due = [...INCIDENTS.slice(start), ...INCIDENTS.slice(0, start)].slice(0, Math.max(0, room));
+  const checks = await Promise.all(due.map(async (i) => (await runCascadeInvestigation({ incidentId: i.id, follow: true })).payload));
+  const spare = Math.floor((allowanceLeft() + 1e-9) / 0.02);
+  const reports = [...checks, ...(await Promise.all(notices.slice(0, Math.max(0, spare)).map((src) => checkNotice(first, src))))];
   const changes = mergeEvents(history.events, reports);
   const events = [...changes, ...history.events].sort((a, b) => b.at.localeCompare(a.at));
   const ledger = await settleShareForecasts(extendLedger(history.ledger, reports));
