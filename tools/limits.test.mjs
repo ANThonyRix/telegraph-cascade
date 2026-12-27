@@ -37,7 +37,7 @@ const visitor = (ip) => ({ headers: { "x-real-ip": ip } });
 const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", CASCADE_DAILY_LIVE_RUNS: "3", CASCADE_VISITOR_LIVE_RUNS: "2" };
 
 test("Live runs are capped per visitor and per day", async () => {
-  assert.deepEqual(liveLimits({}), { daily: 5, visitor: 2 });
+  assert.deepEqual(liveLimits({}), { daily: 3, visitor: 2 });
   assert.equal((await takeRun(visitor("203.0.113.1"), env)).ok, true);
   assert.equal((await takeRun(visitor("203.0.113.1"), env)).ok, true);
   assert.match((await takeRun(visitor("203.0.113.1"), env)).message, /your 2 live runs/);
@@ -45,11 +45,15 @@ test("Live runs are capped per visitor and per day", async () => {
   assert.match((await takeRun(visitor("203.0.113.3"), env)).message, /limit of 3 live runs/);
   assert.ok([...files.keys()].some((k) => k.startsWith("cascade/usage/")));
   assert.ok(![...files.values()].some((f) => f.body.includes("203.0.113")), "no address is stored");
+  const reads = ops.get;
+  for (let i = 0; i < 20; i++) await takeRun(visitor(`203.0.113.${50 + i}`), env);
+  assert.equal(ops.get, reads, "attempts after the daily limit cost no storage reads");
 });
 
 test("A count that cannot be kept refuses the run", async () => {
   broken = true;
-  assert.match((await takeRun(visitor("203.0.113.9"), env)).message, /could not be saved/);
+  // A higher limit, so that nothing remembered from the test above answers for storage.
+  assert.match((await takeRun(visitor("203.0.113.9"), { ...env, CASCADE_DAILY_LIVE_RUNS: "7" })).message, /could not be saved/);
   broken = false;
   assert.match((await takeRun(visitor("203.0.113.9"), { VERCEL: "1" })).message, /no storage to count/);
   assert.match((await takeRun(visitor("203.0.113.9"), { CASCADE_DAILY_LIVE_RUNS: "0" })).message, /turned off/);
