@@ -56,7 +56,7 @@ An organisation is counted as **affected** only when a source says it was affect
 | Replay `/replay` | Drag or play the timeline. Nodes, statuses, money, investor reaction and shaded regions change to what was published by that day only. |
 | Follow the money `/money` | Losses, displaced demand and investor reaction across the cascade, each with its basis and source. |
 | My footprint `/footprint` | Name your suppliers, customers, domain, regions and industries. Cascade finds every route a cascade could take to reach you, including through shared providers you never chose together, and draws it on the map. For the states where you operate it also lists the grid events AEMO reported on a chosen day, with AEMO's words and notice links; WA and the NT are outside that market and show as not covered. |
-| Forecast scores `/calibration` | Brier scores for resolved forecasts. Unresolved forecasts stay open. |
+| Forecast scores `/calibration` | Brier scores for resolved forecasts, each beside the simple baseline "same as last time": Woolworths state bulletins, and dated share price forecasts on five listed companies settled by Hindcast. Unresolved forecasts stay open. |
 | Developers `/developers` | REST, streaming, MCP and webhook examples, the miners in use and the capabilities still missing. |
 
 Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; tablets and laptops get collapsible panels; large screens get wider panels. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.

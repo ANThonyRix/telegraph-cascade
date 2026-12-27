@@ -610,6 +610,8 @@ export const CALIBRATION_LEDGER = completeBulletins.slice(1).flatMap(([key], i) 
       issuedAt: cite(key).at,
       inputs: before.map(([k]) => cite(k)),
       probability: count / before.length,
+      // The simple baseline: the same as the bulletin of the issue day.
+      baseline: Number(before.at(-1)[1].split(" ").includes(region)),
       outcome: next ? Number(next[1].split(" ").includes(region)) : null,
       resolvedAt: next ? cite(next[0]).at : null,
       source: next ? cite(next[0]) : null,

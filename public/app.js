@@ -440,9 +440,21 @@ function docNav() {
 }
 
 // ---------- right panel ----------
+// The ledger grows with the daily job, so it is read from the server; the baked copy is the fallback.
+let ledgerRead;
+function readLedger() {
+  ledgerRead ??= request("/api/signals", null, 12000)
+    .then((r) => {
+      if (!r.calibration) return;
+      seed.calibration = r.calibration;
+      if (state.route === "calibration" || state.route === "replay") renderRight();
+    })
+    .catch(() => (ledgerRead = null));
+}
 function renderRight() {
   const g = current();
   const r = state.route;
+  if (r === "calibration" || r === "replay") readLedger();
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
@@ -794,7 +806,9 @@ function runLive() {
 function replayBrief(g) {
   const meta = incidentMeta(g.incidentId) || {};
   const steps = (meta.replaySteps || []).filter((s) => !state.asOf || s.at <= state.asOf);
-  const ledger = forecastsAsOf((seed.calibration?.ledger || []).filter((r) => r.incidentId === g.incidentId), state.asOf);
+  const rows = forecastsAsOf((seed.calibration?.ledger || []).filter((r) => r.incidentId === g.incidentId), state.asOf);
+  const ledger = rows.filter((r) => r.kind !== "asx-price");
+  const shares = rows.filter((r) => r.kind === "asx-price");
   const lastIssue = ledger.at(-1)?.issuedAt;
   const s = g.stats || cascadeStats(g);
   return div(
@@ -810,6 +824,7 @@ function replayBrief(g) {
           el("small", "muted", "Share of earlier state bulletins reporting gaps, through that day. Scored on the next full bulletin."),
         )
       : null,
+    shares.length ? section("Share price forecasts", ...shares.map(shareForecast)) : null,
   );
 }
 function timelineDates(g) {
@@ -1224,19 +1239,43 @@ function gridSection(grid) {
 }
 
 // ---------- calibration & developers ----------
+const percent = (p) => (p === 0 || p > 0 ? `${Math.round(p * 100)}%` : "–");
+const squared = (p, outcome) => (outcome == null || p == null ? "–" : ((p - outcome) ** 2).toFixed(2));
+function shareForecast(r) {
+  return div(
+    "finding",
+    el("p", "", `${r.statement}.`),
+    el("small", "muted", `Recorded ${date(r.issuedAt, true)}. Estimate ${percent(r.probability)}; same as last time ${percent(r.baseline)}. ${r.outcome == null ? `Open until after ${date(r.by, true)}.` : r.outcome ? "It did." : "It did not."}`),
+  );
+}
 function calibrationDoc() {
   const { metrics = {}, ledger = [] } = seed.calibration || {};
   return div(
     "doc",
     div("brief-head", span("eyebrow", "Evaluation"), el("h1", "", "Forecast scores"), el("p", "muted", "Each forecast keeps its issue date, inputs and outcome. Unresolved forecasts stay open and are not scored.")),
-    div("stats", stat("Mean Brier score", metrics.brierScore != null ? metrics.brierScore.toFixed(4) : "–", "lower is better; 0.25 = coin flip"), stat("Skill vs 50%", metrics.brierSkillScore != null ? metrics.brierSkillScore.toFixed(3) : "–"), stat("Resolved", String(metrics.resolvedCount ?? 0)), stat("Unresolved", String(metrics.unresolvedCount ?? 0))),
-    section("What is forecast", el("p", "", "Whether each state reports grocery gaps in the next Woolworths state bulletin. The estimate is the share of earlier bulletins reporting gaps there, through the issue day. A later bulletin settles it."), el("small", "muted", "This is a retrospective frequency model for one incident, not a miner's track record. Detonate lags are reference observations and are not scored.")),
+    ...(metrics.groups || []).map((g) =>
+      section(
+        g.label,
+        div(
+          "stats",
+          stat("Our Brier score", g.brierScore != null ? g.brierScore.toFixed(4) : "–", "lower is better"),
+          stat("Same as last time", g.baselineBrierScore != null ? g.baselineBrierScore.toFixed(4) : "–", "the simple baseline"),
+          stat("Coin flip", "0.2500", "always 50%"),
+          stat("Resolved", String(g.resolvedCount), `${g.unresolvedCount} open`),
+        ),
+        g.brierScore != null && g.baselineBrierScore != null
+          ? el("p", "muted", g.brierScore < g.baselineBrierScore ? "Our estimates beat the simple baseline here." : g.brierScore > g.baselineBrierScore ? "The simple baseline beats our estimates here." : "Our estimates and the simple baseline score the same here.")
+          : el("p", "muted", "Nothing is scored yet."),
+      ),
+    ),
+    section("What is forecast", el("p", "", "Whether each state reports grocery gaps in the next Woolworths state bulletin: the estimate is the share of earlier bulletins reporting gaps there, and a later bulletin settles it. This part is a reconstruction from earlier bulletins."), el("p", "", "Whether each listed company among the incidents closes above its last price by a set day: the estimate is the share of past stretches of the same length in which it did. Each was recorded before the next trading day and is settled by Hindcast (#7082, by NFT KING) once the day has passed."), el("small", "muted", "Neither is a model of the incident, and neither has been calibrated.")),
+    ledger.some((r) => r.kind === "asx-price") ? section("Share price forecasts", ...ledger.filter((r) => r.kind === "asx-price").map(shareForecast)) : null,
     section(
       "Ledger",
       div(
         "table ledger-table",
-        div("trow th", span("", "Issued"), span("", "Region"), span("", "Estimate"), span("", "Outcome"), span("", "Error²")),
-        ...ledger.map((r) => div("trow", el("time", "mono", date(r.issuedAt)), span("", r.region), span("mono", `${Math.round(r.probability * 100)}%`), span(r.outcome == null ? "muted" : "", r.outcome == null ? "Open" : r.outcome ? "Gap" : "No gap"), span("mono", r.outcome == null ? "–" : ((r.probability - r.outcome) ** 2).toFixed(3)))),
+        div("trow th", span("", "Issued"), span("", "For"), span("", "Ours"), span("", "Last time"), span("", "Outcome"), span("", "Error² ours / last")),
+        ...ledger.map((r) => div("trow", el("time", "mono", date(r.issuedAt)), span("", r.region), span("mono", percent(r.probability)), span("mono", percent(r.baseline)), span(r.outcome == null ? "muted" : "", r.outcome == null ? "Open" : r.kind === "asx-price" ? (r.outcome ? "Above" : "Not above") : r.outcome ? "Gap" : "No gap"), span("mono", `${squared(r.probability, r.outcome)} / ${squared(r.baseline, r.outcome)}`))),
       ),
     ),
   );

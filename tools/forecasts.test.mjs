@@ -42,10 +42,51 @@ test("Unresolved stays open, and no is final only after the last day", () => {
 
 test("The daily job asks only about open share forecasts, and they do not disturb the state forecasts", async () => {
   const asked = [];
-  const ledger = await settleShareForecasts(CALIBRATION_LEDGER, { today: "2027-01-10", forecasts: [forecast], resolve: async (q) => (asked.push(q), yes("2027-01-06")) });
+  const ledger = await settleShareForecasts(CALIBRATION_LEDGER, { today: "2027-01-30", forecasts: [forecast], resolve: async (q) => (asked.push(q), yes("2027-01-06")) });
   assert.equal(asked.length, 1);
   assert.equal(ledger.length, CALIBRATION_LEDGER.length + 1);
   assert.equal(ledger.at(-1).outcome, 1);
   const open = [...CALIBRATION_LEDGER, forecast];
   assert.deepEqual(extendLedger(open, []), open);
+});
+
+test("The ledger the server sends counts the recorded forecasts", async () => {
+  const { feed } = await import("../api/_lib/signals.js");
+  const { calibration } = await feed(0);
+  assert.equal(calibration.ledger.length, CALIBRATION_LEDGER.length + 5);
+  assert.equal(calibration.metrics.groups.find((g) => g.id === "shares").unresolvedCount, 5);
+});
+
+test("A share forecast is asked about only after its last day", async () => {
+  const asked = [];
+  await settleShareForecasts([], { today: "2027-01-29", forecasts: [forecast], resolve: async (q) => asked.push(q) });
+  assert.equal(asked.length, 0);
+});
+
+test("The recorded share forecasts were made before anything they forecast, on five companies", async () => {
+  const { SHARE_FORECASTS, windows } = await import("../api/_lib/forecasts.js");
+  const { sessionsBetween } = await import("./record_forecasts.mjs");
+  assert.deepEqual(SHARE_FORECASTS.map((f) => f.ticker).sort(), ["AFG", "NAB", "PPS", "WES", "WOW"]);
+  for (const f of SHARE_FORECASTS) {
+    assert.ok(f.issuedAt >= "2026-12-27", "never dated before this list was begun");
+    assert.ok(f.inputs.to < f.issuedAt, "the last price used is from before the forecast was made");
+    assert.ok(f.by > f.issuedAt && f.probability >= 0 && f.probability <= 1 && (f.baseline === 0 || f.baseline === 1));
+    assert.equal(f.inputs.sessions, sessionsBetween(f.issuedAt, f.by));
+  }
+  assert.deepEqual(windows([1, 2, 1, 1], 2), [true, false]);
+  // 28 December and 1 January are not trading days.
+  assert.equal(sessionsBetween("2026-12-27", "2027-01-08"), 8);
+});
+
+test("Every score has the simple baseline beside it, also when the baseline wins", async () => {
+  const { computeBrierMetrics } = await import("../api/_lib/cascade-data.js");
+  const m = computeBrierMetrics([
+    { probability: 0.6, baseline: 1, outcome: 1 },
+    { probability: 0.7, baseline: 0, outcome: 0 },
+    { kind: "asx-price", probability: 0.8, baseline: 1, outcome: null },
+  ]);
+  assert.equal(m.brierScore, 0.325);
+  assert.equal(m.baselineBrierScore, 0, "the baseline wins here and is shown");
+  assert.deepEqual(m.groups.map((g) => [g.id, g.resolvedCount, g.unresolvedCount, g.brierScore, g.baselineBrierScore]), [["states", 2, 0, 0.325, 0], ["shares", 0, 1, null, null]]);
+  assert.ok(CALIBRATION_LEDGER.every((r) => r.baseline === 0 || r.baseline === 1));
 });

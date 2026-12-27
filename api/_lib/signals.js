@@ -72,6 +72,7 @@ export function extendLedger(ledger, checks) {
         inputs: [...item.inputs, r.source],
         provider: "Cascade · regional frequency",
         probability: (item.probability * item.inputs.length + outcome) / (item.inputs.length + 1),
+        baseline: outcome,
         outcome: null,
         resolvedAt: null,
         source: null,
@@ -172,6 +173,8 @@ export async function feed(offset = 0, withEpoch = true) {
     .filter((e) => e.evaluation?.regions && e.evaluation.match && e.source.at > "2026-12-20")
     .sort((a, b) => b.source.at.localeCompare(a.source.at));
   const events = data.events.slice(offset, offset + 40);
+  // Forecasts recorded since the ledger was last stored are listed and counted with it.
+  const ledger = withShareForecasts(data.ledger);
   return {
     epoch,
     lastRun: data.lastRun,
@@ -180,6 +183,6 @@ export async function feed(offset = 0, withEpoch = true) {
     regional,
     events,
     nextOffset: offset + events.length < data.events.length ? offset + events.length : null,
-    calibration: { metrics: computeBrierMetrics(data.ledger), ledger: withShareForecasts(data.ledger) },
+    calibration: { metrics: computeBrierMetrics(ledger), ledger },
   };
 }

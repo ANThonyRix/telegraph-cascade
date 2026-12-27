@@ -12,6 +12,7 @@ import {
   CALIBRATION_LEDGER,
   computeBrierMetrics,
 } from "../api/_lib/cascade-data.js";
+import { withShareForecasts } from "../api/_lib/forecasts.js";
 
 const root = process.cwd();
 const mcpPath = path.join(root, "public", "data", "cascade-mcp-receipts.json");
@@ -28,8 +29,8 @@ const seed = {
   historicalBenchmarks: HISTORICAL_BENCHMARKS,
   detonateTargets: DETONATE_TARGETS,
   calibration: {
-    metrics: computeBrierMetrics(CALIBRATION_LEDGER),
-    ledger: CALIBRATION_LEDGER,
+    metrics: computeBrierMetrics(withShareForecasts(CALIBRATION_LEDGER)),
+    ledger: withShareForecasts(CALIBRATION_LEDGER),
   },
   mcpEvidence: mcp,
 };

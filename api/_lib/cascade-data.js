@@ -210,6 +210,22 @@ export const DETONATE_TARGETS = [
   },
 ];
 
+// Each score with the simple baseline beside it: "the same as last time", recorded with the forecast.
+function score(rows) {
+  const resolved = rows.filter((r) => r.outcome === 0 || r.outcome === 1);
+  const mean = (list, of) => (list.length ? Number((list.reduce((sum, r) => sum + (of(r) - r.outcome) ** 2, 0) / list.length).toFixed(4)) : null);
+  return {
+    resolvedCount: resolved.length,
+    unresolvedCount: rows.filter((r) => r.outcome === null).length,
+    brierScore: mean(resolved, (r) => r.probability),
+    baselineBrierScore: mean(resolved.filter((r) => r.baseline === 0 || r.baseline === 1), (r) => r.baseline),
+  };
+}
+export const FORECAST_GROUPS = [
+  { id: "states", label: "Woolworths state bulletins", of: (r) => r.kind !== "asx-price" },
+  { id: "shares", label: "Share prices, one per listed company", of: (r) => r.kind === "asx-price" },
+];
+
 export function computeBrierMetrics(ledger = CALIBRATION_LEDGER) {
   const resolved = ledger.filter((r) => r.outcome === 0 || r.outcome === 1);
   const unresolved = ledger.filter((r) => r.outcome === null);
@@ -222,6 +238,8 @@ export function computeBrierMetrics(ledger = CALIBRATION_LEDGER) {
     unresolvedCount: unresolved.length,
     brierScore: brier,
     brierSkillScore: skillScore,
+    baselineBrierScore: score(ledger).baselineBrierScore,
+    groups: FORECAST_GROUPS.map(({ of, ...g }) => ({ ...g, ...score(ledger.filter(of)) })),
     note: "Lower Brier score is better (0.0000 perfect, 0.2500 uninformative 50% baseline). Unresolved forecasts are excluded until primary outcome evidence settles.",
   };
 }

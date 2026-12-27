@@ -1507,7 +1507,7 @@ pre {
   border-bottom: 1px solid var(--line);
 }
 .ledger-table .trow {
-  grid-template-columns: 70px 60px 1fr 1fr 70px;
+  grid-template-columns: 62px 44px 1fr 1fr 1fr 1.4fr;
 }
 .trow.th {
   color: var(--muted);
@@ -2308,7 +2308,7 @@ dialog::backdrop {
     grid-template-columns: repeat(2, 1fr);
   }
   .ledger-table .trow {
-    grid-template-columns: 54px 40px 1fr 1fr 48px;
+    grid-template-columns: 46px 34px 1fr 1fr 1fr 1.3fr;
     font-size: 12px;
   }
   h1 {
