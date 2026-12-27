@@ -5,7 +5,7 @@
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -479,6 +479,7 @@ function sheetTabs() {
 function liveBrief(g) {
   const meta = incidentMeta(g.incidentId) || {};
   const s = g.stats || cascadeStats(g);
+  const checks = quoteCounts(g.findings || []).priceCrossChecks;
   const seen = sinceLastVisit(g);
   const losses = g.nodes.flatMap((n) => (n.money || []).filter((m) => m.sign < 0 && m.low != null && n.depth === 0));
   const downstream = g.nodes.flatMap((n) => (n.money || []).filter((m) => m.sign < 0 && m.low != null && n.depth > 0));
@@ -494,7 +495,8 @@ function liveBrief(g) {
       stat("Quantified", String(s.quantified || 0), "amounts with sources"),
       stat("Verified quotes", String(s.verifiedQuotes ?? 0), "re-read by a second miner"),
     ),
-    s.priceCrossChecks ? el("small", "muted", `${s.priceCrossChecks} share price ${s.priceCrossChecks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
+    // Counted from the findings, not the saved totals: older maps counted a price that shares its feeds with the closes.
+    checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
     noneAffected(s),
     statusBar(g),
     seen,

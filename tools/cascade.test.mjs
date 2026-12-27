@@ -528,3 +528,44 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
     globalThis.fetch = realFetch;
   }
 });
+
+test("A close that only one price history holds is not reported as checked by two", async () => {
+  const { readReaction, eventStudy } = await import("../api/_lib/markets.js");
+  const close = (date, value, agreement = "agree") => ({ date, close: value, agreement });
+  const answer = (agreement, names, text = "") => ({
+    answer: text,
+    base: close("2026-12-03", 10, agreement),
+    index_base: close("2026-12-03", 100),
+    windows: [{ trading_days_after: 0, date: "2026-12-04", close: 9, traded: true }],
+    index_closes: [close("2026-12-04", 101)],
+    sources: [...names.map((n) => ({ name: n + " daily history (ASX:ZZQ)", url: "https://example.com/" + n })), { name: "CNBC daily history (S&P/ASX 200)", url: "https://example.com/index" }],
+  });
+  const read = (...a) => readReaction(answer(...a), "ZZQ", "2026-12-04");
+  const both = read("agree", ["CNBC", "Yahoo"]);
+  assert.equal(both.checked, true);
+  assert.deepEqual([both.stockPct, both.marketPct, both.sources.length], [-10, 1, 2]);
+  assert.match(read("one source", ["CNBC", "Yahoo"]).method, /not checked against a second/);
+  assert.equal(read("agree", ["CNBC", "Yahoo"], "some dates held by one history only").checked, false);
+  const single = read("agree", ["Yahoo"]);
+  assert.equal(single.checked, false);
+  assert.match(single.method, /one source/);
+  assert.equal(readReaction(answer("agree", []), "ZZQ", "2026-12-04").ok, false, "a figure with no source is not shown");
+
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const index = String(url).includes("AXJO");
+    const t = ["2026-12-02", "2026-12-06"].map((d) => Date.parse(d + "T23:00:00Z") / 1000);
+    return new Response(JSON.stringify({ chart: { result: [{ timestamp: t, indicators: { quote: [{ close: index ? [100, 101] : [10, 9] }] } }] } }));
+  };
+  try {
+    const failed = { ok: false, provenance: { error: "Refused" } };
+    const e = await eventStudy("ZZF", "2026-12-04", { askMiner: async () => failed });
+    assert.equal(e.provenance.transport, "public-data");
+    assert.match(e.provenance.provider, /Yahoo Finance.*fallback: no usable answer/);
+    assert.equal(e.provenance.fallbackReason, "Refused");
+    assert.equal(e.checked, false);
+    assert.match(e.method, /one source/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

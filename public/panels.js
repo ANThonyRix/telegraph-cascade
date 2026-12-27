@@ -39,7 +39,8 @@ export function evidenceItem(e, { verification } = {}) {
 
 export function verificationLine(v) {
   if (!v) return null;
-  const ok = v.matched === true;
+  // The price miner's median takes in the same feeds as the closes, so older maps' matches are not shown as checks.
+  const ok = v.matched === true && v.by !== "truvian-asx-price";
   return div(`verify ${ok ? "ok" : v.matched === false ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", v.result || v.method), v.by ? span("mono muted", v.by) : null);
 }
 
@@ -86,7 +87,9 @@ export function callCard(c) {
       c.ok === false ? span("bad", c.error || "failed") : null,
     ),
     c.miner?.builder ? el("small", "", `Built by ${c.miner.builder}`) : null,
-    c.fallbackReason ? el("small", "warn", `Tried Telegraph first, then asked the miner directly: ${c.fallbackReason}`) : null,
+    c.fallbackReason
+      ? el("small", "warn", `${c.transport === "public-data" ? "Used because the miner gave no usable answer" : "Tried Telegraph first, then asked the miner directly"}: ${c.fallbackReason}`)
+      : null,
     receipt ? div("row wrap", link(receipt, icon("external", 13), "Telegraph receipt"), el("small", "muted", "Its public page is ready within about 3 hours of the call.")) : null,
     c.receipt ? details("Receipt details", json(c.receipt)) : null,
     !c.receipt && callRoute(c)[1] === "tg" ? el("small", "muted", "No receipt came back with this call.") : null,

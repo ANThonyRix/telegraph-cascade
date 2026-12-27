@@ -90,7 +90,10 @@ test("Verified quotes are second reads only; price cross-checks are counted apar
       check("effect", "Independent read by zk-docgraph (extraction)"),
       check("demand", "Independent read by zk-docgraph (extraction)", false),
       check("effect", "Full text of the ASX notice read by zk-docgraph (pdfjs-text-layer)"),
-      check("market", "Close on the last session before the first notice to the latest close"),
+      { kind: "market", verification: { matched: true, independent: true } },
+      // A price that shares its feeds with the closes is one source, not two.
+      { kind: "market", verification: { matched: true, independent: false } },
+      check("market", "Saved before sources were told apart"),
       { kind: "lead" },
     ]),
     { verifiedQuotes: 1, priceCrossChecks: 1 },
