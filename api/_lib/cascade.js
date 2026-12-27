@@ -17,6 +17,7 @@ import {
   readSpending,
   readDisclosures,
   readPrice,
+  readRevenue,
   readHeadlines,
   readObligations,
   amountOf,
@@ -221,7 +222,9 @@ class Investigation {
 
   async call(capability, payload, question) {
     const infra = question?.capability === "infrastructure";
-    if (this.callCount >= this.limits.maxCalls - (infra ? 0 : INFRA_CALLS) || this.outOfTime(infra ? 0 : INFRA_MS)) {
+    // Revenue is asked beside the providers pass, so the time held back for that pass is open to it too.
+    const late = infra || capability === "fundamentals";
+    if (this.callCount >= this.limits.maxCalls - (infra ? 0 : INFRA_CALLS) || this.outOfTime(late ? 0 : INFRA_MS)) {
       question.deferred = true;
       return { ok: false, skipped: "limit", provenance: { error: "Deferred: this run's call limit was reached" } };
     }
@@ -229,6 +232,8 @@ class Investigation {
     const miner = MINERS[capability];
     // The retry of a timed-out request must still leave time to finish and save the run.
     const r = await ask(miner, payload, { question: question.text, env: this.env, deadline: this.started + this.limits.budgetMs + 8_000 });
+    // An extra: a run that could not read it is no less complete, so it never counts against saving the map.
+    if (capability === "fundamentals") r.provenance.optional = true;
     this.calls.push(r.provenance);
     question.callIds = [...(question.callIds || []), r.provenance.id];
     this.emit("call", { call: r.provenance, questionId: question.id });
@@ -383,8 +388,31 @@ class Investigation {
     await Promise.allSettled(running);
     for (const q of this.queue) q.status = "deferred";
     for (const q of this.questions.filter((q) => q.status === "queued")) q.status = "deferred";
-    await this.infrastructurePass();
+    // The providers pass goes first, so it has its calls before the revenue lookups take theirs.
+    await Promise.all([this.infrastructurePass(), this.revenuePass()]);
     return this.result();
+  }
+
+  // Revenue sizes a day of disruption, so it is asked only of listed companies the incident reached: not of one that
+  // may gain sales, nor of one that is only possibly exposed. It runs after the investigation's own questions, so it
+  // can never take a call from them.
+  async revenuePass() {
+    const { nodes } = applyStanding({ nodes: [...this.nodes.values()], links: [...this.links.values()], findings: this.findings });
+    const hit = nodes.filter((n) => n.ticker && n.kind === "organisation" && n.standing === "consequence" && !(n.tags || []).includes("possible beneficiary"));
+    for (const n of hit) {
+      const q = this.question({
+        capability: "fundamentals",
+        text: `What annual revenue did ${n.ticker} report for the last financial year that ended before ${this.seed.start}?`,
+        // "asset" is the input the miner's registered description requires.
+        payload: { asset: `ASX:${n.ticker}`, on: String(this.seed.start).slice(0, 10) },
+        about: n.id,
+        depth: n.depth ?? 0,
+        reason: `Size what is at stake for ${n.name} per day of disruption, from its own reported revenue.`,
+      });
+      if (!q) continue;
+      this.queue.splice(this.queue.indexOf(q), 1);
+      await this.handle(q);
+    }
   }
 
   marketQuestions(id, code, name, depth, reason) {
@@ -1275,6 +1303,21 @@ class Investigation {
     return { answer: p.answer };
   }
 
+  // 6c. Reported annual revenue of a listed organisation (asx-company-facts #7055). Shown as revenue at stake per
+  // day of disruption: a modelled upper bound, never a loss and never added to the confirmed figures.
+  async fundamentals(q) {
+    const r = await this.call("fundamentals", q.payload, q);
+    if (!r.ok) return { status: "failed", answer: r.provenance.error };
+    const v = readRevenue(r.data);
+    const code = q.payload.asset.replace(/^ASX:/, "");
+    if (!v) return { status: "unanswerable", answer: "No reported revenue on file" };
+    if (v.code !== code) return { status: "unanswerable", answer: v.code ? `The answer was for ${v.code}, a different company` : "The answer did not say which company it was for" };
+    // A year that ended after the incident began would let Replay read later accounts.
+    if (v.yearEnd >= q.payload.on) return { status: "unanswerable", answer: `The only year on file ended ${v.yearEnd}, after the incident began` };
+    if (this.nodes.has(q.about)) this.node({ id: q.about, revenue: { ...v, callId: r.provenance.id, by: MINERS.fundamentals.slug } });
+    return { answer: `A$${(v.aud / 1e9).toFixed(2)}B revenue, ${v.period || "year"} ended ${v.yearEnd}` };
+  }
+
   // 7. Regulator reports that may be due (Sensei).
   async obligations(q) {
     const r = await this.call("obligations", q.payload, q);
@@ -1491,7 +1534,7 @@ class Investigation {
     graph.stats.telegraphCalls = this.calls.filter((c) => c.routedThroughTelegraph).length;
     graph.stats.questions = this.questions.length;
     graph.stats.openQuestions = this.questions.filter((q) => q.status === "open").length;
-    graph.stats.deferred = this.questions.filter((q) => q.status === "deferred").length;
+    graph.stats.deferred = this.questions.filter((q) => q.status === "deferred" && q.capability !== "fundamentals").length;
     Object.assign(graph.stats, quoteCounts(findings));
     graph.version = hash([nodes.map((n) => [n.id, n.status]), links.map((l) => [l.id, l.status]), findings.map((f) => f.key)]).slice(0, 12);
     this.emit("done", { stats: graph.stats, version: graph.version });

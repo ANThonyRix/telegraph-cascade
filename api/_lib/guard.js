@@ -8,7 +8,7 @@ const organisations = (g) => g.nodes.filter((n) => n.kind === "organisation").le
 
 /** Why `next` must not replace `prev`, as a sentence, or null when it may. */
 export function keepReason(prev, next) {
-  const calls = next.calls || [];
+  const calls = (next.calls || []).filter((c) => !c.optional);
   if (calls.length && !calls.some((c) => c.ok)) return "No source answered.";
   if (!prev) return null;
   const failed = calls.filter((c) => !c.ok).length;

@@ -88,6 +88,19 @@ export const MINERS = {
     role: "Daily closes after a dated event against the S&P/ASX 200, from two price histories that must agree",
     ttl: 1800,
   },
+  fundamentals: {
+    id: "7055",
+    slug: "asx-company-facts",
+    name: "ASX Company Facts",
+    builder: "AdversarialEval (Ritapossible)",
+    docs: "https://github.com/Ritapossible/AdversarialEval",
+    intent: "FINANCIAL_DATA_GENERAL",
+    endpoint: "/facts",
+    method: "POST",
+    direct: "https://adversarialeval.vercel.app/p/asx-company-facts/facts",
+    role: "Annual revenue a listed company reported, from the ASX's key statistics, for the last financial year before a date",
+    ttl: 86400,
+  },
   headlines: {
     id: "7065",
     slug: "truvian-news-headlines",
@@ -543,6 +556,24 @@ export function readPrice(data) {
     answer: norm(data.answer).slice(0, 400),
   };
 }
+
+// Reported annual revenue (asx-company-facts #7055). Only an Australian-dollar figure with its financial year is used.
+export function readRevenue(data) {
+  const aud = Number(data?.revenue_aud);
+  // The currency must be said: an unnamed one is not taken to be Australian dollars.
+  if (!data || !Number.isFinite(aud) || aud <= 0 || data.revenue_currency !== "AUD" || !/^\d{4}-\d{2}-\d{2}/.test(data.revenue_year_end || "")) return null;
+  return {
+    code: data.asx_code || null,
+    aud,
+    period: data.revenue_period || null,
+    yearEnd: String(data.revenue_year_end).slice(0, 10),
+    reportedAfter: data.revenue_reported_after_date === true,
+    url: data.revenue_source || null,
+  };
+}
+
+// A day's share of a year's revenue: the gross amount at stake if every sale stopped. Not a loss.
+export const revenueAtStake = (aud, days) => (aud * days) / 365;
 
 export function readHeadlines(data) {
   return (data?.items || data?.articles || [])

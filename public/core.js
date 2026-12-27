@@ -146,6 +146,9 @@ export function recomputeDepths(nodes, links) {
  * tying that to the incident or to an organisation already counted. Anything else is possible exposure: it has no
  * order number, only the number of links between it and the origin.
  */
+// Revenue is "at stake" only for a company the incident reached: not one that may gain sales, nor possible exposure.
+export const revenueCounts = (n) => n.kind !== "market" && n.revenue?.aud > 0 && n.standing !== "possible" && !(n.tags || []).includes("possible beneficiary");
+
 export function applyStanding({ nodes, links, findings = [] }) {
   const origin = nodes.find((n) => n.depth === 0);
   if (!origin) return { nodes, links };
