@@ -387,7 +387,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env }) {
         kind: "dependency",
         status: status(stLag, horizon),
         relation: `${sName} operates container berths at ${t.name}`,
-        evidence: [{ url: "https://countersign.ink/miners/countersign-maritime.yaml", publisher: "Countersign Maritime (#6596)", publishedAt: port.asOf }],
+        evidence: [{ record: `Countersign Maritime (#6596) lists ${sName} as a stevedore at ${t.name}.`, url: null, publisher: "Countersign Maritime (#6596)", publishedAt: null, sourceType: "register record" }],
         documented: true,
         exposedFromDay: stLag,
       });
@@ -417,14 +417,22 @@ async function portOutage(graph, t, { horizon, sc, lags, env }) {
         kind: "dependency",
         status: st,
         relation: `${ind} downstream exposure if ${t.name} closes`,
-        evidence: [{ publisher: "Countersign Maritime (#6596)", publishedAt: port.asOf }],
-        documented: true,
+        evidence: [{ record: `Countersign Maritime (#6596) names ${ind} among the industries exposed at this port.`, url: null, publisher: "Countersign Maritime (#6596)", publishedAt: null, sourceType: "register record" }],
+        documented: false,
         exposedFromDay: order2Lag,
       });
     }
   }
 
-  if (!seen.size) {
+  // No source says how quickly either would feel it.
+  const dayOf = (kind) => graph.nodes.find((n) => n.depth && n.kind === kind && n.exposedFromDay)?.exposedFromDay;
+  if (dayOf("organisation"))
+    graph.assumptions.push(`Assumed delay, not from any source: terminal operators stop on day ${dayOf("organisation")}.`);
+  if (dayOf("sector"))
+    graph.assumptions.push(
+      `Assumed delay, not from any source: industries that use the port feel it on day ${dayOf("sector")}, taken from delays seen in other incidents, none of them a port closure.`,
+    );
+  if (!seen.size && !tenants.length) {
     graph.openQuestions.push(
       `Neither ${MINERS.port.slug} (#${MINERS.port.id}) nor ${MINERS.contracts.slug} (#${MINERS.contracts.id}) returned dependants for ${t.name}.`,
     );

@@ -501,6 +501,8 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
     const best24 = await detonate({ target: "infra:port-of-melbourne", durationHours: 24, scenario: "best", env: {} });
     const worst720 = await detonate({ target: "infra:port-of-melbourne", durationHours: 720, scenario: "worst", env: {} });
     assert.ok(worst720.stats.exposed > best24.stats.exposed, `30D worst (${worst720.stats.exposed}) exposes more than 24H best (${best24.stats.exposed})`);
+    assert.ok(best24.assumptions.some((a) => /^Assumed delay, not from any source: terminal operators stop on day 2/.test(a)));
+    assert.ok(worst720.assumptions.some((a) => /^Assumed delay, not from any source: industries/.test(a)));
     // Tenants come from a published list: they rely on the port in every scenario and are never counted as exposed.
     for (const g of [best24, worst720])
       for (const name of ["Louis Dreyfus Company", "Cement Australia Pty Ltd"]) {

@@ -2290,7 +2290,7 @@ dialog::backdrop {
   .modes a {
     padding: 7px 9px;
   }
-  .tool-group .tool:not(.icon-only) span {
+  .tool-group .tool:not(.icon-only):not(.depth-btn) span {
     display: none;
   }
   .stats.three {

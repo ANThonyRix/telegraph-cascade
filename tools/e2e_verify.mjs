@@ -102,6 +102,7 @@ try {
         await page.getByRole("button", { name: "H1 hops only" }).click();
         const ord1Dim = await page.locator(".stage .node.dim").count();
         assert.ok(ord1Dim > worst, `1st-order filter dims deeper nodes (${ord1Dim} > ${worst})`);
+        assert.ok(await page.locator(".depth-btn span").first().isVisible(), "the depth buttons show their words");
         await page.getByRole("button", { name: "All hops" }).click();
         assert.equal(await page.locator(".stage .node.dim").count(), worst, "All restores depth view");
         // Layout morph and back.

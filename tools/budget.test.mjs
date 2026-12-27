@@ -168,6 +168,27 @@ test("With the day's money gone, no endpoint, MCP tool or daily job sends a paid
   }
 });
 
+test("The port and contract requests are inside the shared allowance", async () => {
+  const { detonate } = await import("../api/_lib/detonate.js");
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const real = globalThis.fetch;
+  const paidRequests = [];
+  globalThis.fetch = async (url) => {
+    if (/\/engine\//.test(String(url))) paidRequests.push(String(url));
+    return new Response("{}", { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const run = () => detonate({ target: "infra:port-of-melbourne", env: { TELEGRAPH_API_KEY: env.TELEGRAPH_API_KEY } });
+    const bare = await run();
+    assert.equal(paidRequests.length, 0);
+    assert.ok(bare.calls.every((c) => /No spending allowance/.test(c.error)));
+    await withAllowance({ usd: 0.05, spent: 0 }, run);
+    assert.ok(paidRequests.length > 0 && paidRequests.length <= 5);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("The daily job passes over maps that do not fit, and every map gets its turn", async () => {
   const { rotation, runCycle } = await import("../api/_lib/cycle.js");
   const list = ["a", "b", "c", "d", "e"];

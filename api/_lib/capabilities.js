@@ -537,6 +537,12 @@ export function readObligations(data) {
   };
 }
 
+// Long register text, cut at a word and marked as cut.
+const brief = (s, max = 120) => {
+  const t = norm(s);
+  return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, "")}…` : t;
+};
+
 // MONEY OWED (#7116): AusTender federal contract counterparties and published tenant or partner lists.
 export function readContracts(data, origin) {
   if (!data || typeof data !== "object") return { nodes: [], links: [], answer: "", known: false };
@@ -612,8 +618,8 @@ export function readContracts(data, origin) {
           to: dir === "downstream" ? cid : orgId,
           kind: "relationship",
           relies: true,
-          relation: `relies on ${dir === "downstream" ? orgName : cname} (${norm(item.detail || item.relation || "published link").slice(0, 120)})`,
-          service: norm(item.detail) || null,
+          relation: `relies on ${dir === "downstream" ? orgName : cname} (${brief(item.detail || item.relation || "published link")})`,
+          service: brief(item.detail) || null,
           status: "documented",
           direction: dir,
           evidence: [

@@ -466,7 +466,7 @@ class Investigation {
       const towards = l.direction === "downstream" ? [l.from, l.to] : [l.to, l.from];
       // A contract or published list says who relies on whom. It says nothing about an effect.
       const [from, to] = [this.nodes.get(l.from)?.name, this.nodes.get(l.to)?.name];
-      const said = l.relies ? `${to} relies on ${from}${l.service ? ` (${l.service.slice(0, 120)})` : ""}` : `${from} ${l.relation} to ${to}`;
+      const said = l.relies ? `${to} relies on ${from}${l.service ? ` (${l.service})` : ""}` : `${from} ${l.relation} to ${to}`;
       const f = this.finding({
         kind: "dependency",
         subject: l.from,
