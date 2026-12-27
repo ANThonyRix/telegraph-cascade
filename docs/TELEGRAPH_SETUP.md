@@ -1,15 +1,25 @@
 # Turning on calls through Telegraph
 
-Cascade is ready for it, and has only been tested with a fake key. No paid call has been made. Without a key every miner is asked at the miner's own endpoint, free.
+Cascade is ready for it. No paid call has been billed yet. Without a key every miner is asked at the miner's own endpoint, free.
 
-## What Ahmed must provide
+## What you need
 
 One of these, not both:
 
-1. **A Telegraph account API key** (it starts with `tgk_`, or the older Anjoman prefix). Calls are paid by that account.
+1. **A Telegraph account API key** (it starts with `anjoman_`; older keys start with `tgk_`). Calls are paid by that account.
 2. **The private key of a wallet made only for this app** (`0x` followed by 64 hex characters), with Telegraph escrow funded on the network the node uses (the project notes say Sepolia). Fund it with `npx -y @telegraphprotocol/telegraph-protocol-mcp fund`. Never a personal wallet, and never the Osuwon wallet.
 
 Also confirm the spending limits below, or accept the defaults.
+
+## Fund the account and make the key
+
+For option 1. The money on the testnet is a test token.
+
+1. **Wallet.** Sign in at [anjoman.ai](https://anjoman.ai) with email, Google or a wallet. The wallet menu is at the top of the page.
+2. **Faucet.** Claim test USDC at [anjoman.ai/dashboard/faucet](https://anjoman.ai/dashboard/faucet).
+3. **Deposit.** Open the wallet menu, choose **Deposit** and follow the steps for your account type. Calls are paid from this escrow balance, not from the wallet.
+4. Check that Account & Billing, or the API keys page, shows an **Available** balance. With none, every call is refused and nothing is charged.
+5. Make the key at [anjoman.ai/dashboard/api-keys](https://anjoman.ai/dashboard/api-keys), signed in to the same account. It is shown once.
 
 ## Where you enter it
 
@@ -24,7 +34,7 @@ Do not send the key in a chat, and do not put it in a file in the repository.
 ## What starts spending
 
 - The daily job, every day, from the first run after the redeploy.
-- Each live run a visitor starts (3 a day at most by default).
+- Each live run a visitor starts. By default 3 a day in all and 2 for one visitor (`CASCADE_DAILY_LIVE_RUNS`, `CASCADE_VISITOR_LIVE_RUNS`). A run refused by this limit asks no miner.
 - Each request to `/api/investigate`, `/api/footprint`, `/api/detonate` or an MCP tool that asks a miner. These need no sign-in.
 
 ## The daily limit
