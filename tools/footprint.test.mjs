@@ -172,3 +172,17 @@ test("A shared provider route says when it was checked live and when the map was
   assert.ok(shared.some((x) => x.provider === "Shopify") && shared.some((x) => x.provider === "Akamai"), "one route from each check");
   for (const x of shared) assert.match(`${x.checkedAt} ${x.mapDate}`, /^2026-12-27 2026-\d\d-\d\d$/);
 });
+
+test("A failed or unreadable SaaS check leaves Footing's answer standing", async () => {
+  const cases = [
+    ["down-example.com.au", () => answers("Bad gateway", 502)],
+    ["drop-example.com.au", () => Promise.reject(Error("fetch failed"))],
+    ["odd-example.com.au", () => answers({ shared_infrastructure: [null, { vendor: { a: 1 }, evidence: 5 }], checked_at: 7 })],
+  ];
+  for (const [domain, enrich] of cases) {
+    const r = await withMiners({ enrich, domain }, () => footprint({ domain, env: {} }));
+    assert.ok(r.routes.some((x) => x.route === "shared provider" && x.provider === "Akamai"), domain);
+  }
+  const failed = await withMiners({ enrich: () => answers("Bad gateway", 502), domain: "down2-example.com.au" }, () => footprint({ domain: "down2-example.com.au", env: {} }));
+  assert.equal(failed.sharedCheck.answered, false);
+});

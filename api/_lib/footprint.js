@@ -103,6 +103,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
   const routes = [];
   const calls = [];
   const self = { id: "you", name: String(orgName || "Your organisation").slice(0, 80), domain: DOMAIN.test(domain) ? domain.toLowerCase() : null };
+  // Whether the SaaS and CDN check answered, when a domain was given.
+  let sharedCheck = null;
 
   // Asked alongside the other routes, because reading a day of notices can take most of the time allowed.
   const power = gridExposure({ states, gridDate, env });
@@ -177,67 +179,74 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
       }
     }
     calls.push(enrich.provenance);
-    if (enrich.ok) {
-      const read = readEnrichment(enrich.data);
-      const observed = read.providers.filter((p) => p.strength === "in use now");
-      self.providers = [...new Set([...(self.providers || []), ...observed.map((p) => p.provider)])];
-      const byName = new Map(observed.map((p) => [plain(p.provider), p]));
-      for (const g of cascades) {
-        const nodes = new Map(g.nodes.map((n) => [n.id, n]));
-        // Direct match when a cascade's origin itself is one of the domain's observed SaaS/CDN providers.
-        const originNode = nodes.get(g.origin);
-        const directProv = originNode ? byName.get(plain(originNode.name)) : null;
-        if (originNode && directProv) {
-          const dedup = `${g.incidentId}|${originNode.id}|${plain(directProv.provider)}`;
-          if (!seenShared.has(dedup)) {
+    sharedCheck = { answered: false };
+    try {
+      if (enrich.ok) {
+        const read = readEnrichment(enrich.data);
+        sharedCheck = { answered: true };
+        const observed = read.providers.filter((p) => p.strength === "in use now");
+        self.providers = [...new Set([...(self.providers || []), ...observed.map((p) => p.provider)])];
+        const byName = new Map(observed.map((p) => [plain(p.provider), p]));
+        for (const g of cascades) {
+          const nodes = new Map(g.nodes.map((n) => [n.id, n]));
+          // Direct match when a cascade's origin itself is one of the domain's observed SaaS/CDN providers.
+          const originNode = nodes.get(g.origin);
+          const directProv = originNode ? byName.get(plain(originNode.name)) : null;
+          if (originNode && directProv) {
+            const dedup = `${g.incidentId}|${originNode.id}|${plain(directProv.provider)}`;
+            if (!seenShared.has(dedup)) {
+              seenShared.add(dedup);
+              routes.push({
+                incidentId: g.incidentId,
+                origin: g.seed.name,
+                via: originNode.id,
+                viaName: originNode.name,
+                route: "shared provider",
+                provider: directProv.provider,
+                status: "observed",
+                checkedAt: read.checkedAt,
+                mapDate: dayOf(g.generatedAt),
+                depth: 2,
+                statement: `Public DNS or HTTP headers on ${self.domain} show ${directProv.provider} (${directProv.categories.join(", ")}), which is the origin of the ${g.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
+                callId: enrich.provenance.id,
+              });
+            }
+          }
+          // Saved infrastructure links cover every organisation in the cascade, beyond the 10-domain live DNS cap.
+          for (const l of g.links || []) {
+            if (l.kind !== "infrastructure") continue;
+            const orgNode = nodes.get(l.from);
+            const provNode = nodes.get(l.to);
+            if (!orgNode || orgNode.kind !== "organisation" || !provNode || provNode.kind !== "provider") continue;
+            if (orgNode.domain && orgNode.domain.toLowerCase() === self.domain) continue;
+            if ((orgNode.depth ?? orgNode.linkSteps ?? 99) > 1) continue;
+            // Skip links whose only saved note is domain verification with no active service.
+            if (/\(domain verification\)\s*$/i.test(l.relation || "") && !/:\s*[^,]+,/.test(l.relation || "")) continue;
+            const hit = byName.get(plain(provNode.name));
+            if (!hit) continue;
+            const dedup = `${g.incidentId}|${orgNode.id}|${plain(hit.provider)}`;
+            if (seenShared.has(dedup)) continue;
             seenShared.add(dedup);
             routes.push({
               incidentId: g.incidentId,
               origin: g.seed.name,
-              via: originNode.id,
-              viaName: originNode.name,
+              via: orgNode.id,
+              viaName: orgNode.name,
               route: "shared provider",
-              provider: directProv.provider,
+              provider: hit.provider,
               status: "observed",
               checkedAt: read.checkedAt,
               mapDate: dayOf(g.generatedAt),
-              depth: 2,
-              statement: `Public DNS or HTTP headers on ${self.domain} show ${directProv.provider} (${directProv.categories.join(", ")}), which is the origin of the ${g.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
+              depth: (orgNode.depth ?? orgNode.linkSteps ?? 0) + 2,
+              statement: `You (${hit.categories.join(", ")}) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${hit.provider}. A shared provider is exposure, not evidence of a common attack.`,
               callId: enrich.provenance.id,
             });
           }
         }
-        // Saved infrastructure links cover every organisation in the cascade, beyond the 10-domain live DNS cap.
-        for (const l of g.links || []) {
-          if (l.kind !== "infrastructure") continue;
-          const orgNode = nodes.get(l.from);
-          const provNode = nodes.get(l.to);
-          if (!orgNode || orgNode.kind !== "organisation" || !provNode || provNode.kind !== "provider") continue;
-          if (orgNode.domain && orgNode.domain.toLowerCase() === self.domain) continue;
-          if ((orgNode.depth ?? orgNode.linkSteps ?? 99) > 1) continue;
-          // Skip links whose only saved note is domain verification with no active service.
-          if (/\(domain verification\)\s*$/i.test(l.relation || "") && !/:\s*[^,]+,/.test(l.relation || "")) continue;
-          const hit = byName.get(plain(provNode.name));
-          if (!hit) continue;
-          const dedup = `${g.incidentId}|${orgNode.id}|${plain(hit.provider)}`;
-          if (seenShared.has(dedup)) continue;
-          seenShared.add(dedup);
-          routes.push({
-            incidentId: g.incidentId,
-            origin: g.seed.name,
-            via: orgNode.id,
-            viaName: orgNode.name,
-            route: "shared provider",
-            provider: hit.provider,
-            status: "observed",
-            checkedAt: read.checkedAt,
-            mapDate: dayOf(g.generatedAt),
-            depth: (orgNode.depth ?? orgNode.linkSteps ?? 0) + 2,
-            statement: `You (${hit.categories.join(", ")}) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${hit.provider}. A shared provider is exposure, not evidence of a common attack.`,
-            callId: enrich.provenance.id,
-          });
-        }
       }
+    } catch {
+      // An answer in a shape that cannot be read counts as no answer; what was already found stays.
+      sharedCheck = { answered: false };
     }
   }
   // 3. Regions and industries named by a cascade's evidence.
@@ -262,6 +271,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     self,
     routes,
     grid,
+    sharedCheck,
     soci: sociView(sociSectors),
     direct: routes.filter((r) => ["supplier", "customer"].includes(r.route)).length,
     indirect: routes.filter((r) => !["supplier", "customer"].includes(r.route)).length,

@@ -1105,6 +1105,7 @@ function footprintBrief(g) {
     "brief",
     div("brief-head", span("eyebrow", "My footprint"), el("h1", "", r.self.name), el("p", "muted", r.note)),
     div("stats three", stat("Direct routes", String(r.direct), "named suppliers or customers"), stat("Indirect routes", String(r.indirect), "shared providers, power grid, regions, industries"), stat("Your providers", String(r.self.providers?.length || 0), (r.self.providers || []).slice(0, 3).join(", ") || "add a domain")),
+    r.sharedCheck && !r.sharedCheck.answered ? el("p", "notice", "The SaaS and CDN check did not answer, so shared providers come from the public DNS comparison alone.") : null,
     section(
       "Routes",
       ...(r.routes.length
