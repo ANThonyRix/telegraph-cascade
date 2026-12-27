@@ -274,7 +274,8 @@ const MIN_RETRY_MS = 3_000;
 const limit = new AsyncLocalStorage();
 /** Run `fn` so that no miner request inside it waits beyond `ms` from now. */
 export const withDeadline = (ms, fn) => limit.run(Date.now() + ms, fn);
-const isTimeout = (e) => e?.name === "TimeoutError" || e?.cause?.name === "TimeoutError";
+// Node's fetch gives up on connecting after 10 seconds and reports only "fetch failed"; that is a timeout too.
+const isTimeout = (e) => e?.name === "TimeoutError" || e?.cause?.name === "TimeoutError" || /^UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT$/.test(e?.cause?.code || "");
 
 /**
  * Ask one named miner. `miner` comes from the capability registry (id, slug, endpoint, method, direct URL).

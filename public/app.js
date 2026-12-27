@@ -294,7 +294,8 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
 }
 function scenarioKeep(g) {
   if (state.route !== "live" || state.scenario === "worst") return null;
-  const keep = new Set(g.nodes.filter((n) => n.standing !== "possible").filter((n) => n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (state.scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
+  // Possible exposure is already drawn faint and is never counted, so a scenario does not dim it further.
+  const keep = new Set(g.nodes.filter((n) => n.standing === "possible" || n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (state.scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
   return keep;
 }
 function applyDim(g) {

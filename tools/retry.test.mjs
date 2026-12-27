@@ -46,3 +46,11 @@ test("No retry when the time left is too short", async (t) => {
   assert.equal(r.ok, false);
   assert.equal(calls.length, 1);
 });
+
+test("Node's connect timeout, reported as fetch failed, is retried", async (t) => {
+  const failure = () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } }));
+  const calls = await mocked(t, (url, init, n) => (n === 1 ? failure() : Promise.resolve(answer())));
+  const r = await ask(miner, {}, options);
+  assert.equal(r.ok, true);
+  assert.equal(calls.length, 2);
+});
