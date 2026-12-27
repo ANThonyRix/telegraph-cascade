@@ -4,6 +4,7 @@
 // such an allowance. What is not used is given back. If a run is cut off, the whole amount stays counted.
 //   CASCADE_DAILY_LIMIT_USD   default 1.00 (test USDC): live runs, API requests, MCP and the daily job together
 //   CASCADE_MCP_DAILY_USD     default 0.25: the most of it that MCP may use
+//   CASCADE_JOB_RESERVE_USD   default 0.40: kept back from everything else until the daily job has run; 0 keeps none
 import { config, transport, withAllowance, PRICE_USD } from "./telegraph.js";
 import { readState, updateShared } from "./blob.js";
 
@@ -27,17 +28,21 @@ export function runEstimate(map) {
 const blank = () => ({ usd: 0, runs: 0, mcp: { usd: 0, runs: 0 } });
 const RESET = "The count resets at 00:00 UTC.";
 
-function refusal(state, usd, env, share) {
+function refusal(state, usd, env, share, job) {
   const limit = config(env).dailyLimitUsd;
-  if (state.runs >= MAX_RESERVATIONS) return `Today's ${MAX_RESERVATIONS} paid runs have been used. ${RESET}`;
+  // Until the daily job has run, part of the money and one of the runs are kept for it.
+  const reserve = Math.min(amount(env.CASCADE_JOB_RESERVE_USD, 0.4), limit);
+  const held = job || state.job ? 0 : reserve;
+  const kept = held ? `, and ${held.toFixed(2)} of it is kept for the daily job until it has run (05:00 UTC)` : "";
+  if (state.runs >= MAX_RESERVATIONS - (held ? 1 : 0)) return `Today's ${MAX_RESERVATIONS} paid runs have been used${held ? ", keeping one for the daily job" : ""}. ${RESET}`;
   if (share === "mcp") {
     const own = amount(env.CASCADE_MCP_DAILY_USD, 0.25);
     if (state.mcp.runs >= MCP_RESERVATIONS) return `MCP has used its ${MCP_RESERVATIONS} paid runs for today. ${RESET}`;
     if (state.mcp.usd + usd > own + 1e-9)
       return `MCP may use ${own.toFixed(2)} test USDC a day. ${state.mcp.usd.toFixed(2)} is used or set aside and this may need ${usd.toFixed(2)}, so it was not started. ${RESET}`;
   }
-  if (usd <= 0 || state.usd + usd > limit + 1e-9)
-    return `Today's spending limit is ${limit.toFixed(2)} test USDC. ${state.usd.toFixed(2)} is used or set aside and this run may need ${Math.max(0, usd).toFixed(2)}, so it was not started. ${RESET}`;
+  if (usd <= 0 || state.usd + usd > limit - held + 1e-9)
+    return `Today's spending limit is ${limit.toFixed(2)} test USDC${kept}. ${state.usd.toFixed(2)} is used or set aside and this run may need ${Math.max(0, usd).toFixed(2)}, so it was not started. ${RESET}`;
   return null;
 }
 
@@ -70,8 +75,8 @@ async function change(day, env, edit, dry = false) {
 const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // Sets money aside. With `upTo`, takes what is left, up to `usd`.
-async function claim(day, usd, env, { share, upTo = false, dry = false } = {}) {
-  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${upTo}`;
+async function claim(day, usd, env, { share, upTo = false, dry = false, job = false } = {}) {
+  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${env.CASCADE_JOB_RESERVE_USD ?? ""}|${upTo}|${job}`;
   const hit = refused.get(key);
   if (hit && Date.now() < hit.until) return { message: hit.message };
   let granted = 0;
@@ -82,10 +87,11 @@ async function claim(day, usd, env, { share, upTo = false, dry = false } = {}) {
       const left = cents(config(env).dailyLimitUsd - state.usd);
       granted = upTo ? Math.min(usd, left) : usd;
       // Less than a nickel is not worth a run.
-      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, share);
+      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, share, job);
       if (no) return no;
       state.usd = cents(state.usd + granted);
       state.runs++;
+      if (job) state.job = true;
       if (share === "mcp") (state.mcp.usd = cents(state.mcp.usd + granted)), state.mcp.runs++;
       return null;
     },

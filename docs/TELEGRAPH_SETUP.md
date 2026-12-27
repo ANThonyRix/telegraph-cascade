@@ -15,7 +15,7 @@ Also confirm the spending limits below, or accept the defaults.
 
 1. Open Vercel, then the project `telegraph-cascade-community`, then Settings, then Environment Variables.
 2. Add `TELEGRAPH_API_KEY` (option 1) or `TELEGRAPH_PRIVATE_KEY` (option 2). Choose Production only and mark it Sensitive.
-3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
+3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25), `CASCADE_JOB_RESERVE_USD` (kept for the daily job until it has run, default 0.40) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
 4. Check that the project has a private Blob store (Storage tab; the free one is enough). The day's spend is counted there, and without it every paid request is refused.
 5. Redeploy the latest deployment so the new values are read.
 
@@ -33,7 +33,9 @@ All of the above draw on one count, kept in Blob storage and shared by every ser
 
 - At most 12 paid runs or requests a day, which keeps the count inside Blob's free allowance.
 - MCP may use 0.25 of the limit, in at most 3 runs.
-- The daily job takes what is left when it starts (05:00 UTC). Maps that do not fit wait for their turn. Visitors between 00:00 and 05:00 UTC can use the day's limit before it runs.
+- 0.40 of the limit, and one of the 12 runs, are kept for the daily job until it has run. Before 05:00 UTC everything else has 0.60 between them. If the job does not run that day, the 0.40 stays unused.
+- The daily job takes what is left when it starts (05:00 UTC). Maps that do not fit wait for their turn. It can use all of it, leaving nothing for visitors afterwards.
+- The daily job needs `CRON_SECRET` set on the deployment. Without it the schedule is refused and nothing runs.
 - A request that may already have been charged is not retried when it times out. Free requests are retried once.
 
 The gaps in an earlier version of this limit (paths that did not use it, a count that could be overwritten, a limit per instance, no separate share for MCP) were found by onchaindc.

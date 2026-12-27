@@ -42,7 +42,9 @@ registerHooks({
     return next(spec, context);
   },
 });
-const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) };
+// The amount kept for the daily job is off here and tested on its own below.
+const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_JOB_RESERVE_USD: "0" };
+const { CASCADE_JOB_RESERVE_USD: _off, ...held } = env;
 const day = () => new Date().toISOString().slice(0, 10);
 const count = () => JSON.parse(files.get(`cascade/spend/${day()}.json`)?.body || '{"usd":0,"runs":0}');
 const clear = () => (files.clear(), (writes.length = 0));
@@ -115,6 +117,32 @@ test("MCP cannot use more than its share, and the website still runs", async () 
   assert.match(mcp.find((d) => !d.ran).message, /MCP may use 0\.25/);
   assert.equal((await withBudget(0.5, async () => {}, env)).ran, true);
   assert.ok(count().runs <= 3);
+});
+
+test("Visitors and MCP cannot use the money kept for the daily job", async () => {
+  clear();
+  const all = await Promise.all([9, 10, 11, 12].map(instance));
+  const done = await Promise.all(
+    Array.from({ length: 40 }, (_, i) => all[i % 4].withBudget(0.1, () => new Promise((r) => setTimeout(r, 2500)), held, i % 5 ? {} : { share: "mcp" })),
+  );
+  assert.ok(done.filter((d) => d.ran).length <= 6, "0.60 is open before the job");
+  assert.ok(writes.every((w) => w.value.usd <= 0.6 + 1e-9), "no saved total reaches into the kept 0.40");
+  assert.match(done.find((d) => !d.ran).message, /kept for the daily job|MCP/);
+  let seen;
+  const job = await all[0].withBudget(1_000, async () => (seen = allowanceLeft()), held, { upTo: true, job: true });
+  assert.equal(job.ran, true);
+  assert.ok(seen >= 0.4, `the job has at least 0.40, and had ${seen}`);
+  assert.equal(count().job, true);
+  // Once the job has run, what it did not use is open to everyone.
+  assert.equal((await all[1].withBudget(0.9, async () => {}, held)).ran, true);
+});
+
+test("Many small requests cannot take the daily job's run", async () => {
+  clear();
+  const { withBudget, MAX_RESERVATIONS } = await instance(13);
+  const done = await Promise.all(Array.from({ length: 30 }, () => withBudget(0.01, async () => moment(), held)));
+  assert.equal(done.filter((d) => d.ran).length, MAX_RESERVATIONS - 1);
+  assert.equal((await withBudget(1_000, async () => {}, held, { upTo: true, job: true })).ran, true);
 });
 
 test("With the day's money gone, no endpoint, MCP tool or daily job sends a paid request", async () => {

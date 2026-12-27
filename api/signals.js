@@ -22,7 +22,7 @@ export default async function handler(req, res) {
         1_000,
         async () => ({ cascades: await runCycle().catch(failed), notices: await monitor().catch(failed) }),
         process.env,
-        { upTo: true },
+        { upTo: true, job: true },
       );
       // With nothing left, nothing is checked, so that no saved reading is replaced by "unavailable".
       return send(res, done.ran ? { ok: true, ...done.value } : { ok: true, skipped: done.message });
