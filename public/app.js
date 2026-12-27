@@ -292,10 +292,10 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
   }
   mapUi();
 }
-function scenarioKeep(g) {
-  if (state.route !== "live" || state.scenario === "worst") return null;
+function scenarioKeep(g, scenario = state.scenario) {
+  if (state.route !== "live" || scenario === "worst") return null;
   // Possible exposure is already drawn faint and is never counted, so a scenario does not dim it further.
-  const keep = new Set(g.nodes.filter((n) => n.standing === "possible" || n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (state.scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
+  const keep = new Set(g.nodes.filter((n) => n.standing === "possible" || n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
   return keep;
 }
 function applyDim(g) {
@@ -530,8 +530,12 @@ function scenarioPanel(g) {
   const rate = g.findings.find((f) => f.kind === "demand" && /per week|every week/i.test((f.evidence || [])[0]?.quote || "") && f.subject === g.origin);
   const weekly = rate ? (g.nodes.find((n) => n.id === g.origin)?.money || []).find((m) => m.findingId === rate.id) : null;
   const H = { best: { weeks: 1, label: "Best case" }, baseline: { weeks: 4, label: "Baseline" }, worst: { weeks: 13, label: "Worst case" } };
-  const keep = scenarioKeep(g);
-  const counted = g.nodes.filter((n) => (!keep || keep.has(n.id)) && n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length;
+  const countFor = (k) => {
+    const keep = scenarioKeep(g, k);
+    return g.nodes.filter((n) => (!keep || keep.has(n.id)) && n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length;
+  };
+  const counted = countFor(state.scenario);
+  const same = Object.keys(H).filter((k) => k !== state.scenario && countFor(k) === counted);
   const seg = div(
     "segment",
     ...Object.entries(H).map(([k, v]) => {
@@ -554,6 +558,9 @@ function scenarioPanel(g) {
       stat("Consequences counted", String(counted), { best: "confirmed and stated only", baseline: "plus named-source estimates", worst: "plus unverified news reports" }[state.scenario]),
       weekly ? stat(`Further lost sales, ${h.weeks} wk`, audM(weekly.low * h.weeks), `${audM(weekly.low)} a week × ${h.weeks}`) : stat("Event probability", "Not estimated", "no calibrated model for this incident"),
     ),
+    same.length
+      ? el("p", "muted", same.length === 2 ? `All three scenarios count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
+      : null,
     el(
       "small",
       "muted",

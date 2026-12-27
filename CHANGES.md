@@ -21,6 +21,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/forecasts.js`, `api/_lib/signals.js`, `tools/forecasts.test.mjs` | Dated ASX share price forecasts settled by Hindcast (#7082, by NFT KING); a yes dated before the forecast is not accepted. None are listed yet |
 | `public/core.js`, `public/app.js`, `public/data/cascades/`, `api/_lib/cascade.js` | Verified quotes (second reads) and share price cross-checks counted separately. Saved maps lose headline matches made on a name's first word, and a share code that belonged to another company |
 | `api/_lib/detonate.js`, `api/mcp.js`, `public/app.js` | Detonate says that duration makes no difference for a provider. MCP says when findings are cut off and how to get the rest |
+| `public/stage.js`, `public/app.js` | More names on the map at first load; the scenario panel says when two scenarios give the same count |
 | `api/_lib/telegraph.js`, `api/_lib/cascade.js`, `api/investigate.js`, `api/footprint.js`, `api/detonate.js` | A request that times out is tried once more, inside a deadline set below each function's time limit |
 | `api/footprint.js`, `api/_lib/footprint.js`, `api/mcp.js`, `api/_lib/records.js`, `public/app.js` | Footprint takes critical infrastructure sectors, named as in the SOCI Act; says duties may apply and that it is not legal advice |
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |

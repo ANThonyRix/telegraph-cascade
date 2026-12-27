@@ -419,18 +419,26 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         const label = e.querySelector(".label");
         if (!xy || !label) continue;
         e.querySelector(".tether")?.remove();
-        label.setAttribute("x", 0);
-        label.setAttribute("y", -(radius(n) + 9));
         const sx = ox + s * (view.x + view.k * xy[0]),
           sy = oy + s * (view.y + view.k * xy[1]);
         const r = radius(n) + 9;
         const w = label.textContent.length * (n.depth === 0 ? 8.6 : 7) + 8,
           h = n.depth === 0 ? 20 : 16;
-        const box = [sx - w / 2, sy - r - h, sx + w / 2, sy - r];
         const dot = [sx - radius(n), sy - radius(n), sx + radius(n), sy + radius(n)];
-        const clash = e.classList.contains("dim") || boxes.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
-        e.classList.toggle("label-off", clash);
-        if (!clash) boxes.push(box);
+        // Above the node first, then below, right and left of it, before the name is left off.
+        const side = radius(n) + 4;
+        const spots = [
+          [0, -(radius(n) + 9), [sx - w / 2, sy - r - h, sx + w / 2, sy - r]],
+          [0, radius(n) + 17, [sx - w / 2, sy + radius(n) + 3, sx + w / 2, sy + radius(n) + 3 + h]],
+          [side + w / 2, 4, [sx + side, sy - h / 2, sx + side + w, sy + h / 2]],
+          [-(side + w / 2), 4, [sx - side - w, sy - h / 2, sx - side, sy + h / 2]],
+        ];
+        const free = e.classList.contains("dim") ? null : spots.find(([, , c]) => !boxes.some((b) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]));
+        const [dx, dy, box] = free || spots[0];
+        label.setAttribute("x", dx.toFixed(1));
+        label.setAttribute("y", dy.toFixed(1));
+        e.classList.toggle("label-off", !free);
+        if (free) boxes.push(box);
         boxes.push(dot);
       }
     }, 60);
