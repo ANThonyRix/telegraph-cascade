@@ -153,7 +153,8 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Countersign (ANThonyRix) | Miner #6762 `countersign-intel` |
 | defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
 | Sireadell | Miner #6121 `txlens` |
-| AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), currently offline |
+| Kelly | Suggested `truvian-asx-price` (#7052) as the share price source |
+| AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), currently offline. The share price is now read from Truvian's #7052; agreeing with ASX's quote is not counted as verification, because #7052 reads ASX's feed |
 
 ## What changed
 

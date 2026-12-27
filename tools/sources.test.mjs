@@ -26,7 +26,6 @@ test("A source waiting for a replacement is not asked and has no value", async (
   const listed = INCIDENTS.find((i) => i.asxTicker);
   const civic = INCIDENTS.find((i) => i.icon === "civic");
   for (const [slot, incident, intent] of [
-    ["shareQuote", listed, "STOCK_PRICE_ASX_EQUITY"],
     ["uptimeProbe", civic, "SERVER_UPTIME_MONITOR_GENERAL"],
   ]) {
     assert.equal(available(SOURCES[slot]), false);
@@ -37,6 +36,20 @@ test("A source waiting for a replacement is not asked and has no value", async (
     assert.match(value.payload.summary, /source unavailable/);
     assert.deepEqual(hosts, []);
   }
+});
+
+test("A price from a miner that reads ASX's own feed is not verified by agreeing with ASX", async (t) => {
+  const listed = INCIDENTS.find((i) => i.asxTicker);
+  const code = listed.asxTicker;
+  t.mock.method(globalThis, "fetch", async (url) =>
+    String(url).includes("asx.api.markitdigital.com")
+      ? json({ data: { symbol: code, priceLast: 36.6 } })
+      : json({ ticker: code, currency: "AUD", price_aud: 36.6 }),
+  );
+  const { payload } = await runCascadeInvestigation({ incidentId: listed.id, intent: "STOCK_PRICE_ASX_EQUITY" });
+  assert.equal(payload.answer.price_aud, 36.6);
+  assert.equal(payload.evaluation.match, false);
+  assert.match(payload.evaluation.result, /not a second source/);
 });
 
 test("A miner that answers 200 but could not read the page has not answered", async () => {

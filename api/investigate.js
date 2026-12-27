@@ -216,13 +216,17 @@ async function quote(inc, ticker) {
   const a = result.data,
     ref = reference?.data;
   const valid = a?.ticker === ticker && a.currency === "AUD" && Number.isFinite(a.price_aud) && a.price_aud > 0;
-  const match = !!(valid && ref?.symbol === ticker && Math.abs(ref.priceLast - a.price_aud) < 0.0001);
+  const agrees = !!(valid && ref?.symbol === ticker && Math.abs(ref.priceLast - a.price_aud) < 0.0001);
+  // A miner that reads the reference feed cannot be verified by it.
+  const independent = !SOURCES.shareQuote.readsReference;
   const evaluation = {
-    match,
-    result: match ? "Price matched" : "Unverified",
+    match: agrees && independent,
+    result: !agrees ? "Unverified" : independent ? "Price matched" : "Same as ASX's quote, not a second source",
     reference: ref?.priceLast ?? null,
     source,
-    note: "Separate ASX read. The miner may use this same feed. Price changes do not show cause.",
+    note: independent
+      ? "Separate ASX read. Price changes do not show cause."
+      : "This miner's median includes ASX's own feed, so agreeing with ASX shows the price was read correctly. It is not an independent check. Price changes do not show cause.",
   };
   const follow =
     valid && inc.peer && ticker !== inc.peer

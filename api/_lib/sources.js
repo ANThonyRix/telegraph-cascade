@@ -29,19 +29,21 @@ export const SOURCES = {
     params: ({ url }) => ({ url }),
     read: (d) => (d && typeof d.text === "string" ? { url: d.url, title: d.title, content: d.text, method: "content-extract", as_of: null } : null),
   },
-  // Waiting for replacements. Fill in the miner, its endpoint and `read`; see docs/SOURCES_WANTED.md.
+  // Truvian (mrnetwork0001), suggested by Kelly. Replaces asuraproof-asx-equity (#7046). Its price is the median of
+  // four market data services and one of them is ASX's own, so agreeing with ASX's quote is not a second source.
   shareQuote: {
-    replaces: "asuraproof-asx-equity (#7046)",
-    minerRegistrationId: null,
-    minerSlug: null,
-    endpointUrl: null,
-    endpoint: null,
+    minerRegistrationId: 7052,
+    minerSlug: "truvian-asx-price",
+    endpointUrl: "https://truth.truvian.xyz/intel/asx/price",
+    endpoint: "/price",
     method: "GET",
     intent: "STOCK_PRICE_ASX_EQUITY",
     role: "ASX market quotes",
-    params: ({ question }) => ({ question }),
+    readsReference: true,
+    params: ({ ticker }) => ({ ticker }),
     read: (d) => d, // { ticker, currency, price_aud }
   },
+  // Waiting for replacements. Fill in the miner, its endpoint and `read`; see docs/SOURCES_WANTED.md.
   uptimeProbe: {
     replaces: "asuraproof-uptime-probe (#6835)",
     minerRegistrationId: null,
