@@ -180,6 +180,21 @@ try {
       await ctx.close();
     }
   }
+  // A Footprint route is exposure: "your organisation" is never drawn with a consequence order.
+  {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(base + "/footprint", { waitUntil: "domcontentloaded" });
+    const box = page.locator('input[aria-label="Suppliers and providers"]');
+    await box.fill("Inghams");
+    await box.dispatchEvent("change");
+    await page.getByRole("button", { name: "Find my exposure" }).click();
+    const you = page.locator('.stage .node[data-id="you"]');
+    await you.waitFor({ state: "attached", timeout: 45000 });
+    assert.match(await you.getAttribute("aria-label"), /Possible exposure/);
+    assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);
+    await ctx.close();
+  }
   console.log("Headless Chrome E2E (4 viewports x 2 themes x 7 routes, CSP, axe, journeys, reduced motion): ALL PASSED");
 } finally {
   await browser.close();
