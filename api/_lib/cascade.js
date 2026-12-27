@@ -1189,11 +1189,18 @@ class Investigation {
     return { answer: `${items.length} articles, ${leads} named companies to check` };
   }
 
-  // 6. Investor reaction (interim public closes) and a Telegraph price cross-check (Truvian).
+  // 6. Investor reaction (Truvian /reaction, or public closes if it gives no usable answer) and today's price.
   async market(q) {
-    const e = await eventStudy(q.payload.code, q.payload.from);
-    this.calls.push({ ...e.provenance, id: "data_" + q.id, question: q.text, ok: e.ok });
-    q.callIds = ["data_" + q.id];
+    const e = await eventStudy(q.payload.code, q.payload.from, { askMiner: (payload) => this.call("reaction", payload, q) });
+    const fallback = e.provenance.transport === "public-data";
+    const callId = fallback ? "data_" + q.id : e.provenance.id;
+    // The miner's call is already recorded. A public read is recorded beside it, not in place of it.
+    if (fallback) {
+      this.calls.push({ ...e.provenance, id: callId, question: q.text, ok: e.ok });
+      q.callIds = [...(q.callIds || []), callId];
+      // The call limit may have kept the miner from being asked; the question is still answered.
+      if (e.ok) q.deferred = false;
+    }
     if (!e.ok) return { status: "failed", answer: e.error };
     const id = "mkt:" + q.payload.code.toLowerCase();
     const holder = this.nodes.get(q.about);
@@ -1204,11 +1211,11 @@ class Investigation {
       statement: `${q.payload.code} moved ${signed(e.stockPct)}% from ${e.base.date} to ${e.latest.date}; the S&P/ASX 200 moved ${signed(e.marketPct)}%. Difference ${signed(e.abnormalPct)} points.`,
       status: "observed",
       publishedAt: e.latest.date,
-      evidence: [{ url: e.provenance.url, publisher: "Daily closes", publishedAt: e.latest.date, sourceType: "market data" }],
+      evidence: e.sources.map((x) => ({ ...x, publishedAt: e.latest.date, sourceType: "market data" })),
       series: e.series,
-      study: { base: e.base, latest: e.latest, stockPct: e.stockPct, marketPct: e.marketPct, abnormalPct: e.abnormalPct, sessions: e.sessions, method: e.method },
+      study: { base: e.base, latest: e.latest, stockPct: e.stockPct, marketPct: e.marketPct, abnormalPct: e.abnormalPct, sessions: e.sessions, method: e.method, checked: e.checked, capped: Boolean(e.capped) },
       questionId: q.id,
-      callId: "data_" + q.id,
+      callId,
       verification: { method: e.method, result: "Pending price cross-check" },
     });
     this.node({
@@ -1245,15 +1252,20 @@ class Investigation {
     if (f && mkt) {
       const close = mkt.market?.latest?.close;
       const diff = close ? Math.abs(close - p.priceAud) / p.priceAud : null;
+      // The median is from miner 7052 and takes in Yahoo Finance and CNBC, where the closes come from too.
+      // So agreeing with it shows the price was read correctly, and is not a second source.
+      const median = `Truvian median A$${p.priceAud.toFixed(2)}`;
+      const differs = diff != null && diff >= 0.01 && !mkt.market?.capped;
       f.verification = {
         ...f.verification,
         result:
-          diff == null
-            ? `Truvian median A$${p.priceAud}`
-            : diff < 0.01
-              ? `Latest close A$${close.toFixed(2)} matches Truvian median A$${p.priceAud.toFixed(2)}`
-              : `Latest close A$${close.toFixed(2)} differs from Truvian median A$${p.priceAud.toFixed(2)} (${(diff * 100).toFixed(1)}%)`,
-        matched: diff != null && diff < 0.01,
+          diff == null || mkt.market?.capped
+            ? `${median} today`
+            : differs
+              ? `Latest close A$${close.toFixed(2)} differs from ${median} (${(diff * 100).toFixed(1)}%)`
+              : `Latest close A$${close.toFixed(2)} is in line with ${median}. They share price feeds, so this is not a second source`,
+        matched: differs ? false : null,
+        independent: false,
         by: MINERS.price.slug,
         callId: r.provenance.id,
       };

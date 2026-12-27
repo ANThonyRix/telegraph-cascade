@@ -27,7 +27,7 @@ Cascade starts from one incident and keeps asking questions. Every answer that n
 2. **Establish.** The organisation's dated notices and its ASX announcements, read in full by an extraction miner, give confirmed facts, figures and the affected areas.
 3. **Expand.** Documented supplier and customer links, displaced demand, investor reaction and shared infrastructure are requested from specialist miners.
 4. **Follow.** Every organisation shown to be affected becomes a new starting point. Companies named in coverage are checked against their own disclosures before they appear on the map.
-5. **Verify.** Quotes are re-read from the original document by a second miner. Prices are cross-checked against an independent price miner.
+5. **Verify.** Quotes are re-read from the original document by a second miner. Today's share price is shown beside the closes, and is not counted as a second source because they share feeds.
 6. **Keep history.** Each run is a new version. Earlier versions stay readable, and the change set between versions is signed and sent to webhooks.
 
 The Woolworths cascade, from saved live runs: Woolworths' $180M sales impact (its ASX notice), Inghams' $10M to $20M earnings estimate and its withdrawn guidance (Inghams' ASX notice, quote matched), Endeavour Group's affected systems (its ASX notice), Coles' $360M estimated gain (Coles via ABC), possible beneficiaries named by an analyst, investor reaction relative to the S&P/ASX 200, the wholesale customers and poultry sector that Inghams itself names, and the providers these organisations share in public DNS.
@@ -88,7 +88,7 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | ASX continuous disclosure | #7054 `asx-announcements` | AdversarialEval | Confirming effects, discovery |
 | Document text | #5230 `zk-docgraph` | zkasuran | Reading notices in full, quote verification |
 | Second reader for the notice check | #6121 `txlens` | Sireadell | Confirming a notice's title and wording |
-| ASX price | #7052 `truvian-asx-price` | Truvian | Price cross-check |
+| ASX price | #7052 `truvian-asx-price` | Truvian | Share price reaction and today's price |
 | Headlines | #7065 `truvian-news-headlines` | Truvian | Discovery, media leads |
 | Article search | #6762 `countersign-intel` | Countersign | Leads to check |
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
@@ -138,7 +138,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 
 - A source that times out is tried once more before the run is treated as incomplete. Each attempt waits at most 25 seconds, and neither attempt may pass the deadline set below the function's time limit.
 - Order follows evidence of effect, not supplier links, so several saved maps show no confirmed consequences yet. Today the dependency miner holds 40 public links, so most chains of possible exposure stop at two or three links. Frontier nodes say so and the open questions are listed.
-- Investor reaction uses public daily closes until a Telegraph miner serves ASX price history. Calls say "public data, not via Telegraph".
+- Investor reaction comes from Truvian #7052 `/reaction` (closes from CNBC and Yahoo Finance, against the S&P/ASX 200), through Telegraph when a key is set and directly otherwise. Where only one of the two holds a date, the result says so. If the miner gives no usable answer, Cascade reads Yahoo Finance alone and labels it.
 - Headquarters come from Wikidata and place a node on the map; they are not evidence of where an effect happened. Region shading comes only from the organisation's own notices.
 - Regulator duties need contract terms or facts the obligations miner can match; without them nothing is shown.
 - The schedule runs once a day on a Vercel free plan.

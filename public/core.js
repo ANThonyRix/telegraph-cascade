@@ -219,7 +219,7 @@ export function pathTo(graph, target) {
 // source is a different check and is counted on its own.
 export const quoteCounts = (findings = []) => ({
   verifiedQuotes: findings.filter((f) => f.kind !== "market" && f.verification?.matched && /^Independent read/.test(f.verification.method || "")).length,
-  priceCrossChecks: findings.filter((f) => f.kind === "market" && f.verification?.matched).length,
+  priceCrossChecks: findings.filter((f) => f.kind === "market" && f.verification?.matched && f.verification.independent).length,
 });
 
 export function stats({ nodes, links, findings = [] }) {
