@@ -75,6 +75,19 @@ export const MINERS = {
     role: "Median ASX price from four market data services",
     ttl: 600,
   },
+  reaction: {
+    id: "7052",
+    slug: "truvian-asx-price",
+    name: "Truvian ASX Share-Price Reaction",
+    builder: "Truvian (mrnetwork0001)",
+    docs: "https://github.com/mrnetwork0001/Truvian/blob/main/docs/cascade/asx-prices.md",
+    intent: "STOCK_PRICE_ASX_EQUITY",
+    endpoint: "/reaction",
+    method: "GET",
+    direct: "https://truth.truvian.xyz/intel/asx/reaction",
+    role: "Daily closes after a dated event against the S&P/ASX 200, from two price histories that must agree",
+    ttl: 1800,
+  },
   headlines: {
     id: "7065",
     slug: "truvian-news-headlines",
@@ -134,12 +147,6 @@ export const MINERS = {
 
 // Capabilities we need and could not find on the network yet. Shown in the product and in the builder request.
 export const GAPS = [
-  {
-    capability: "ASX price history around a disclosure (event study)",
-    intent: "STOCK_PRICE_ASX_EQUITY with an as_of date, or a new MARKET_EVENT_STUDY intent",
-    why: "Investor reaction needs closes before and after the first notice, adjusted for the market.",
-    interim: "Cascade computes it from public daily closes and labels it as not routed through Telegraph.",
-  },
   {
     capability: "Port, freight and cold-chain dependencies for Australian terminals",
     intent: "LIVE_PORT_CONGESTION_GENERAL or SHIPMENT_DELAY_RISK_GENERAL with Australian coverage",
