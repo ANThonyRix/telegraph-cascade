@@ -725,8 +725,10 @@ function canonicalProvider(vendor) {
   return clean;
 }
 
-// TXT ownership tokens (ms=, google-site-verification=) do not show a service is in active use.
-const VERIFICATION_ONLY = /^DNS record:\s*TXT\s+(?:google-site-verification=|ms=)/i;
+// TXT ownership tokens (ms=, google-site-verification=, apple-domain-verification= and the like) do not show a service
+// is in active use.
+const VERIFICATION_ONLY = /^DNS record:\s*TXT\s+(?:ms=|[a-z0-9._-]*(?:verification|verify)[a-z0-9._-]*=)/i;
+const STRENGTHS = ["no evidence", "verification only", "in use now"];
 
 // Countersign Enrich (#6763): SaaS, CDN, cloud and email providers observed on one domain from DNS and HTTP.
 export function readEnrichment(data) {
@@ -737,10 +739,11 @@ export function readEnrichment(data) {
     if (!provider) continue;
     const ev = norm(item.evidence);
     const cat = norm(item.category) || "infrastructure";
-    const strength = ev && VERIFICATION_ONLY.test(ev) ? "verification only" : "in use now";
-    const cur = by.get(provider) || { provider, vendor: norm(item.vendor), categories: new Set(), evidence: [], strength: "verification only" };
+    // With no record to show for it, a name is not evidence of use.
+    const strength = !ev ? "no evidence" : VERIFICATION_ONLY.test(ev) ? "verification only" : "in use now";
+    const cur = by.get(provider) || { provider, vendor: norm(item.vendor), categories: new Set(), evidence: [], strength: "no evidence" };
     cur.categories.add(cat);
-    if (strength === "in use now") cur.strength = "in use now";
+    if (STRENGTHS.indexOf(strength) > STRENGTHS.indexOf(cur.strength)) cur.strength = strength;
     if (ev && cur.evidence.length < 3 && !cur.evidence.includes(ev)) cur.evidence.push(ev);
     by.set(provider, cur);
   }

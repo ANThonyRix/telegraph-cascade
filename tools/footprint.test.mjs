@@ -127,3 +127,18 @@ test("footprint #6763 enrichment stays inside the shared Telegraph allowance", a
     globalThis.fetch = real;
   }
 });
+
+test("An item with no evidence text is not in use now, and neither is any ownership token", () => {
+  const parsed = readEnrichment({
+    shared_infrastructure: [
+      { vendor: "Salesforce", category: "saas" },
+      { vendor: "Okta", category: "saas", evidence: "   " },
+      { vendor: "Zendesk", category: "saas", evidence: "DNS record: TXT apple-domain-verification=abc" },
+      { vendor: "Akamai", category: "cdn" },
+      { vendor: "Akamai", category: "cdn", evidence: "DNS record: NS a6-66.akam.net." },
+    ],
+  });
+  const strength = Object.fromEntries(parsed.providers.map((p) => [p.provider, p.strength]));
+  assert.deepEqual(strength, { Salesforce: "no evidence", Okta: "no evidence", Zendesk: "verification only", Akamai: "in use now" });
+  assert.equal(parsed.checkedAt, null, "a missing date stays missing");
+});
