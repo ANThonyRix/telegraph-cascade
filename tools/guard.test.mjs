@@ -39,3 +39,10 @@ test("A failed run is not stored over a good map", async () => {
   assert.equal((await latest("au-test-guard")).version, good.version);
   assert.equal(snapshot("au-test-guard"), null);
 });
+
+test("A revenue lookup that fails does not count against a new map", () => {
+  const good = graph("a", [node("org:a"), node("org:b")]);
+  const next = graph("b", [node("org:a")]);
+  next.calls.push({ ok: false, optional: true });
+  assert.equal(keepReason(good, next), null, "a complete run may drop an entry, whatever the extra lookup did");
+});

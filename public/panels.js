@@ -2,7 +2,7 @@
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
-import { STATUS, KINDS, pathTo, audM, range } from "./core.js";
+import { STATUS, KINDS, pathTo, audM, range, revenueCounts } from "./core.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
@@ -304,7 +304,7 @@ export function moneyLedger(graph, onPick) {
 // (every sale stopped), never a loss: it is not added to the losses above.
 const STAKE_DAYS = [1, 7, 30];
 function revenueAtStake(graph, onPick) {
-  const rows = graph.nodes.filter((n) => n.kind !== "market" && n.revenue?.aud > 0).sort((a, b) => b.revenue.aud - a.revenue.aud);
+  const rows = graph.nodes.filter(revenueCounts).sort((a, b) => b.revenue.aud - a.revenue.aud);
   if (!rows.length) return null;
   return section(
     "Revenue at stake per outage length (modelled)",
@@ -316,7 +316,7 @@ function revenueAtStake(graph, onPick) {
         `Open ${n.name}`,
         () => onPick(n.id),
         span("amount mono", audM(v.aud / 1e6)),
-        span("", el("strong", "", n.name), el("small", "", `${v.period || "Annual"} revenue, year to ${date(v.yearEnd)}${v.reportedAfter ? ". The earliest year on file ends after the incident" : ""}`), el("small", "", `At stake: ${at}`)),
+        span("", el("strong", "", n.name), el("small", "", `${v.period || "Annual"} revenue, year to ${date(v.yearEnd)}`), el("small", "", `At stake: ${at}`)),
         badge("estimated", "modelled"),
       );
     }),

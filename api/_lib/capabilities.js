@@ -543,7 +543,8 @@ export function readPrice(data) {
 // Reported annual revenue (asx-company-facts #7055). Only an Australian-dollar figure with its financial year is used.
 export function readRevenue(data) {
   const aud = Number(data?.revenue_aud);
-  if (!data || !Number.isFinite(aud) || aud <= 0 || (data.revenue_currency || "AUD") !== "AUD" || !data.revenue_year_end) return null;
+  // The currency must be said: an unnamed one is not taken to be Australian dollars.
+  if (!data || !Number.isFinite(aud) || aud <= 0 || data.revenue_currency !== "AUD" || !/^\d{4}-\d{2}-\d{2}/.test(data.revenue_year_end || "")) return null;
   return {
     code: data.asx_code || null,
     aud,

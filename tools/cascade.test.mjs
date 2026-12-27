@@ -32,6 +32,8 @@ const DOCS = {
     "Acme Foods advises that a cyber security incident has disrupted its online ordering. Group sales to 5 December have been impacted by approximately $12 million. Stock availability varies in Victoria and South Australia, with gaps in supply.",
   "https://asx.example/col-update.pdf": "Coles Group provides a trading update for the half. Sales grew strongly across supermarkets.",
 };
+// What the revenue miner was asked, and what it answers with.
+const facts = { asked: [], status: 200, answer: {} };
 function network(log) {
   return async (url, opts = {}) => {
     const u = new URL(url);
@@ -71,6 +73,11 @@ function network(log) {
       return json({ result: { query: "impact", reason: `"${org}" is not in the dataset` } });
     }
     if (u.host === "adversarialeval.vercel.app") {
+      if (u.pathname.includes("asx-company-facts")) {
+        facts.asked.push(body);
+        const code = body.asset.replace("ASX:", "");
+        return facts.status === 200 ? json({ asx_code: code, revenue_aud: 1e9, revenue_currency: "AUD", revenue_year_end: "2026-06-30", revenue_period: "2026A", ...facts.answer }) : json({ error: "down" }, facts.status);
+      }
       const e = body.entity;
       if (e === "ZZQ") return json({ filing_count: 1, asx_code: "ZZQ", company: "ACME FOODS LIMITED", filings: ["2026-12-05 Cyber security incident update (price-sensitive)"], urls: ["https://asx.example/zzq-update.pdf"], verified: true });
       if (e === "Beta Logistics" || e === "BTL") return json({ filing_count: 1, asx_code: "BTL", company: "BETA LOGISTICS LIMITED", filings: ["2026-12-09 Update on supply disruption"], urls: ["https://asx.example/btl-update.pdf"], verified: true });
@@ -567,5 +574,24 @@ test("A close that only one price history holds is not reported as checked by tw
     assert.match(e.method, /one source/);
   } finally {
     globalThis.fetch = real;
+  }
+});
+
+test("Revenue is asked only of the listed companies the incident reached, and only a matching earlier year is used", async () => {
+  const ask = async (answer, status = 200) => {
+    Object.assign(facts, { asked: [], status, answer });
+    // An earlier start than other tests use, so that no answer comes from the cache.
+    const { g } = await run({}, { ...SEED, start: "2026-11-30" });
+    return { g, asked: facts.asked.map((b) => b.asset).sort(), rows: g.nodes.filter((n) => n.revenue) };
+  };
+  const good = await ask({});
+  assert.deepEqual(good.asked, ["ASX:BTL", "ASX:ZZQ"], "not Coles, which may only gain");
+  assert.ok(facts.asked.every((b) => b.on === "2026-11-30"), "as of the day the incident began");
+  assert.equal(good.rows.length, 2);
+  // Each of these leaves the figure missing. The miner's answers are cached, so each starts from a fresh input.
+  for (const bad of [{ asx_code: "XYZ" }, { asx_code: null }, { revenue_year_end: "2027-06-30" }, { revenue_currency: undefined }, { revenue_aud: null }]) {
+    const { readRevenue } = await import("../api/_lib/capabilities.js");
+    const v = readRevenue({ asx_code: "BTL", revenue_aud: 1e9, revenue_currency: "AUD", revenue_year_end: "2026-06-30", ...bad });
+    assert.ok(!v || v.code !== "BTL" || v.yearEnd >= "2026-11-30", JSON.stringify(bad));
   }
 });
