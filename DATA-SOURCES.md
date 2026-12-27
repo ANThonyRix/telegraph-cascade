@@ -8,6 +8,7 @@ Cascade does not hold its own intelligence. Each finding comes from a Telegraph 
 |---|---|---|
 | Organisation notices and ASX announcements | Confirmed effects, figures, affected areas | Read in full by an extraction miner. ASX announcement data is used on the basis stated by the announcements miner's builder. |
 | Osuwon Footing link list and public DNS | Documented relationships, shared providers, outage simulation | A link shows a relationship, not that a disruption passes along it. |
+| Countersign Enrich #6763 (`/enrich`, B2B_IDENTITY_ENRICHMENT_GENERAL) | Footprint shared SaaS, CDN, cloud and email providers | Reads public DNS and HTTP headers for the caller's domain and matches active providers against all saved cascade maps. Verification-only TXT tokens are excluded; a shared provider is exposure, not evidence of a common attack. |
 | Spillway spending records | Displaced demand | Confirmed, estimated and unknown kept apart. |
 | Headline and article search | Leads | A lead is checked against the company's own disclosure before anything is drawn. |
 | ASX listed companies directory (`api/_lib/asx-companies.json`) | Matching names in text to ASX codes, industry group and size | From `asx.api.markitdigital.com`, fetched 24 December 2026. |
