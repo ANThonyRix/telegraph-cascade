@@ -137,7 +137,11 @@ test("Outage length changes what a published agreement owes, and nothing where n
   assert.deepEqual(termsFor("Amazon", uses, 24).map((t) => t.covers.split(",")[0]), ["EC2 hosting", "Route 53 name servers"]);
   // A regional outage does not stop global name servers or delivery.
   assert.deepEqual(termsFor("Amazon", uses, 24, { region: "ap-southeast-2" }).map((t) => t.seen), [["Acme"]]);
-  assert.deepEqual(termsFor("Microsoft", [["Acme", "acme.com → Microsoft: Microsoft 365"]], 720), []);
+  // Microsoft's published figures: 24 hours leaves 96.67% of a month, 7 days 76.67%.
+  const mail = [["Acme", "acme.com → Microsoft: Microsoft 365"]];
+  assert.deepEqual([24, 168, 720].map((h) => termsFor("Microsoft", mail, h)[0].owed.split(" ")[0]), ["50%", "100%", "100%"]);
+  assert.deepEqual(termsFor("Microsoft", [["Acme", "acme.com → Microsoft: Microsoft Azure"]], 720), [], "which Azure product is not known");
+  assert.deepEqual(termsFor("Akamai", [["Acme", "acme.com → Akamai: Akamai delivery"]], 720), []);
 
   const { detonate } = await import("../api/_lib/detonate.js");
   const real = globalThis.fetch;
@@ -147,9 +151,10 @@ test("Outage length changes what a published agreement owes, and nothing where n
     const [day, week] = [await run("provider:aws-sydney", 24), await run("provider:aws-sydney", 168)];
     assert.ok(day.terms.length > 0);
     assert.notEqual(day.terms[0].owed, week.terms[0].owed);
-    const none = await run("provider:microsoft", 720);
+    assert.ok((await run("provider:microsoft", 24)).terms[0].owed.startsWith("50%"));
+    const none = await run("provider:akamai", 720);
     assert.deepEqual(none.terms, []);
-    assert.ok(none.assumptions.some((a) => a.startsWith("Duration makes no difference here")));
+    assert.ok(none.assumptions.some((a) => a.startsWith("Duration makes no difference here") && /Akamai customer portal/.test(a)));
   } finally {
     globalThis.fetch = real;
   }

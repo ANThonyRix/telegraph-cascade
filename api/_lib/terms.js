@@ -64,7 +64,32 @@ export const TERMS = [
     // Outage minutes over the month's minutes, times the share of visitors affected.
     share: true,
   },
+  {
+    provider: "Microsoft",
+    service: /Microsoft 365/,
+    covers: "Exchange Online, the email in Microsoft 365, if every user loses it. Azure and Dynamics figures differ by product, which public DNS does not show",
+    title: "Service Level Agreement for Microsoft Online Services, Exchange Online",
+    url: "https://www.microsoft.com/licensing/docs/view/Service-Level-Agreements-SLA-for-Online-Services",
+    updated: "2026-12-01",
+    quote: "Any period of time when users are unable to send or receive email with Outlook Web Access.",
+    credit: "of that calendar month's fees for the service, on an approved claim",
+    tiers: [[99.9, "none"], [99, "25%"], [95, "50%"], [0, "100%"]],
+  },
 ];
+
+// Providers whose terms were read and tie nothing public to outage length, said in their own words where there are some.
+export const NOTHING_OWED = {
+  Akamai: {
+    said: "Akamai's service terms say each agreement is in its customer portal or the customer's contract, so none is public",
+    url: "https://www.akamai.com/site/en/documents/corporate/2024/akamai-services-terms-of-use.pdf",
+    quote: "Customer's use of a Service is subject to the corresponding SLA, which is available in the Akamai customer portal or otherwise incorporated into Customer's Agreement.",
+  },
+  Shopify: {
+    said: "Shopify's terms of service (updated 20 October 2026) promise no uptime",
+    url: "https://www.shopify.com/legal/terms",
+    quote: "Shopify does not warrant that the Services will be uninterrupted, timely, secure, or error-free.",
+  },
+};
 
 export const uptime = (hours) => 100 * (1 - Math.min(hours, MONTH_HOURS) / MONTH_HOURS);
 export function owed(term, hours) {

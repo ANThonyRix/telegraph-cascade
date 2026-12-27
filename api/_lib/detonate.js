@@ -9,7 +9,7 @@ import { ask } from "./telegraph.js";
 import { MINERS, readContracts, readDependencies, readOutage, readObligations, readPort, keyOf } from "./capabilities.js";
 import { placeOf } from "./places.js";
 import { stateOf } from "./cascade.js";
-import { termsFor } from "./terms.js";
+import { termsFor, NOTHING_OWED } from "./terms.js";
 
 const DIR = path.join(process.cwd(), "public", "data", "cascades");
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
@@ -379,7 +379,9 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
   graph.assumptions.push(
     graph.terms.length
       ? `Who is exposed is the same at 24 hours, 7 days and 30 days: ${same}. Length changes what ${provider}'s published agreements owe, listed separately. A service credit is not compensation for loss, an organisation's own contract may differ, and it assumes one outage in a 30-day month.`
-      : `Duration makes no difference here: ${same}. No published recovery time, contract term or regulator deadline was read for ${provider}, so 24 hours, 7 days and 30 days are shown the same.`,
+      : NOTHING_OWED[provider]
+        ? `Duration makes no difference here: ${same}. ${NOTHING_OWED[provider].said}: "${NOTHING_OWED[provider].quote}" (${NOTHING_OWED[provider].url}).`
+        : `Duration makes no difference here: ${same}. No published recovery time, contract term or regulator deadline was read for ${provider}, so 24 hours, 7 days and 30 days are shown the same.`,
   );
 }
 
