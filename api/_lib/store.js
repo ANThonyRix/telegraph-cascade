@@ -124,6 +124,14 @@ async function saved(id) {
  * Saves a new version and returns what changed since the previous one. Earlier versions stay readable.
  * A run that must not replace the saved map is not stored; `kept` then says why and carries the saved map.
  */
+/** What one version added, as kept in the history and sent to webhook receivers. */
+export const changeSummary = (change) => ({
+  addedNodes: change.addedNodes?.length || 0,
+  statusChanges: change.statusChanges || [],
+  newFindings: (change.newFindings || []).slice(0, 12),
+  first: !!change.first,
+});
+
 export async function save(graph) {
   let prev;
   try {
@@ -142,12 +150,7 @@ export async function save(graph) {
     at: graph.generatedAt,
     stats: graph.stats,
     transport: summarise(graph.calls),
-    change: {
-      addedNodes: change.addedNodes?.length || 0,
-      statusChanges: change.statusChanges || [],
-      newFindings: (change.newFindings || []).slice(0, 12),
-      first: !!change.first,
-    },
+    change: changeSummary(change),
   };
   memory.set(graph.incidentId, graph);
   if (enabled()) {

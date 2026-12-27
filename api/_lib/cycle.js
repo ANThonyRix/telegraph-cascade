@@ -42,10 +42,25 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       fresh.status = "investigated";
       await saveCandidates([...found, ...known].map((c) => (c.id === fresh.id ? fresh : c)));
     }
-    if (isMaterial(change)) changes.push({ incidentId: seed.id, organisation: seed.display, version: graph.version, previous: change.from || null, ...entry.change });
+    if (isMaterial(change)) changes.push(changeRow(seed.id, seed.display, graph.version, change.from, entry.change));
   }
   const webhook = await deliverChanges(changes, env, transport);
   return { ranAt: new Date(now).toISOString(), durationMs: Date.now() - started, log, changes: changes.length, webhook };
+}
+
+export const changeRow = (incidentId, organisation, version, previous, change) => ({ incidentId, organisation, version, previous: previous || null, ...change });
+
+/** The exact body and headers of a map-change delivery. The published sample is built here too. */
+export function changeDelivery(changes, key, sentAt = new Date().toISOString()) {
+  const body = JSON.stringify({ event: "cascade.changed", sentAt, changes });
+  return {
+    body,
+    headers: {
+      "content-type": "application/json",
+      "x-cascade-event": "cascade.changed",
+      "x-cascade-signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex"),
+    },
+  };
 }
 
 /** POST the change set to the configured receiver, signed with HMAC-SHA256 over the exact body. */
@@ -54,17 +69,13 @@ export async function deliverChanges(changes, env = process.env, transport = fet
   if (!url || !key || !changes.length) return "inactive";
   try {
     if (new URL(url).protocol !== "https:") return "invalid destination";
-    const body = JSON.stringify({ event: "cascade.changed", sentAt: new Date().toISOString(), changes });
+    const { body, headers } = changeDelivery(changes, key);
     const r = await transport(url, {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(6000),
       body,
-      headers: {
-        "content-type": "application/json",
-        "x-cascade-event": "cascade.changed",
-        "x-cascade-signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex"),
-      },
+      headers,
     });
     await r.body?.cancel?.();
     return r.ok ? "delivered" : "failed";

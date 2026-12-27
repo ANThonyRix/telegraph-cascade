@@ -143,7 +143,7 @@ assert.equal(await deliverChanges([], { CASCADE_WEBHOOK_URL: "https://r.example"
 assert.equal(await deliverChanges([{}], { CASCADE_WEBHOOK_URL: "http://r.example", CASCADE_WEBHOOK_SECRET: "k" }), "invalid destination");
 const wh = await call(webhooksHandler, { method: "POST", body: { incidentId: "au-woolworths-dc" } });
 assert.equal(
-  wh.json.sampleSignedDelivery.headers["X-Cascade-Signature-256"],
+  wh.json.sampleSignedDelivery.headers["x-cascade-signature-256"],
   "sha256=" + crypto.createHmac("sha256", "whsec_cascade_demo_verifier_v1").update(JSON.stringify(wh.json.sampleSignedDelivery.payload)).digest("hex"),
 );
 

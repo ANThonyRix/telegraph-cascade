@@ -117,7 +117,7 @@ curl -s "$base/api/mcp" -H 'content-type: application/json' -d '{"jsonrpc":"2.0"
 | `GET /api/signals?run=1` | Scheduled cycle (cron secret): discovery, re-investigation, versions, signed webhooks |
 | `GET /api/incidents`, `/api/signals`, `/api/live-feed`, `/api/market`, `/api/investigate`, `/api/webhooks` | Case files, notice monitor, live telemetry, quotes, notice checks, signed sample |
 
-Webhooks: set `CASCADE_WEBHOOK_URL` (https) and `CASCADE_WEBHOOK_SECRET`. Each cycle posts `cascade.changed` with new organisations, status changes and new findings per incident, signed as `X-Cascade-Signature-256: sha256=<HMAC-SHA256 of the raw body>`.
+Webhooks: set `CASCADE_WEBHOOK_URL` (https) and `CASCADE_WEBHOOK_SECRET`. Each cycle posts `cascade.changed` with new organisations, status changes and new findings per incident, signed as `X-Cascade-Signature-256: sha256=<HMAC-SHA256 of the raw body>`. The notice monitor posts `cascade.incident.material_delta` with the new or changed notice checks in `events`, signed the same way. `GET /api/webhooks` shows a sample of each, built by the functions that send them.
 
 ## Run and test
 

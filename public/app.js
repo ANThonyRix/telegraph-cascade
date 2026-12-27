@@ -1104,7 +1104,7 @@ function developersDoc() {
       out,
       el("small", "muted", 'MCP client config: {"mcpServers":{"telegraph-cascade":{"url":"' + base + '/api/mcp"}}}'),
     ),
-    section("Webhooks", el("p", "", "Each scheduled cycle sends a cascade.changed event listing what changed per incident (new organisations, status changes, new findings) to CASCADE_WEBHOOK_URL."), el("pre", "", "X-Cascade-Signature-256: sha256=HMAC_SHA256(CASCADE_WEBHOOK_SECRET, raw body)")),
+    section("Webhooks", el("p", "", "Each scheduled cycle sends a cascade.changed event listing what changed per incident (new organisations, status changes, new findings) to CASCADE_WEBHOOK_URL. The notice monitor sends cascade.incident.material_delta. GET /api/webhooks shows a sample of each."), el("pre", "", "X-Cascade-Signature-256: sha256=HMAC_SHA256(CASCADE_WEBHOOK_SECRET, raw body)")),
     caps.length ? section("Telegraph miners in this product", ...caps.map((m) => div("cap", div("row", el("strong", "", m.name), chip(m.id ? `#${m.id}` : "not registered yet", "mono")), el("small", "", m.role), el("small", "muted", `${m.intent ? `${m.intent} · ` : ""}built by ${m.builder}`), m.docs ? link(m.docs, icon("external", 13), "Source") : m.docsOffline ? el("small", "muted", `Source page offline: ${m.docsOffline}`) : null))) : null,
     gapsSection(),
   );

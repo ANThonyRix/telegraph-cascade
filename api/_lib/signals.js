@@ -87,19 +87,23 @@ export function mergeEvents(old, reports) {
   }
   return next;
 }
+/** The exact body and headers of a notice-monitor delivery. The published sample is built here too. */
+export function noticeDelivery(events, key) {
+  const body = JSON.stringify({ event: "cascade.incident.material_delta", events });
+  return { body, headers: { "Content-Type": "application/json", "X-Cascade-Signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex") } };
+}
 export async function deliver(events, env = process.env, transport = fetch) {
   const { CASCADE_WEBHOOK_URL: url, CASCADE_WEBHOOK_SECRET: key } = env;
   if (!url || !key || !events.length) return "inactive";
   try {
     if (new URL(url).protocol !== "https:") return "invalid destination";
-    const body = JSON.stringify({ event: "cascade.incident.material_delta", events });
-    const sig = "sha256=" + createHmac("sha256", key).update(body).digest("hex");
+    const { body, headers } = noticeDelivery(events, key);
     const response = await transport(url, {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(6000),
       body,
-      headers: { "Content-Type": "application/json", "X-Cascade-Signature-256": sig },
+      headers,
     });
     await response.body?.cancel();
     return response.ok ? "delivered" : "failed";
