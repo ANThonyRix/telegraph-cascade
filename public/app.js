@@ -544,6 +544,7 @@ function liveControls(g) {
   return section(
     "Autonomous investigation",
     el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${calls.length} calls (${via} through Telegraph). Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
+    state.live.notice && state.live.noticeFor === g.incidentId ? el("p", "notice run-notice", state.live.notice) : null,
     b,
     state.live.events.length ? streamFeed() : null,
     details(`All questions · ${g.questions.length}`, ...g.questions.slice(0, 60).map((q) => questionRow(q, new Map(calls.map((c) => [c.id, c]))))),
@@ -626,11 +627,16 @@ function runLive() {
     if (finding.kind !== "lead") log("finding", finding.statement.slice(0, 140));
   });
   es.addEventListener("result", (m) => {
-    const { graph, change } = JSON.parse(m.data);
+    const { graph, change, kept } = JSON.parse(m.data);
     es.close();
     stop();
     cache.set(id, graph);
     state.live.running = false;
+    if (kept) {
+      state.live.notice = `This run was not saved. ${kept} Showing the map saved on ${date(graph.generatedAt, true)}.`;
+      state.live.noticeFor = id;
+      log("error", state.live.notice);
+    }
     state.live.named = id;
     const row = state.index?.incidents.find((i) => i.id === id);
     if (row) Object.assign(row, { stats: graph.stats, version: graph.version, generatedAt: graph.generatedAt });
@@ -642,7 +648,7 @@ function runLive() {
       paint({ fit: true, reveal: false, redraw: true });
       renderRight();
       const added = change?.addedNodes?.length || 0;
-      toast(change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
+      toast(kept ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
     }
   });
   es.onerror = () => {
@@ -650,8 +656,11 @@ function runLive() {
     stop();
     if (state.live.running) {
       state.live.running = false;
-      log("error", "The stream closed. The last saved cascade is shown.");
-      if (state.incidentId === id) state.cascade = cache.get(id) || state.cascade;
+      const map = cache.get(id);
+      state.live.notice = `The run did not finish.${map ? ` Showing the map saved on ${date(map.generatedAt, true)}.` : " The last saved map is shown."}`;
+      state.live.noticeFor = id;
+      log("error", state.live.notice);
+      if (state.incidentId === id) state.cascade = map || state.cascade;
       paint({ fit: false });
       renderRight();
     }

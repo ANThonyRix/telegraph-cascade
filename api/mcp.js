@@ -98,6 +98,7 @@ async function call(name, a) {
       if (!inc) throw Object.assign(Error("Unknown incidentId"), { code: -32602 });
       const graph = await investigate(seedFor(inc), { limits: { budgetMs: 50_000, maxCalls: 90 } });
       const saved = await save(graph);
+      if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
       return { ...summary(graph), change: saved.change };
     }
     case "cascade_detonate":

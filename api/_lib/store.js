@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { get, put } from "@vercel/blob";
 import { bounded } from "./io.js";
+import { keepReason } from "./guard.js";
 import { diff } from "../../public/core.js";
 
 const enabled = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -49,9 +50,32 @@ export async function history(id) {
   return s ? [{ version: s.version, at: s.generatedAt, stats: s.stats, transport: s.snapshot?.transport, change: null }] : [];
 }
 
-/** Saves a new version and returns what changed since the previous one. Earlier versions stay readable. */
+// The map a new run is compared with. Unlike latest(), a failed storage read is not covered by the older snapshot.
+async function saved(id) {
+  if (enabled()) {
+    const name = `cascade/${id}/latest.json`;
+    const v = await readBlob(name).catch(() => readBlob(name));
+    if (v) return v;
+  }
+  return memory.get(id) || snapshot(id);
+}
+
+/**
+ * Saves a new version and returns what changed since the previous one. Earlier versions stay readable.
+ * A run that must not replace the saved map is not stored; `kept` then says why and carries the saved map.
+ */
 export async function save(graph) {
-  const prev = await latest(graph.incidentId);
+  let prev;
+  try {
+    prev = await saved(graph.incidentId);
+  } catch {
+    return { change: null, entry: null, previous: null, kept: { reason: "The saved map could not be read, so it was not replaced.", map: snapshot(graph.incidentId) } };
+  }
+  const reason = keepReason(prev, graph);
+  if (reason) {
+    console.warn(`Saved map for ${graph.incidentId} kept: ${reason}`);
+    return { change: null, entry: null, previous: prev?.version || null, kept: { reason, map: prev } };
+  }
   const change = diff(prev && prev.version !== graph.version ? prev : prev ? graph : null, graph);
   const entry = {
     version: graph.version,

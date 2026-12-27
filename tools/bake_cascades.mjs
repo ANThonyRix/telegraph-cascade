@@ -9,6 +9,7 @@ import { investigate, incidentById } from "../api/_lib/cascade.js";
 import { INCIDENTS } from "../api/_lib/records.js";
 import { transport } from "../api/_lib/telegraph.js";
 import { discoverIncidents, seedFromCandidate } from "../api/_lib/discover.js";
+import { keepReason } from "../api/_lib/guard.js";
 
 const out = path.join(process.cwd(), "public", "data", "cascades");
 fs.mkdirSync(out, { recursive: true });
@@ -24,6 +25,11 @@ for (const id of ids) {
   const graph = await investigate(inc, { limits: { budgetMs: 120_000, maxCalls: 90 } });
   const file = path.join(out, `${id}.json`);
   const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  const kept = keepReason(prev, graph);
+  if (kept) {
+    console.log(`${id.padEnd(20)} snapshot kept. ${kept}`);
+    continue;
+  }
   graph.snapshot = { bakedAt: new Date().toISOString(), transport: transport(), previousVersion: prev?.version || null };
   fs.writeFileSync(file, JSON.stringify(graph));
   const s = graph.stats;
@@ -38,6 +44,12 @@ if (!process.argv.slice(2).length || process.argv.includes("--discover")) {
   for (const c of d.candidates.slice(0, 3)) {
     const t0 = Date.now();
     const graph = await investigate(seedFromCandidate(c), { limits: { budgetMs: 90_000, maxCalls: 45 } });
+    const existing = path.join(out, `${c.id}.json`);
+    const kept = keepReason(fs.existsSync(existing) ? JSON.parse(fs.readFileSync(existing, "utf8")) : null, graph);
+    if (kept) {
+      console.log(`${c.id.padEnd(20)} not saved. ${kept}`);
+      continue;
+    }
     graph.snapshot = { bakedAt: new Date().toISOString(), transport: transport(), discovered: true };
     fs.writeFileSync(path.join(out, `${c.id}.json`), JSON.stringify(graph));
     found.push({ ...c, status: "investigated", version: graph.version, stats: graph.stats });

@@ -116,14 +116,19 @@ async function stream(req, res, id) {
   req.on?.("close", () => (closed = true));
   write("hello", { id, transport: transport(), at: new Date().toISOString() });
   const seed = inc ? seedFor(inc) : seedFromCandidate(cand);
-  const graph = await investigate(seed, {
-    limits: { budgetMs: 60_000, maxCalls: 90 },
-    onEvent: (e) => !closed && write(e.type, e),
-  });
-  let saved = null;
   try {
-    saved = await save(graph);
-  } catch {}
-  write("result", { graph, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
+    const graph = await investigate(seed, {
+      limits: { budgetMs: 60_000, maxCalls: 90 },
+      onEvent: (e) => !closed && write(e.type, e),
+    });
+    let saved = null;
+    try {
+      saved = await save(graph);
+    } catch {}
+    const kept = saved?.kept || null;
+    write("result", { graph: kept?.map || graph, kept: kept?.reason || null, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
+  } catch {
+    // Ending the stream without a result leaves the saved map on screen.
+  }
   res.end();
 }
