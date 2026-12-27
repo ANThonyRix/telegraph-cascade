@@ -49,7 +49,7 @@ All of the above draw on one count, kept in Blob storage and shared by every ser
 - The daily job needs `CRON_SECRET` set on the deployment. Without it the schedule is refused and nothing runs.
 - A request that may already have been charged is not retried when it times out. Free requests are retried once.
 
-The gaps in an earlier version of this limit (paths that did not use it, a count that could be overwritten, a limit per instance, no separate share for MCP) were found by onchaindc.
+The gaps in an earlier version of this limit (paths that did not use it, a count that could be overwritten, a limit per instance, no separate share for MCP) were found by onchaindc. onchaindc rechecked the shared limit on 27 December 2026 and could not spend past it. They also found that the account-key path set aside a flat 0.01 a call; it now sets aside the listed price.
 
 ## What a run costs
 
