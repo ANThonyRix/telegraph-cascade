@@ -20,7 +20,8 @@ const str = { type: "string" };
 const arr = { type: "array", items: { type: "string" } };
 const id = { incidentId: { type: "string", description: "Incident id from cascade_list_incidents" } };
 
-function summary(g) {
+function summary(g, offset) {
+  const page = findingPage(g, offset);
   return {
     incidentId: g.incidentId,
     origin: g.seed,
@@ -43,17 +44,42 @@ function summary(g) {
       open: n.open,
     })),
     links: g.links.map((l) => ({ from: l.from, to: l.to, kind: l.kind, status: l.status, standing: l.standing || null, relation: l.relation, firstSeen: l.firstSeen })),
-    findings: g.findings
-      .filter((f) => f.kind !== "lead")
-      .slice(0, 80)
+    findingsInfo: page.info,
+    findings: page.rows
       .map((f) => ({ id: f.id, kind: f.kind, status: f.status, statement: f.statement, publishedAt: f.publishedAt, sources: (f.evidence || []).map((e) => e?.url).filter(Boolean), verification: f.verification })),
     openQuestions: g.questions.filter((q) => q.status === "open").map((q) => q.text),
   };
 }
 
+// The summary lists findings in pages, so it says when some are left and how to get them.
+const PAGE = 80;
+function findingPage(g, offset = 0) {
+  const all = g.findings.filter((f) => f.kind !== "lead");
+  const from = Number.isInteger(offset) && offset > 0 ? offset : 0;
+  const next = from + PAGE < all.length ? from + PAGE : null;
+  const leads = g.findings.length - all.length;
+  return {
+    rows: all.slice(from, from + PAGE),
+    info: {
+      total: all.length,
+      from,
+      shown: Math.max(0, Math.min(PAGE, all.length - from)),
+      cutOff: next !== null,
+      nextFindingsOffset: next,
+      headlineLeadsLeftOut: leads,
+      howToGetTheRest: [
+        next !== null ? `Call cascade_get_cascade with findingsOffset ${next} for the next findings.` : null,
+        next !== null || leads ? 'detail "full" returns every finding, headline leads included.' : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
+    },
+  };
+}
+
 const TOOLS = [
   ["cascade_list_incidents", "List tracked Australian cyber incidents with their latest cascade version and size, plus newly discovered candidates.", {}],
-  ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, standing (consequence: a source says it was affected; possible: only a documented relationship), depth (consequences only), linkSteps, evidence, money and open questions. as_of returns only what was published by that date.", { ...id, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
+  ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, standing (consequence: a source says it was affected; possible: only a documented relationship), depth (consequences only), linkSteps, evidence, money and open questions. as_of returns only what was published by that date. The summary lists 80 findings at a time and says when more are left.", { ...id, findingsOffset: { type: "integer", minimum: 0 }, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
   ["cascade_trace", "The chain of evidenced links from an incident's origin to one node, for example a supplier you depend on.", { ...id, nodeId: str }, ["incidentId", "nodeId"]],
   ["cascade_history", "Versions of a cascade and what changed between them. Earlier versions are kept.", id, ["incidentId"]],
   ["cascade_run_investigation", "Run the autonomous investigation now (miners are asked through Telegraph when the server has a Telegraph key, otherwise at the miner's own endpoint) and return the new version and what changed. Takes up to a minute.", id, ["incidentId"]],
@@ -62,7 +88,7 @@ const TOOLS = [
   ["cascade_footprint", "How cascades could reach your organisation: named suppliers or customers in a cascade, providers your domain shares with cascade organisations, regions or industries named in evidence, and grid events AEMO reported in the states where you operate.", { orgName: str, domain: str, suppliers: arr, customers: arr, states: arr, industries: arr, sociSectors: { type: "array", items: { type: "string" }, description: "Critical infrastructure sector ids, as named in the SOCI Act. Not legal advice." }, gridDate: { type: "string", description: "Market day to check for grid events, YYYY-MM-DD. Default: the last 24 hours" } }],
   ["cascade_capabilities", "The Telegraph miners Cascade uses, who built them, and the capabilities still missing.", {}],
   ["cascade_discovered", "Incidents discovered by the monitor from headlines and confirmed by the company's own ASX notice.", {}],
-  ["cascade_signals", "Monitor history: dated notice checks, previous readings and forecast scores.", {}],
+  ["cascade_signals", "Monitor history: dated notice checks, previous readings and forecast scores. Events come 40 at a time.", { offset: { type: "integer", minimum: 0 } }],
   ["cascade_live_pulse", "Live CISA KEV advisories, core ASX quotes and Telegraph epoch and miner status.", {}],
   ["cascade_get_incident", "The incident case file (notices, services, replay steps). replay_step returns only the notices up to that step.", { ...id, replay_step: { type: "integer", minimum: 0 }, scenario: { type: "string", enum: ["best", "baseline", "worst"] } }, ["incidentId"]],
   ["cascade_calibration_ledger", "Forecasts with outcomes and Brier scores. Unresolved forecasts are excluded from the score.", {}],
@@ -89,14 +115,14 @@ async function call(name, a, req) {
     }
     case "cascade_get_cascade": {
       const c = await g();
-      return a.detail === "full" ? c : summary(c);
+      return a.detail === "full" ? c : summary(c, a.findingsOffset);
     }
     case "cascade_trace": {
       const c = await g();
       return { node: c.nodes.find((n) => n.id === a.nodeId) || null, chain: pathTo(c, a.nodeId) };
     }
     case "cascade_history":
-      return { history: await history(a.incidentId) };
+      return { history: await history(a.incidentId), note: "Each version lists at most 12 new findings. The whole map of a version is at /api/cascade?id=<incidentId>&version=<version>." };
     case "cascade_run_investigation": {
       const inc = incidentById(a.incidentId);
       if (!inc) throw Object.assign(Error("Unknown incidentId"), { code: -32602 });
@@ -120,8 +146,10 @@ async function call(name, a, req) {
       return { miners: Object.values(MINERS).map(({ direct, ...m }) => m), gaps: GAPS };
     case "cascade_discovered":
       return { candidates: await candidates() };
-    case "cascade_signals":
-      return feed();
+    case "cascade_signals": {
+      const data = await feed(a.offset > 0 ? a.offset : 0);
+      return data.nextOffset === null ? data : { ...data, howToGetTheRest: `Call cascade_signals with offset ${data.nextOffset} for older events.` };
+    }
     case "cascade_live_pulse":
       return collectLiveFeed();
     case "cascade_get_incident": {

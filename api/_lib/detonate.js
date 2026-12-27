@@ -115,6 +115,8 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
     target: { id: t.id, name: t.name, kind: t.kind },
     durationHours,
     horizonDays: horizon,
+    // A provider's dependants come from public DNS, which says who relies on it and not for how long they could cope.
+    durationMatters: t.kind !== "provider",
     scenario,
     scenarioLabel: sc.label,
     origin: "sim:" + t.id,
@@ -306,7 +308,9 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
         : "Organisations that rely on an exposed organisation are shown, not counted as exposed.",
     );
   }
-  graph.assumptions.push(`Horizon ${horizon} day(s). ${sc.note}`);
+  graph.assumptions.push(
+    "Duration makes no difference here: public DNS shows who relies on this provider, not how long each service could cope without it. 24 hours, 7 days and 30 days are shown the same.",
+  );
 }
 
 function scenarioPick(sc, { wholly, any, affected }) {

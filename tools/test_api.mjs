@@ -122,6 +122,14 @@ assert.equal(viaMcp.version, g.version);
 assert.equal(viaMcp.nodes.length, g.nodes.length);
 const mcpEarly = await mcp("cascade_get_cascade", { incidentId: "au-woolworths-dc", as_of: "2026-12-09" });
 assert.equal(mcpEarly.nodes.length, early.json.nodes.length);
+assert.equal(viaMcp.findingsInfo.shown, viaMcp.findings.length);
+assert.equal(viaMcp.findingsInfo.cutOff, viaMcp.findingsInfo.total > viaMcp.findings.length);
+if (viaMcp.findingsInfo.cutOff) {
+  assert.match(viaMcp.findingsInfo.howToGetTheRest, /findingsOffset 80/);
+  const rest = await mcp("cascade_get_cascade", { incidentId: "au-woolworths-dc", findingsOffset: 80 });
+  assert.equal(rest.findings.length, Math.min(80, viaMcp.findingsInfo.total - 80));
+  assert.ok(!viaMcp.findings.some((f) => f.id === rest.findings[0].id));
+}
 const mcpTrace = await mcp("cascade_trace", { incidentId: "au-woolworths-dc", nodeId: inghams });
 assert.equal(mcpTrace.chain.length, 1);
 assert.equal((await mcp("cascade_detonate", { target: "x", durationHours: 5 })).error.code, -32602);
