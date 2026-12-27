@@ -174,12 +174,12 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
 function relies(graph, contracts, l) {
   if (l.to === graph.origin || graph.nodes.some((n) => n.id === l.to)) return;
   const name = contracts.nodes.find((n) => n.id === l.to)?.name || l.to.replace(/^org:/, "");
-  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation });
+  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation, ...(l.unclear ? { unclear: true } : {}) });
   graph.links.push({ id: `sl_${graph.links.length}`, from: graph.origin, to: l.to, kind: "dependency", status: "documented", relation: `${name} ${l.relation}`, evidence: l.evidence, documented: true });
 }
 
 const contractNote = (c) =>
-  `Contract and published-list links (MONEY OWED, #${MINERS.contracts.id}) show who relies on it. They are not counted as exposed in any scenario.${c.partial.map((p) => ` The miner returns ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
+  `Contract and published-list links (MONEY OWED, #${MINERS.contracts.id}) show who relies on it. They are not counted as exposed in any scenario.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is shown as use unclear, not as relying on it." : ""}${c.partial.map((p) => ` The miner returns ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
 
 async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
   const r = await ask(MINERS.dependencies, { organisation: t.name, depth: 3 }, { question: `Who relies on ${t.name}, step by step?`, env });

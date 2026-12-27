@@ -613,12 +613,17 @@ export function readContracts(data, origin) {
         const cname = norm(item.counterpart);
         const cid = addNode(cname);
         if (!cid) continue;
+        // A tenant of a wharf the list itself says is not used for commercial shipping is not shown as relying on it.
+        const unclear = /not used for commercial shipping/i.test(item.detail || "");
         links.push({
           from: dir === "downstream" ? orgId : cid,
           to: dir === "downstream" ? cid : orgId,
           kind: "relationship",
           relies: true,
-          relation: `relies on ${dir === "downstream" ? orgName : cname} (${brief(item.detail || item.relation || "published link")})`,
+          ...(unclear ? { unclear: true } : {}),
+          relation: unclear
+            ? `is a listed tenant of ${orgName}, use unclear: ${brief(item.detail)}`
+            : `relies on ${dir === "downstream" ? orgName : cname} (${brief(item.detail || item.relation || "published link")})`,
           service: brief(item.detail) || null,
           status: "documented",
           direction: dir,

@@ -489,6 +489,7 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
               list: [
                 { counterpart: "Louis Dreyfus Company", detail: "Grain terminal", source_url: "https://www.portofmelbourne.com/semp.pdf" },
                 { counterpart: "Cement Australia Pty Ltd", detail: "Cement berth", source_url: "https://www.portofmelbourne.com/semp.pdf" },
+                { counterpart: "Svitzer", detail: "30-31 South Wharf: Wharf not used for commercial shipping", source_url: "https://www.portofmelbourne.com/semp.pdf" },
               ],
             },
           ],
@@ -504,6 +505,13 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
     assert.ok(best24.assumptions.some((a) => /^Assumed delay, not from any source: terminal operators stop on day 2/.test(a)));
     assert.ok(worst720.assumptions.some((a) => /^Assumed delay, not from any source: industries/.test(a)));
     // Tenants come from a published list: they rely on the port in every scenario and are never counted as exposed.
+    for (const g of [best24, worst720]) {
+      const idle = g.nodes.find((x) => x.name === "Svitzer");
+      assert.equal(idle.unclear, true);
+      assert.equal(idle.status, "documented");
+      assert.match(idle.relation, /^is a listed tenant of Port of Melbourne, use unclear: .*not used for commercial shipping$/);
+      assert.doesNotMatch(g.links.find((l) => l.to === idle.id).relation, /relies on/);
+    }
     for (const g of [best24, worst720])
       for (const name of ["Louis Dreyfus Company", "Cement Australia Pty Ltd"]) {
         const n = g.nodes.find((x) => x.name === name);
