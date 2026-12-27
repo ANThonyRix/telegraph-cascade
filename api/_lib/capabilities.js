@@ -153,6 +153,19 @@ export const MINERS = {
     role: "Australian port congestion, sea-state wait estimates, stevedores and exposed industries",
     ttl: 600,
   },
+  enrichment: {
+    id: "6763",
+    slug: "countersign-enrich",
+    name: "Countersign B2B Infrastructure Enricher",
+    builder: "Countersign (ANThonyRix)",
+    docs: "https://github.com/ANThonyRix/countersign-miners#countersign-enrich",
+    intent: "B2B_IDENTITY_ENRICHMENT_GENERAL",
+    endpoint: "/enrich",
+    method: "GET",
+    direct: "https://countersign.ink/api/miners/countersign-enrich/enrich",
+    role: "Observed SaaS, CDN, cloud and email providers for a domain from public DNS and HTTP headers",
+    ttl: 3600,
+  },
   // Not registered on Telegraph yet, so it has no miner id and is asked at its public endpoint, labelled as such.
   // When it is registered, set id, slug and intent here and remove `registered`; nothing else changes.
   grid: {
@@ -684,5 +697,65 @@ export function readPort(data) {
     caveats: Array.isArray(data.caveats) ? data.caveats.map(norm) : [],
     answer: norm(data.answer),
     asOf: day(data.as_of),
+  };
+}
+
+// Canonical provider names aligned with the cascades' provider nodes (provider:amazon, provider:microsoft, etc.).
+const ENRICH_PROVIDERS = [
+  [/^aws\b|amazon/i, "Amazon"],
+  [/^microsoft\b|azure/i, "Microsoft"],
+  [/^google\b/i, "Google"],
+  [/^akamai\b/i, "Akamai"],
+  [/^cloudflare\b/i, "Cloudflare"],
+  [/^fastly\b/i, "Fastly"],
+  [/^yotpo\b/i, "Yotpo"],
+  [/^shopify\b/i, "Shopify"],
+  [/^salesforce\b/i, "Salesforce"],
+  [/^proofpoint\b/i, "Proofpoint"],
+  [/^mimecast\b/i, "Mimecast"],
+  [/^okta\b/i, "Okta"],
+  [/^zendesk\b/i, "Zendesk"],
+  [/^segment\b/i, "Segment"],
+];
+
+function canonicalProvider(vendor) {
+  const clean = norm(vendor);
+  if (!clean) return null;
+  for (const [re, name] of ENRICH_PROVIDERS) if (re.test(clean)) return name;
+  return clean;
+}
+
+// TXT ownership tokens (ms=, google-site-verification=, apple-domain-verification= and the like) do not show a service
+// is in active use.
+const VERIFICATION_ONLY = /^DNS record:\s*TXT\s+(?:ms=|[a-z0-9._-]*(?:verification|verify)[a-z0-9._-]*=)/i;
+const STRENGTHS = ["no evidence", "verification only", "in use now"];
+
+// Countersign Enrich (#6763): SaaS, CDN, cloud and email providers observed on one domain from DNS and HTTP.
+export function readEnrichment(data) {
+  if (!data || typeof data !== "object") return { domain: null, checkedAt: null, providers: [] };
+  const by = new Map();
+  for (const item of Array.isArray(data.shared_infrastructure) ? data.shared_infrastructure : []) {
+    const provider = canonicalProvider(item?.vendor);
+    if (!provider) continue;
+    const ev = norm(item.evidence);
+    const cat = norm(item.category) || "infrastructure";
+    // With no record to show for it, a name is not evidence of use.
+    const strength = !ev ? "no evidence" : VERIFICATION_ONLY.test(ev) ? "verification only" : "in use now";
+    const cur = by.get(provider) || { provider, vendor: norm(item.vendor), categories: new Set(), evidence: [], strength: "no evidence" };
+    cur.categories.add(cat);
+    if (STRENGTHS.indexOf(strength) > STRENGTHS.indexOf(cur.strength)) cur.strength = strength;
+    if (ev && cur.evidence.length < 3 && !cur.evidence.includes(ev)) cur.evidence.push(ev);
+    by.set(provider, cur);
+  }
+  return {
+    domain: typeof data.domain === "string" && data.domain.trim() ? data.domain.trim().toLowerCase() : null,
+    checkedAt: day(data.checked_at),
+    providers: [...by.values()].map((x) => ({
+      provider: x.provider,
+      vendor: x.vendor,
+      categories: [...x.categories],
+      evidence: x.evidence,
+      strength: x.strength,
+    })),
   };
 }

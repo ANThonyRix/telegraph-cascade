@@ -287,8 +287,9 @@ function current() {
 }
 function withYou(g, r) {
   if (!r.via) return g;
-  const you = { id: "you", name: state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", depth: (g.nodes.find((n) => n.id === r.via)?.depth ?? 0) + 1, tags: ["you"], place: null };
-  return { ...g, nodes: [...g.nodes, you], links: [...g.links, { id: "l_you", from: r.via, to: "you", kind: r.route === "shared provider" ? "infrastructure" : "dependency", status: r.route === "shared provider" ? "observed" : "documented", relation: r.statement }] };
+  // A route is exposure: you are drawn faint as possible, with no consequence order.
+  const you = { id: "you", name: state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", standing: "possible", depth: null, linkSteps: 1, tags: ["you"], place: null };
+  return { ...g, nodes: [...g.nodes, you], links: [...g.links, { id: "l_you", from: r.via, to: "you", kind: r.route === "shared provider" ? "infrastructure" : "dependency", status: r.route === "shared provider" ? "observed" : "documented", standing: "possible", relation: r.statement }] };
 }
 // Shading only where the organisation's own dated notices name an affected area (projected to the replay date).
 function regionsFor(g) {
@@ -1166,6 +1167,8 @@ async function runFootprint() {
     right.replaceChildren(el("p", "notice", e.limited || "The exposure check failed. Try again."));
   }
 }
+// Your side of a shared provider is read now; the other organisation's side is what its saved map recorded.
+const routeDates = (x) => [x.checkedAt ? `Checked live ${date(x.checkedAt, true)}` : "Live check date not given", x.mapDate ? `map saved ${date(x.mapDate, true)}` : "map date not given"].join(" · ");
 function footprintBrief(g) {
   const r = state.footprint.result;
   if (!r) return div("brief", div("brief-head", span("eyebrow", "My footprint"), el("h1", "", "How could this reach you?")), el("p", "muted", "Fill in your profile and select Find my exposure. Routes appear here and on the map."), liveBrief(g));
@@ -1180,12 +1183,13 @@ function footprintBrief(g) {
     "brief",
     div("brief-head", span("eyebrow", "My footprint"), el("h1", "", r.self.name), el("p", "muted", r.note)),
     div("stats three", stat("Direct routes", String(r.direct), "named suppliers or customers"), stat("Indirect routes", String(r.indirect), "shared providers, power grid, regions, industries"), stat("Your providers", String(r.self.providers?.length || 0), (r.self.providers || []).slice(0, 3).join(", ") || "add a domain")),
+    r.sharedCheck && !r.sharedCheck.answered ? el("p", "notice", "The SaaS and CDN check did not answer, so shared providers come from the public DNS comparison alone.") : null,
     section(
       "Routes",
       ...(r.routes.length
         ? r.routes.slice(0, 30).map((x) => {
             if (x.route === "grid") return gridRoute(x);
-            const b = btn("route action", `Show route via ${x.viaName || x.route}`, () => pick(x), div("row", chip(x.route), badge(x.status), span("muted mono", x.origin)), el("p", "", x.statement));
+            const b = btn("route action", `Show route via ${x.viaName || x.route}`, () => pick(x), div("row", chip(x.route), badge(x.status), span("muted mono", x.origin)), el("p", "", x.statement), x.route === "shared provider" ? el("small", "muted", routeDates(x)) : null);
             if (state.footprint.route === x) b.setAttribute("aria-current", "true");
             return b;
           })

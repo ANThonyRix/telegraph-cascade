@@ -91,6 +91,7 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | ASX price | #7052 `truvian-asx-price` | Truvian | Share price reaction and today's price |
 | Headlines | #7065 `truvian-news-headlines` | Truvian | Discovery, media leads |
 | Article search | #6762 `countersign-intel` | Countersign | Leads to check |
+| Shared SaaS, CDN and cloud providers | #6763 `countersign-enrich` | Countersign | Footprint shared provider check across all saved cascades |
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
