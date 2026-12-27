@@ -53,7 +53,7 @@ The gaps in an earlier version of this limit (paths that did not use it, a count
 
 ## What a run costs
 
-Each miner Cascade asks lists 0.01 test USDC a call. Calls are those of the saved run; the amount set aside is half as much again, and never under 0.15.
+Each miner Cascade asks listed 0.01 test USDC a call on 27 December 2026. Before each call the miner's current listed price is read from the node and set aside, then corrected to what the call cost. A price above `CASCADE_MAX_ASK_USD` (default 0.05) is refused before anything is sent; a price that cannot be read reserves that maximum. Calls are those of the saved run; the amount set aside is half as much again, and never under 0.15.
 
 | Incident | Paid calls | Cost | Set aside |
 |---|---|---|---|

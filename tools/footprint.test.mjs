@@ -111,9 +111,12 @@ test("footprint #6763 enrichment stays inside the shared Telegraph allowance", a
         headers: { "content-type": "application/json" },
       });
     }
-    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    // The node's record of a miner, with its listed price. Without one each call would reserve the per-call maximum.
+    const id = s.match(/\/api\/miners\/(\d+)$/)?.[1];
+    const record = id ? { miner: { registration_id: Number(id), activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } } : {};
+    return new Response(JSON.stringify(record), { status: 200, headers: { "content-type": "application/json" } });
   };
-  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "y".repeat(24) };
+  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "y".repeat(24), TELEGRAPH_URL: "https://node.priced.example" };
   try {
     const bare = await footprint({ domain: "budget-check.com.au", env: keyEnv });
     assert.equal(paidUrls.length, 0, "sends zero paid calls without an allowance");

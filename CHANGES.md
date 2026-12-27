@@ -37,6 +37,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/footprint.js`, `api/_lib/footprint.js`, `api/mcp.js`, `api/_lib/records.js`, `public/app.js` | Footprint takes critical infrastructure sectors, named as in the SOCI Act; says duties may apply and that it is not legal advice |
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
 | `api/_lib/capabilities.js`, `api/_lib/footprint.js`, `api/_lib/telegraph.js`, `tools/grid.test.mjs` | A malformed grid answer leaves that region unknown, keeps the other routes and is not cached (Chrysolite) |
+| `api/_lib/telegraph.js`, `tools/telegraph.test.mjs`, `tools/footprint.test.mjs` | With an account key, each call sets aside the miner's current listed price, not a flat 0.01, then is corrected to its cost; a price above the per-call maximum is refused before sending, and an unreadable one reserves that maximum. The flat figure was found by onchaindc |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files

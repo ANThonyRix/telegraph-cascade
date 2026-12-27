@@ -55,7 +55,7 @@ function withFetch(router, fn) {
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const registry = (url) =>
   url.includes("/api/miners/")
-    ? json({ miner: { registration_id: 7039, slug: "osuwon-footing", activation_status: "active", validation: [{ routable: true }] } })
+    ? json({ miner: { registration_id: 7039, slug: "osuwon-footing", activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } })
     : url.endsWith("/api/epoch")
       ? json({ current_epoch: 265 })
       : null;
@@ -224,4 +224,43 @@ test("An account key names the miner by id, and a call that was never sent is no
     assert.equal(refused.provenance.routedThroughTelegraph, false);
     assert.equal(refused.provenance.receiptUrl, null);
   });
+});
+
+// The key path: what is set aside is the miner's listed price, read from the node, then corrected to the real cost.
+// Each case uses its own node address, so that no price comes from the cache.
+async function keyCall(node, { listed, cost, status = 200, allowance = 1, env = {} }) {
+  const seen = { sent: 0, held: null };
+  const spending = { usd: allowance, spent: 0, closed: false };
+  const out = await withFetch(async (url) => {
+    if (url.includes("/api/miners/"))
+      return listed === "unreadable" ? json({ error: "down" }, 500) : json({ miner: { registration_id: 7039, activation_status: "active", validation: [{ routable: true }], ...(listed == null ? {} : { min_price_usdc: listed }) } });
+    if (url.endsWith("/api/epoch")) return json({ current_epoch: 265 });
+    seen.sent++;
+    seen.held = spending.spent;
+    return json(status === 200 ? { result: { result: { ok: 1 }, ...(cost == null ? {} : { cost_usd: cost }) } } : { error: "no" }, status);
+  }, () => withAllowance(spending, () => unbudgeted(MINER, { organisation: node }, { env: { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), TELEGRAPH_URL: `https://${node}.example`, ...env }, useCache: false })));
+  return { ...seen, spent: Number(spending.spent.toFixed(6)), error: out.provenance.error };
+}
+
+test("The key path reserves the miner's listed price and counts what the call cost", async () => {
+  assert.deepEqual(await keyCall("listed", { listed: "20000" }), { sent: 1, held: 0.02, spent: 0.02, error: null });
+  assert.deepEqual(await keyCall("costed", { listed: "20000", cost: 0.015 }), { sent: 1, held: 0.02, spent: 0.015, error: null });
+  assert.equal((await keyCall("failed", { listed: 20000, status: 500 })).spent, 0, "a failed request is given back");
+});
+
+test("A listed price above the per-call maximum is refused before anything is sent", async () => {
+  const over = await keyCall("dear", { listed: "60000" });
+  assert.deepEqual([over.sent, over.spent], [0, 0]);
+  assert.match(over.error, /exceeds CASCADE_MAX_ASK_USD/);
+});
+
+test("A price that cannot be read reserves the per-call maximum", async () => {
+  for (const [node, listed] of [["down", "unreadable"], ["unpriced", null], ["garbled", "n/a"]]) {
+    const r = await keyCall(node, { listed });
+    assert.deepEqual([r.held, r.spent], [0.05, 0.05], node);
+  }
+  assert.equal((await keyCall("told", { listed: null, cost: 0.01 })).spent, 0.01, "a stated cost still corrects it");
+  const short = await keyCall("short", { listed: null, allowance: 0.04 });
+  assert.deepEqual([short.sent, short.spent], [0, 0]);
+  assert.match(short.error, /allowance is used up/);
 });

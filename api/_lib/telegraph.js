@@ -105,7 +105,9 @@ export function escrowChallenge(headers, body) {
 
 // Spending is capped per ask and per UTC day. The day's total is shared by all server instances through budget.js,
 // which reserves an allowance for each run; this is where paid requests draw from it.
-export const PRICE_USD = 0.01; // what each miner Cascade asks lists for one call
+// The key path reserves each miner's own listed price (read with its registration). This figure is only for sizing a
+// run in advance: what each miner Cascade asks listed when it was last checked.
+export const PRICE_USD = 0.01;
 const allowances = new AsyncLocalStorage();
 /** Run `fn` with at most `allowance.usd` of paid requests. `allowance.spent` is what was used. */
 export const withAllowance = (allowance, fn) => allowances.run(allowance, fn);
@@ -139,13 +141,18 @@ export const allowanceLeft = () => {
 };
 export const spentToday = () => ({ day: spend.day, usd: Number(spend.usd.toFixed(4)) });
 
-// Registration state is read from the node and cached, so provenance shows whether the miner was routable.
+// A miner's listed price in USD, from the node's record of it in micro-USDC, or null where that cannot be read.
+const listedUsd = (v) => (/^\d+$/.test(String(v ?? "")) ? Number(v) / 1e6 : null);
+
+// Registration state and listed price are read from the node and cached, so provenance shows whether the miner was
+// routable. A record without a readable price is asked for again soon: until then each call reserves the maximum.
 const registrations = new Map();
 export async function registration(minerId, node = config().node) {
   if (!minerId) return { activation: "not registered", routable: false };
-  const hit = registrations.get(minerId);
-  if (hit && Date.now() - hit.at < 600_000) return hit.value;
-  let value = { activation: "unknown", routable: null };
+  const key = `${node}|${minerId}`;
+  const hit = registrations.get(key);
+  if (hit && Date.now() - hit.at < (hit.value.priceUsd == null ? 30_000 : 600_000)) return hit.value;
+  let value = { activation: "unknown", routable: null, priceUsd: null };
   try {
     const r = await fetch(`${node}/api/miners/${minerId}`, { signal: AbortSignal.timeout(5000) });
     const m = (await r.json())?.miner;
@@ -155,9 +162,10 @@ export async function registration(minerId, node = config().node) {
         slug: m.slug,
         routable: (m.validation || []).some((v) => v.routable),
         yaml: m.yaml_url,
+        priceUsd: listedUsd(m.min_price_usdc),
       };
   } catch {}
-  registrations.set(minerId, { at: Date.now(), value });
+  registrations.set(key, { at: Date.now(), value });
   return value;
 }
 
@@ -273,9 +281,13 @@ async function viaEscrow(c, miner, request, timeout, sent) {
   };
 }
 
-async function viaKey(c, miner, request, timeout, sent) {
+async function viaKey(c, miner, request, timeout, sent, listed) {
   const path = `/engine/ask/${encodeURIComponent(miner.id)}`;
-  const refused = charge(PRICE_USD, c);
+  // The key path has no price challenge, so the listed price is checked here, before anything is sent.
+  if (listed > c.maxAskUsd)
+    return { status: 402, ok: false, error: `Miner price $${listed} exceeds CASCADE_MAX_ASK_USD`, path };
+  const price = listed ?? c.maxAskUsd;
+  const refused = charge(price, c);
   if (refused) return { status: 429, ok: false, error: refused, path };
   sent.paid = true;
   const res = await fetch(c.api + path, {
@@ -287,8 +299,8 @@ async function viaKey(c, miner, request, timeout, sent) {
   });
   const body = await readBody(res);
   const answer = engineAnswer(body);
-  // A failed request is not charged. A successful one is counted at what it cost, or at the listed price.
-  adjust((res.ok ? answer.costUsd ?? PRICE_USD : answer.costUsd ?? 0) - PRICE_USD);
+  // A failed request is not charged. A successful one is counted at what it cost, or else at what was reserved.
+  adjust((res.ok ? answer.costUsd ?? price : answer.costUsd ?? 0) - price);
   return {
     reached: true,
     status: res.status,
@@ -340,7 +352,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     used = mode;
     result = undefined;
     if (mode === "none") result = { ok: false, status: 0, error: miner.id ? "Telegraph credentials are not configured" : "Not registered on Telegraph, and direct requests are off" };
-    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait, sent);
+    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait, sent, reg.priceUsd);
     else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, wait, sent);
     // A miner that the node cannot route yet (pending validation) is asked at its registered endpoint, labelled as such.
     if (result && !result.ok && mode.startsWith("telegraph") && reg.routable === false && c.allowDirect) {
