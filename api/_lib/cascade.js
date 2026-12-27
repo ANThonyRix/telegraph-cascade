@@ -464,11 +464,14 @@ class Investigation {
     for (const l of d.links) {
       // Consequences travel away from the origin: from the side nearer the incident to the side further away.
       const towards = l.direction === "downstream" ? [l.from, l.to] : [l.to, l.from];
+      // A contract or published list says who relies on whom. It says nothing about an effect.
+      const [from, to] = [this.nodes.get(l.from)?.name, this.nodes.get(l.to)?.name];
+      const said = l.relies ? `${to} relies on ${from}${l.service ? ` (${l.service.slice(0, 120)})` : ""}` : `${from} ${l.relation} to ${to}`;
       const f = this.finding({
         kind: "dependency",
         subject: l.from,
         object: l.to,
-        statement: `${this.nodes.get(l.from)?.name} ${l.relation} to ${this.nodes.get(l.to)?.name}${l.service ? ` (${l.service})` : ""}.`,
+        statement: l.relies ? `${said}.` : `${said}${l.service ? ` (${l.service})` : ""}.`,
         status: "documented",
         publishedAt: l.evidence[0]?.publishedAt,
         evidence: l.evidence,
@@ -486,7 +489,7 @@ class Investigation {
         from: towards[0],
         to: towards[1],
         kind: "dependency",
-        relation: `${this.nodes.get(l.from)?.name} ${l.relation} to ${this.nodes.get(l.to)?.name}`,
+        relation: said,
         status: "documented",
         effect: "unknown",
         firstSeen: l.evidence[0]?.publishedAt,

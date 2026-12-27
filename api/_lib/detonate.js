@@ -171,6 +171,16 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   return graph;
 }
 
+function relies(graph, contracts, l) {
+  if (l.to === graph.origin || graph.nodes.some((n) => n.id === l.to)) return;
+  const name = contracts.nodes.find((n) => n.id === l.to)?.name || l.to.replace(/^org:/, "");
+  graph.nodes.push({ id: l.to, name, kind: "organisation", depth: 1, status: "documented", relation: l.relation });
+  graph.links.push({ id: `sl_${graph.links.length}`, from: graph.origin, to: l.to, kind: "dependency", status: "documented", relation: `${name} ${l.relation}`, evidence: l.evidence, documented: true });
+}
+
+const contractNote = (c) =>
+  `Contract and published-list links (MONEY OWED, #${MINERS.contracts.id}) show who relies on it. They are not counted as exposed in any scenario.${c.partial.map((p) => ` The miner returns ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
+
 async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
   const r = await ask(MINERS.dependencies, { organisation: t.name, depth: 3 }, { question: `Who relies on ${t.name}, step by step?`, env });
   graph.calls.push(r.provenance);
@@ -181,39 +191,11 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
     const c = rc.ok ? readContracts(rc.data, graph.origin) : null;
     const downstream = (c?.links || []).filter((l) => l.direction === "downstream");
     if (c && c.known && downstream.length) {
-      const refLag = Math.max(1, Math.round((lags.summary["relies on it"]?.median ?? 7) * sc.speed));
-      const limit = sc.speed > 1 ? 8 : sc.maxOrder >= 3 ? 24 : 14;
-      const seen = new Set();
-      for (const l of downstream.slice(0, limit)) {
-        const id = l.to;
-        if (id === graph.origin || seen.has(id)) continue;
-        seen.add(id);
-        const node = c.nodes.find((n) => n.id === id);
-        graph.nodes.push({
-          id,
-          name: node?.name || id.replace(/^org:/, ""),
-          kind: "organisation",
-          depth: 1,
-          status: status(refLag, horizon),
-          exposedFromDay: refLag,
-          simulated: true,
-          relation: l.relation,
-        });
-        graph.links.push({
-          id: `sl_${graph.links.length}`,
-          from: graph.origin,
-          to: id,
-          kind: "dependency",
-          status: status(refLag, horizon),
-          relation: l.relation,
-          evidence: l.evidence,
-          documented: true,
-          exposedFromDay: refLag,
-        });
-      }
-      graph.assumptions.push(
-        `Federal buyers and disclosed partners from AusTender / MONEY OWED (#${MINERS.contracts.id}); a supply link does not show every buyer stops at once.`,
-      );
+      // Contract links show who relies on it. They are listed, and never counted as exposed.
+      for (const l of downstream) relies(graph, c, l);
+      graph.durationMatters = false;
+      graph.assumptions.push(contractNote(c));
+      if (!r.ok) graph.openQuestions.push(`The dependency miner did not answer (${r.provenance.error}).`);
       return;
     }
     graph.openQuestions.push(
@@ -374,43 +356,13 @@ async function portOutage(graph, t, { horizon, sc, lags, env }) {
   }
 
   const contracts = contractsRes.ok ? readContracts(contractsRes.data, graph.origin) : null;
-  const maxTenants = sc.speed > 1 ? 8 : sc.maxOrder >= 3 ? 34 : 18;
   const lagBase = lags.summary["relies on it"]?.median ?? 4;
   const stepLag = Math.max(1, Math.round(lagBase * sc.speed));
-  const seen = new Set();
 
-  if (contracts && contracts.links.length) {
-    for (const l of contracts.links.slice(0, maxTenants)) {
-      const targetNode = contracts.nodes.find((n) => n.id === l.to || n.id === l.from);
-      const id = targetNode?.id || l.to;
-      if (id === graph.origin || seen.has(id)) continue;
-      seen.add(id);
-      graph.nodes.push({
-        id,
-        name: targetNode?.name || id.replace(/^org:/, ""),
-        kind: "organisation",
-        depth: 1,
-        status: status(stepLag, horizon),
-        exposedFromDay: stepLag,
-        simulated: true,
-        relation: l.relation,
-      });
-      graph.links.push({
-        id: `sl_${graph.links.length}`,
-        from: graph.origin,
-        to: id,
-        kind: "dependency",
-        status: status(stepLag, horizon),
-        relation: l.relation,
-        evidence: l.evidence,
-        documented: true,
-        exposedFromDay: stepLag,
-      });
-    }
-    graph.assumptions.push(
-      `Berth tenants, licensees and users named in ${t.name} SEMP 2024 (#7116); a documented port link does not prove every tenant halts simultaneously.`,
-    );
-  }
+  const tenants = (contracts?.links || []).filter((l) => l.direction === "downstream");
+  for (const l of tenants) relies(graph, contracts, l);
+  if (tenants.length) graph.assumptions.push(contractNote(contracts));
+  const seen = new Set(graph.nodes.map((n) => n.id).filter((id) => id !== graph.origin));
 
   if (port?.stevedores?.length) {
     for (const sName of port.stevedores) {

@@ -578,7 +578,8 @@ export function readContracts(data, origin) {
         from: dir === "downstream" ? orgId : cid,
         to: dir === "downstream" ? cid : orgId,
         kind: "relationship",
-        relation: `${dir === "downstream" ? "supplies" : "purchases"} ${service} (${aud})`,
+        relies: true,
+        relation: `relies on ${dir === "downstream" ? orgName : cname} (${service})`,
         service,
         status: "documented",
         direction: dir,
@@ -592,7 +593,7 @@ export function readContracts(data, origin) {
             sourceType: "contract register record",
           }),
         ],
-        openQuestion: `If ${orgName || "this organisation"} is disrupted, how much of ${cname}'s ${aud} contract work stops?`,
+        openQuestion: `If ${dir === "downstream" ? orgName : cname} is disrupted, does ${dir === "downstream" ? cname : orgName} have another supplier of ${service}?`,
       });
     }
   }
@@ -610,7 +611,8 @@ export function readContracts(data, origin) {
           from: dir === "downstream" ? orgId : cid,
           to: dir === "downstream" ? cid : orgId,
           kind: "relationship",
-          relation: norm(item.detail || item.relation || "published link").slice(0, 120),
+          relies: true,
+          relation: `relies on ${dir === "downstream" ? orgName : cname} (${norm(item.detail || item.relation || "published link").slice(0, 120)})`,
           service: norm(item.detail) || null,
           status: "documented",
           direction: dir,
@@ -634,6 +636,11 @@ export function readContracts(data, origin) {
     links,
     answer: norm(data.answer),
     coverage: data.coverage || null,
+    // Where the miner returns only part of what it counts.
+    partial: [
+      { what: "federal buyers", shown: data.customers?.top?.length || 0, total: data.customers?.counterparts || 0 },
+      ...(data.disclosed?.relies_on_it || []).map((b) => ({ what: "names on the published list", shown: b.list?.length || 0, total: b.count || 0 })),
+    ].filter((p) => p.shown && p.total > p.shown),
     known: links.length > 0,
   };
 }

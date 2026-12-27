@@ -456,6 +456,11 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
   );
   assert.equal(contracts.known, true);
   assert.equal(contracts.links.length, 3);
+  for (const l of contracts.links) {
+    assert.match(l.relation, /^relies on /);
+    assert.equal(l.evidence[0].quote, null);
+    assert.ok(l.evidence[0].record);
+  }
 
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -496,6 +501,18 @@ test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Deton
     const best24 = await detonate({ target: "infra:port-of-melbourne", durationHours: 24, scenario: "best", env: {} });
     const worst720 = await detonate({ target: "infra:port-of-melbourne", durationHours: 720, scenario: "worst", env: {} });
     assert.ok(worst720.stats.exposed > best24.stats.exposed, `30D worst (${worst720.stats.exposed}) exposes more than 24H best (${best24.stats.exposed})`);
+    // Tenants come from a published list: they rely on the port in every scenario and are never counted as exposed.
+    for (const g of [best24, worst720])
+      for (const name of ["Louis Dreyfus Company", "Cement Australia Pty Ltd"]) {
+        const n = g.nodes.find((x) => x.name === name);
+        assert.equal(n.status, "documented");
+        assert.equal(n.exposedFromDay, undefined);
+        assert.match(n.relation, /^relies on Port of Melbourne/);
+        const e = g.links.find((l) => l.to === n.id).evidence[0];
+        assert.equal(e.quote, null);
+        assert.ok(e.record);
+        assert.equal(e.publishedAt, null, "the list's as-at date does not stand in for a publication date");
+      }
     assert.ok(worst720.portConditions && worst720.portConditions.locode === "AUMEL");
   } finally {
     globalThis.fetch = realFetch;
