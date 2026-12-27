@@ -11,8 +11,17 @@ const enabled = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 const baked = (id) => path.join(process.cwd(), "public", "data", "cascades", `${id}.json`);
 const memory = new Map();
 
-async function readBlob(name) {
-  const file = await get(name, { access: "private", useCache: false, abortSignal: AbortSignal.timeout(6000) });
+// Free storage allows few reads a month, so visits must not read it each time. One small manifest names the newest
+// version of every map and is read at most once in 15 minutes per instance; a version file never changes, so it is
+// read once and may come from the storage cache.
+const TTL = 15 * 60_000;
+const MANIFEST = "cascade/manifest.json";
+let listing = { at: 0, value: null };
+const maps = new Map();
+const lists = new Map();
+
+async function readBlob(name, { useCache = false } = {}) {
+  const file = await get(name, { access: "private", useCache, abortSignal: AbortSignal.timeout(6000) });
   if (!file || file.statusCode !== 200) return null;
   return JSON.parse(await bounded(file.stream, 8_000_000));
 }
@@ -25,6 +34,34 @@ async function writeBlob(name, value) {
   });
 }
 
+// Lookups that arrive together share one read. A failed read is not remembered.
+function manifest({ fresh = false } = {}) {
+  if (!fresh && listing.value && Date.now() - listing.at < TTL) return listing.value;
+  const value = readBlob(MANIFEST).then((v) => v || { incidents: {} });
+  listing = { at: Date.now(), value };
+  value.catch(() => {
+    if (listing.value === value) listing = { at: 0, value: null };
+  });
+  return value;
+}
+// Rewrites the manifest from a fresh read. An unreadable manifest is left as it is.
+async function update(change) {
+  const value = await manifest({ fresh: true }).catch(() => null);
+  if (!value) return;
+  change(value);
+  await writeBlob(MANIFEST, value);
+}
+async function mapAt(id, v) {
+  const key = `${id}@${v}`;
+  if (!maps.has(key)) {
+    const graph = await readBlob(`cascade/${id}/${v}.json`, { useCache: true });
+    if (!graph) return null;
+    maps.set(key, graph);
+    if (maps.size > 40) maps.delete(maps.keys().next().value);
+  }
+  return maps.get(key);
+}
+
 export function snapshot(id) {
   if (!/^[a-z0-9-]{3,60}$/.test(id)) return null;
   const file = baked(id);
@@ -35,7 +72,8 @@ export function snapshot(id) {
 export async function latest(id) {
   if (enabled())
     try {
-      const v = await readBlob(`cascade/${id}/latest.json`);
+      const row = (await manifest()).incidents[id];
+      const v = row ? await mapAt(id, row.version) : null;
       if (v) return { ...v, storage: "blob" };
     } catch {}
   if (memory.has(id)) return { ...memory.get(id), storage: "memory" };
@@ -43,11 +81,32 @@ export async function latest(id) {
   return s ? { ...s, storage: "snapshot" } : null;
 }
 
+/** Version, time and size of the newest map, without reading the map itself. */
+export async function summaryOf(id) {
+  if (enabled())
+    try {
+      const row = (await manifest()).incidents[id];
+      if (row) return { ...row, storage: "blob" };
+    } catch {}
+  const g = memory.get(id) || snapshot(id);
+  return g ? { version: g.version, generatedAt: g.generatedAt, stats: g.stats, storage: memory.has(id) ? "memory" : "snapshot" } : null;
+}
+
 /** The stored version list, newest first. A failed read throws: a list that cannot be read is not an empty one. */
 export async function history(id) {
   if (enabled()) return (await readBlob(`cascade/${id}/history.json`)) || [];
   const s = snapshot(id);
   return s ? [{ version: s.version, at: s.generatedAt, stats: s.stats, transport: s.snapshot?.transport, change: null }] : [];
+}
+
+// The list as served to visitors: one storage read in 15 minutes per instance.
+export async function sharedHistory(id) {
+  if (!enabled()) return history(id);
+  const hit = lists.get(id);
+  if (hit && Date.now() - hit.at < TTL) return hit.value;
+  const value = await history(id);
+  lists.set(id, { at: Date.now(), value });
+  return value;
 }
 
 // The map a new run is compared with. Unlike latest(), a failed storage read is not covered by the older snapshot.
@@ -98,6 +157,9 @@ export async function save(graph) {
     if (!list || list[0]?.version !== graph.version) await writeBlob(`cascade/${graph.incidentId}/${graph.version}.json`, graph);
     if (list && list[0]?.version !== graph.version) await writeBlob(`cascade/${graph.incidentId}/history.json`, [entry, ...list].slice(0, 200));
     await writeBlob(`cascade/${graph.incidentId}/latest.json`, graph);
+    maps.set(`${graph.incidentId}@${graph.version}`, graph);
+    await update((m) => (m.incidents[graph.incidentId] = { version: graph.version, generatedAt: graph.generatedAt, stats: graph.stats }));
+    lists.delete(graph.incidentId);
   }
   return { change, entry, previous: prev?.version || null };
 }
@@ -105,7 +167,8 @@ export async function save(graph) {
 export async function version(id, v) {
   if (enabled() && /^[a-f0-9]{12}$/.test(v))
     try {
-      return await readBlob(`cascade/${id}/${v}.json`);
+      // Only a version on the list is read, so made-up version numbers cost no storage reads.
+      if ((await sharedHistory(id)).some((e) => e.version === v)) return await mapAt(id, v);
     } catch {}
   const s = snapshot(id);
   return s?.version === v ? s : null;
@@ -128,12 +191,12 @@ function bakedCandidates() {
 export async function candidates() {
   if (!enabled()) return memory.get("__candidates") || bakedCandidates();
   try {
-    return (await readBlob("cascade/discovered.json")) || bakedCandidates();
+    return (await manifest()).candidates || bakedCandidates();
   } catch {
     return bakedCandidates();
   }
 }
 export async function saveCandidates(list) {
   memory.set("__candidates", list);
-  if (enabled()) await writeBlob("cascade/discovered.json", list);
+  if (enabled()) await update((m) => (m.candidates = list));
 }

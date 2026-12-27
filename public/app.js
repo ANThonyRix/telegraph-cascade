@@ -627,16 +627,21 @@ function runLive() {
     if (finding.kind !== "lead") log("finding", finding.statement.slice(0, 140));
   });
   es.addEventListener("result", (m) => {
-    const { graph, change, kept } = JSON.parse(m.data);
+    const result = JSON.parse(m.data);
+    const { change, kept, limited } = result;
+    // Without a map in the answer, the one already on screen stays.
+    const graph = result.graph || cache.get(id);
     es.close();
     stop();
-    cache.set(id, graph);
     state.live.running = false;
-    if (kept) {
-      state.live.notice = `This run was not saved. ${kept} Showing the map saved on ${date(graph.generatedAt, true)}.`;
+    if (kept || limited) {
+      const shown = graph ? ` Showing the map saved on ${date(graph.generatedAt, true)}.` : "";
+      state.live.notice = limited ? `${limited}${shown}` : `This run was not saved. ${kept}${shown}`;
       state.live.noticeFor = id;
       log("error", state.live.notice);
     }
+    if (!graph) return renderRight();
+    cache.set(id, graph);
     state.live.named = id;
     const row = state.index?.incidents.find((i) => i.id === id);
     if (row) Object.assign(row, { stats: graph.stats, version: graph.version, generatedAt: graph.generatedAt });
@@ -648,7 +653,7 @@ function runLive() {
       paint({ fit: true, reveal: false, redraw: true });
       renderRight();
       const added = change?.addedNodes?.length || 0;
-      toast(kept ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
+      toast(kept || limited ? state.live.notice : change?.first ? `Investigation complete: ${graph.stats.nodes} nodes` : `Investigation complete. ${added} new, ${change?.statusChanges?.length || 0} changed, ${change?.newFindings?.length || 0} new findings.`);
     }
   });
   es.onerror = () => {

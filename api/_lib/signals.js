@@ -142,6 +142,7 @@ export async function monitor() {
     ifMatch: etag,
     abortSignal: AbortSignal.timeout(12000),
   });
+  shared = { at: 0, value: null };
   return {
     checked: reports.length,
     changes: changes.length,
@@ -150,8 +151,15 @@ export async function monitor() {
     lastRun: next.lastRun,
   };
 }
+// Readers share one copy for 15 minutes, so page views do not use up the free plan's storage reads.
+let shared = { at: 0, value: null };
+async function readShared() {
+  if (!enabled()) return blank();
+  if (!shared.value || Date.now() - shared.at > 15 * 60_000) shared = { at: Date.now(), value: await readHistory() };
+  return shared.value;
+}
 export async function feed(offset = 0, withEpoch = true) {
-  const [data, epoch] = await Promise.all([readHistory(), withEpoch ? getEpoch() : null]);
+  const [data, epoch] = await Promise.all([readShared(), withEpoch ? getEpoch() : null]);
   const regional = data.events
     .filter((e) => e.evaluation?.regions && e.evaluation.match && e.source.at > "2026-12-20")
     .sort((a, b) => b.source.at.localeCompare(a.source.at));

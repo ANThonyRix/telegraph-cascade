@@ -5,12 +5,13 @@
 // GET /api/cascade?id=ID&trace=NODE      the chain of evidence from the origin to a node
 // GET /api/cascade?id=ID&live=1          run the investigation now and stream every question, call and finding (SSE)
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
-import { latest, history, save, version, candidates, summarise } from "./_lib/store.js";
+import { latest, save, version, candidates, summarise, summaryOf, sharedHistory } from "./_lib/store.js";
 import { seedFromCandidate } from "./_lib/discover.js";
 import { projectAsOf, pathTo } from "../public/core.js";
 import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
+import { takeRun, liveLimits } from "./_lib/limits.js";
 import { transport } from "./_lib/telegraph.js";
 
 export const config = { maxDuration: 90 };
@@ -20,7 +21,7 @@ const ID = /^[a-z0-9-]{3,60}$/;
 export async function index() {
   const rows = await Promise.all(
     INCIDENTS.map(async (i) => {
-      const g = await latest(i.id);
+      const g = await summaryOf(i.id);
       return {
         id: i.id,
         organisation: i.organisation,
@@ -39,7 +40,7 @@ export async function index() {
   const discovered = await candidates();
   // Discovered incidents that have been investigated open like tracked ones.
   for (const c of discovered.filter((x) => x.status === "investigated")) {
-    const g = await latest(c.id);
+    const g = await summaryOf(c.id);
     if (!g) continue;
     rows.push({
       id: c.id,
@@ -64,6 +65,7 @@ export async function index() {
     discovered,
     capabilities: Object.values(MINERS).map(({ direct, ...m }) => m),
     gaps: GAPS,
+    liveLimits: liveLimits(),
   };
 }
 
@@ -77,10 +79,10 @@ export default async function handler(req, res) {
   const url = new URL(req.url, "https://cascade.local");
   const id = url.searchParams.get("id");
   try {
-    if (!id) return send(res, await index());
+    if (!id) return shared(res, await index());
     if (!ID.test(id)) return send(res, { ok: false, error: "Invalid incident id" }, 400);
     if (url.searchParams.has("live")) return stream(req, res, id);
-    if (url.searchParams.has("history")) return send(res, { ok: true, id, history: await history(id) });
+    if (url.searchParams.has("history")) return shared(res, { ok: true, id, history: await sharedHistory(id) });
     const asOf = url.searchParams.get("as_of");
     if (asOf && !DATE.test(asOf)) return send(res, { ok: false, error: "as_of must be YYYY-MM-DD" }, 400);
     const at = url.searchParams.get("version");
@@ -91,11 +93,16 @@ export default async function handler(req, res) {
       const chain = pathTo(g, trace);
       return send(res, { ok: true, id, node: g.nodes.find((n) => n.id === trace) || null, chain });
     }
-    res.setHeader("cache-control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
-    return send(res, { ok: true, ...g }, 200, { cache: true });
+    return shared(res, { ok: true, ...g });
   } catch (e) {
     return send(res, { ok: false, error: "Cascade unavailable" }, 500);
   }
+}
+
+// Saved maps change at most a few times a day, so the CDN answers for 15 minutes before asking again.
+function shared(res, body) {
+  res.setHeader("cache-control", "public, max-age=0, s-maxage=900, stale-while-revalidate=3600");
+  return send(res, body, 200, { cache: true });
 }
 
 // Server-sent events: the map grows as answers arrive. Limits keep one run inside the function's time.
@@ -115,6 +122,11 @@ async function stream(req, res, id) {
   let closed = false;
   req.on?.("close", () => (closed = true));
   write("hello", { id, transport: transport(), at: new Date().toISOString() });
+  const run = await takeRun(req);
+  if (!run.ok) {
+    write("result", { graph: await latest(id), limited: run.message });
+    return res.end();
+  }
   const seed = inc ? seedFor(inc) : seedFromCandidate(cand);
   try {
     const graph = await investigate(seed, {

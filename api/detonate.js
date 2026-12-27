@@ -9,6 +9,7 @@ export const config = { maxDuration: 60 };
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     const t = targets();
+    res.setHeader("cache-control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
     return send(res, {
       ok: true,
       simulation: true,
@@ -16,7 +17,7 @@ export default async function handler(req, res) {
       scenarios: SCENARIOS,
       durations: [24, 168, 720],
       lags: referenceLags().summary,
-    });
+    }, 200, { cache: true });
   }
   let body;
   try {

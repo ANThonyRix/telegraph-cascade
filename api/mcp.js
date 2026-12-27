@@ -6,6 +6,7 @@ import { collectLiveFeed } from "./live-feed.js";
 import { current } from "./_lib/current.js";
 import { input } from "./_lib/io.js";
 import { runCascadeInvestigation, MINER_ROUTES } from "./investigate.js";
+import { takeRun } from "./_lib/limits.js";
 import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
@@ -72,7 +73,7 @@ const reply = (res, body) => {
 };
 const error = (res, id, code, message) => reply(res, { jsonrpc: "2.0", id, error: { code, message } });
 
-async function call(name, a) {
+async function call(name, a, req) {
   const g = async () => {
     const c = await getCascade(a.incidentId, { asOf: /^\d{4}-\d{2}-\d{2}$/.test(a.as_of || "") ? a.as_of : null });
     if (!c) throw Object.assign(Error("Unknown incidentId or no cascade yet"), { code: -32602 });
@@ -96,6 +97,11 @@ async function call(name, a) {
     case "cascade_run_investigation": {
       const inc = incidentById(a.incidentId);
       if (!inc) throw Object.assign(Error("Unknown incidentId"), { code: -32602 });
+      const run = await takeRun(req);
+      if (!run.ok) {
+        const map = await getCascade(inc.id);
+        return { ...(map ? summary(map) : {}), limited: run.message, change: null };
+      }
       const graph = await investigate(seedFor(inc), { limits: { budgetMs: 50_000, maxCalls: 90 } });
       const saved = await save(graph);
       if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
@@ -167,7 +173,7 @@ export default async function handler(req, res) {
   }
   for (const k of tool.inputSchema.required || []) if (!(k in a)) return error(res, rid, -32602, `Missing argument: ${k}`);
   try {
-    const payload = await call(name, a);
+    const payload = await call(name, a, req);
     return reply(res, { jsonrpc: "2.0", id: rid, result: { content: [{ type: "text", text: JSON.stringify(payload, null, 1) }] } });
   } catch (e) {
     return error(res, rid, e.code || -32000, String(e.message || "Tool failed").slice(0, 300));

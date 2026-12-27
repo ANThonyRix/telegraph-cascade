@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     const selected = ["best", "worst"].includes(scenario) ? scenario : "baseline";
     res.statusCode = 200;
     res.setHeader("content-type", "application/json; charset=utf-8");
-    res.setHeader("cache-control", "max-age=0, must-revalidate");
+    res.setHeader("cache-control", "public, max-age=0, s-maxage=900, stale-while-revalidate=3600");
     res.end(
       JSON.stringify({
         ok: true,
@@ -64,7 +64,7 @@ export default async function handler(req, res) {
 
   res.statusCode = 200;
   res.setHeader("content-type", "application/json; charset=utf-8");
-  res.setHeader("cache-control", "max-age=0, must-revalidate");
+  res.setHeader("cache-control", "public, max-age=0, s-maxage=900, stale-while-revalidate=3600");
   res.end(
     JSON.stringify({
       ok: true,

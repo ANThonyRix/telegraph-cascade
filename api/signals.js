@@ -25,7 +25,8 @@ export default async function handler(req, res) {
     const data = await feed(offset);
     const { regional, ...publicFeed } = data;
     const latest = updatedCases(regional)[0];
-    send(res, { ok: true, ...publicFeed, regionalCase: latest.regionalUpdate ? latest : null });
+    res.setHeader("cache-control", "public, max-age=0, s-maxage=900, stale-while-revalidate=3600");
+    send(res, { ok: true, ...publicFeed, regionalCase: latest.regionalUpdate ? latest : null }, 200, { cache: true });
   } catch {
     send(res, { ok: false, error: "Monitor unavailable" }, 503);
   }
