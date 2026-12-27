@@ -25,7 +25,7 @@ For option 1. The money on the testnet is a test token.
 
 1. Open Vercel, then the project `telegraph-cascade-community`, then Settings, then Environment Variables.
 2. Add `TELEGRAPH_API_KEY` (option 1) or `TELEGRAPH_PRIVATE_KEY` (option 2). Choose Production only and mark it Sensitive.
-3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25), `CASCADE_JOB_RESERVE_USD` (kept for the daily job until it has run, default 0.40) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
+3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25), `CASCADE_JOB_RESERVE_USD` (kept for the daily job until it has run; unset, it follows the next map) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
 4. Check that the project has a private Blob store (Storage tab; the free one is enough). The day's spend is counted there, and without it every paid request is refused.
 5. Redeploy the latest deployment so the new values are read.
 
@@ -43,7 +43,8 @@ All of the above draw on one count, kept in Blob storage and shared by every ser
 
 - At most 12 paid runs or requests a day, which keeps the count inside Blob's free allowance.
 - MCP may use 0.25 of the limit, in at most 3 runs.
-- 0.40 of the limit, and one of the 12 runs, are kept for the daily job until it has run. Before 05:00 UTC everything else has 0.60 between them. If the job does not run that day, the 0.40 stays unused.
+- Part of the limit, and one of the 12 runs, are kept for the daily job until it has run: what the map whose turn it is may need, never under 0.40 or over 0.75. With the saved maps that is up to 0.59, which leaves everything else 0.41 before 05:00 UTC. If the job does not run that day, that part stays unused.
+- The job takes the maps in turn, the longest waiting first. One the day's money did not cover keeps its place and goes first next time.
 - The daily job takes what is left when it starts (05:00 UTC). Maps that do not fit wait for their turn. It can use all of it, leaving nothing for visitors afterwards.
 - The daily job needs `CRON_SECRET` set on the deployment. Without it the schedule is refused and nothing runs.
 - A request that may already have been charged is not retried when it times out. Free requests are retried once.

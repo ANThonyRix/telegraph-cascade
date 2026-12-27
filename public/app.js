@@ -379,6 +379,7 @@ function renderLeft() {
   if (r === "calibration" || r === "developers") return left.replaceChildren(docNav());
   return incidentList();
 }
+const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", hour12: false });
 function incidentList() {
   const input = el("input");
   input.type = "search";
@@ -399,7 +400,7 @@ function incidentList() {
         const meta = incidentMeta(i.id) || i;
         const s = i.stats || {};
         const ico = i.discovered ? "spark" : meta.icon || "cloud";
-        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.affected ?? s.organisations ?? s.nodes}`), el("small", "", s.affected != null ? "affected" : "orgs"), span("", `${s.possible ?? s.depth}`), el("small", "", s.possible != null ? "possible" : "deep")) : null);
+        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt))), i.generatedAt && !day ? el("small", "muted case-age", `Map updated ${date(i.generatedAt)}, ${clock(i.generatedAt)}`) : null), s.nodes && !day ? span("case-stats mono", span("", `${s.affected ?? s.organisations ?? s.nodes}`), el("small", "", s.affected != null ? "affected" : "orgs"), span("", `${s.possible ?? s.depth}`), el("small", "", s.possible != null ? "possible" : "deep")) : null);
         a.className = "case";
         a.dataset.route = state.route === "replay" || state.route === "money" ? state.route : "live";
         a.dataset.id = i.id;

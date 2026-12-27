@@ -168,6 +168,25 @@ export async function save(graph) {
   return { change, entry, previous: prev?.version || null };
 }
 
+// When the daily job last gave each map its turn.
+const TURNS = "cascade/turns.json";
+export async function turns() {
+  if (!enabled()) return memory.get("__turns") || {};
+  return (await readBlob(TURNS)) || {};
+}
+// A list that cannot be read is not written over.
+export async function saveTurn(id, at) {
+  const value = { ...(await turns()), [id]: at };
+  memory.set("__turns", value);
+  if (enabled()) await writeBlob(TURNS, value);
+}
+/** The map that has waited longest first: never had a turn, then the oldest turn; the older map breaks a tie. */
+export async function turnOrder(ids) {
+  const last = await turns();
+  const rows = await Promise.all(ids.map(async (id) => ({ id, turn: last[id] || "", made: (await summaryOf(id))?.generatedAt || "" })));
+  return rows.sort((a, b) => a.turn.localeCompare(b.turn) || a.made.localeCompare(b.made)).map((r) => r.id);
+}
+
 export async function version(id, v) {
   if (enabled() && /^[a-f0-9]{12}$/.test(v))
     try {

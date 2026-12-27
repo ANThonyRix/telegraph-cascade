@@ -4,9 +4,12 @@
 // such an allowance. What is not used is given back. If a run is cut off, the whole amount stays counted.
 //   CASCADE_DAILY_LIMIT_USD   default 1.00 (test USDC): live runs, API requests, MCP and the daily job together
 //   CASCADE_MCP_DAILY_USD     default 0.25: the most of it that MCP may use
-//   CASCADE_JOB_RESERVE_USD   default 0.40: kept back from everything else until the daily job has run; 0 keeps none
+//   CASCADE_JOB_RESERVE_USD   kept back from everything else until the daily job has run; 0 keeps none. Unset, it is
+//                             what the map whose turn it is may need, from 0.40 to three quarters of the limit
 import { config, transport, withAllowance, PRICE_USD } from "./telegraph.js";
 import { readState, updateShared } from "./blob.js";
+import { latest, turnOrder } from "./store.js";
+import { INCIDENTS } from "./records.js";
 
 // Each reservation writes the count twice. Twelve a day keeps writes well inside Blob's free 2,000 a month.
 export const MAX_RESERVATIONS = 12;
@@ -28,10 +31,23 @@ export function runEstimate(map) {
 const blank = () => ({ usd: 0, runs: 0, mcp: { usd: 0, runs: 0 } });
 const RESET = "The count resets at 00:00 UTC.";
 
-function refusal(state, usd, env, share, job) {
+// So that small spends cannot keep a large map waiting, the job's part covers the map whose turn it is.
+let turn = { until: 0, need: 0 };
+export async function jobReserve(env = process.env) {
+  const limit = config(env).dailyLimitUsd;
+  const set = amount(env.CASCADE_JOB_RESERVE_USD, null);
+  if (set !== null) return Math.min(set, limit);
+  if (Date.now() >= turn.until)
+    try {
+      const [first] = await turnOrder(INCIDENTS.map((i) => i.id));
+      turn = { until: Date.now() + 5 * 60_000, need: runEstimate(await latest(first)) };
+    } catch {}
+  return cents(Math.min(Math.max(0.4, turn.need), limit * 0.75));
+}
+
+function refusal(state, usd, env, share, job, reserve) {
   const limit = config(env).dailyLimitUsd;
   // Until the daily job has run, part of the money and one of the runs are kept for it.
-  const reserve = Math.min(amount(env.CASCADE_JOB_RESERVE_USD, 0.4), limit);
   const held = job || state.job ? 0 : reserve;
   const kept = held ? `, and ${held.toFixed(2)} of it is kept for the daily job until it has run (05:00 UTC)` : "";
   if (state.runs >= MAX_RESERVATIONS - (held ? 1 : 0)) return `Today's ${MAX_RESERVATIONS} paid runs have been used${held ? ", keeping one for the daily job" : ""}. ${RESET}`;
@@ -76,7 +92,8 @@ const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // Sets money aside. With `upTo`, takes what is left, up to `usd`.
 async function claim(day, usd, env, { share, upTo = false, dry = false, job = false } = {}) {
-  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${env.CASCADE_JOB_RESERVE_USD ?? ""}|${upTo}|${job}`;
+  const reserve = job ? 0 : await jobReserve(env);
+  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}`;
   const hit = refused.get(key);
   if (hit && Date.now() < hit.until) return { message: hit.message };
   let granted = 0;
@@ -87,7 +104,7 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
       const left = cents(config(env).dailyLimitUsd - state.usd);
       granted = upTo ? Math.min(usd, left) : usd;
       // Less than a nickel is not worth a run.
-      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, share, job);
+      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, share, job, reserve);
       if (no) return no;
       state.usd = cents(state.usd + granted);
       state.runs++;

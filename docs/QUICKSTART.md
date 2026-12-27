@@ -50,5 +50,5 @@ Set one of these in the host, then trigger `/api/signals?run=1` with `Authorizat
 |---|---|
 | `TELEGRAPH_PRIVATE_KEY` | Direct miner requests through the node, paid from that wallet's Telegraph escrow (fund it with `npx -y @telegraphprotocol/telegraph-protocol-mcp fund`) |
 | `TELEGRAPH_API_KEY` | Direct miner requests through the Anjoman account |
-| `CASCADE_MAX_ASK_USD`, `CASCADE_DAILY_LIMIT_USD`, `CASCADE_MCP_DAILY_USD`, `CASCADE_JOB_RESERVE_USD` | Most for one call, one day, MCP's part of the day, and the part kept for the daily job (defaults 0.05, 1.00, 0.25 and 0.40). See [TELEGRAPH_SETUP.md](TELEGRAPH_SETUP.md) |
+| `CASCADE_MAX_ASK_USD`, `CASCADE_DAILY_LIMIT_USD`, `CASCADE_MCP_DAILY_USD`, `CASCADE_JOB_RESERVE_USD` | Most for one call, one day, MCP's part of the day, and the part kept for the daily job (defaults 0.05, 1.00, 0.25, and what the next map needs, at least 0.40). See [TELEGRAPH_SETUP.md](TELEGRAPH_SETUP.md) |
 | `CASCADE_ALLOW_DIRECT=0` | Refuse to call miner endpoints without Telegraph |

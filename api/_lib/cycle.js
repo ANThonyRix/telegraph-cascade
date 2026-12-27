@@ -5,7 +5,7 @@
 import { createHmac } from "node:crypto";
 import { investigate, seedFor } from "./cascade.js";
 import { discoverIncidents, seedFromCandidate } from "./discover.js";
-import { save, candidates, saveCandidates, latest } from "./store.js";
+import { save, candidates, saveCandidates, latest, turnOrder, saveTurn } from "./store.js";
 import { INCIDENTS } from "./records.js";
 import { isMaterial } from "../../public/core.js";
 import { allowanceLeft } from "./telegraph.js";
@@ -14,19 +14,18 @@ import { runEstimate } from "./budget.js";
 // Headline topics and up to six ASX lookups.
 const DISCOVERY_USD = 0.1;
 
-/** The day decides where the queue starts, so every map gets its turn even when only some fit a day's limit. */
-export function rotation(list, now, step) {
-  const at = (Math.floor(now / 86_400_000) * step) % list.length;
-  return [...list.slice(at), ...list.slice(0, at)];
-}
-
 export async function runCycle({ maxCascades = 2, env = process.env, transport = fetch, now = Date.now() } = {}) {
   const started = Date.now();
   const log = [];
+  // The map that has waited longest goes first; discovery does not eat into what it may need.
+  const order = await turnOrder(INCIDENTS.map((i) => i.id));
+  const first = runEstimate(await latest(order[0]));
   // 1. Discovery. A candidate needs the company's own ASX notice.
   const known = await candidates();
   let found = [];
-  if (allowanceLeft() < DISCOVERY_USD) log.push({ step: "discover", skipped: "Not enough of today's spending limit is left." });
+  const left = allowanceLeft();
+  if (left < DISCOVERY_USD) log.push({ step: "discover", skipped: "Not enough of today's spending limit is left." });
+  else if (first <= left && left - first < DISCOVERY_USD) log.push({ step: "discover", skipped: `Kept for ${order[0]}, whose turn it is.` });
   else
     try {
       const d = await discoverIncidents({ env });
@@ -37,7 +36,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       log.push({ step: "discover", error: String(e.message || e) });
     }
   // 2. Re-investigate tracked cascades in turn, plus the newest discovery.
-  const queue = rotation(INCIDENTS, now, maxCascades).map(seedFor);
+  const queue = order.map((id) => seedFor(INCIDENTS.find((i) => i.id === id)));
   const fresh = [...found, ...known].find((c) => c.status === "candidate");
   const changes = [];
   let tracked = 0;
@@ -50,7 +49,11 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       log.push({ step: "skipped", id: seed.id, reason: `May need ${need.toFixed(2)} test USDC and ${allowanceLeft().toFixed(2)} is left today.` });
       continue;
     }
-    if (!isFresh) tracked++;
+    // A map passed over above keeps its place; one that is run waits behind the others, whatever the result.
+    if (!isFresh) {
+      tracked++;
+      await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
+    }
     const graph = await investigate(seed, { limits: { budgetMs: 35_000, maxCalls: 90 }, env });
     const { change, entry, kept } = await save(graph);
     if (kept) {

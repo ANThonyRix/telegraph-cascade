@@ -1647,6 +1647,9 @@ textarea {
   flex-wrap: wrap;
   margin-top: 3px;
 }
+.case-copy .case-age {
+  font-size: 11.5px;
+}
 .case-stats {
   display: grid;
   grid-template-columns: auto auto;

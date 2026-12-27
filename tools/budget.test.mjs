@@ -218,18 +218,48 @@ test("The port and contract requests are inside the shared allowance", async () 
 });
 
 test("The daily job passes over maps that do not fit, and every map gets its turn", async () => {
-  const { rotation, runCycle } = await import("../api/_lib/cycle.js");
-  const list = ["a", "b", "c", "d", "e"];
-  const firsts = new Set(Array.from({ length: 5 }, (_, d) => rotation(list, d * 86_400_000, 2)[0]));
-  assert.equal(firsts.size, 5);
+  const { runCycle } = await import("../api/_lib/cycle.js");
+  const { turnOrder, latest } = await import("../api/_lib/store.js");
+  const { runEstimate } = await import("../api/_lib/budget.js");
   const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const { INCIDENTS } = await import("../api/_lib/records.js");
+  const ids = INCIDENTS.map((i) => i.id);
   const real = globalThis.fetch;
   globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
+  const run = async (usd, d) => (await withAllowance({ usd, spent: 0 }, () => runCycle({ env: {}, now: d * 86_400_000 }))).log;
+  const taken = (log) => log.filter((l) => ["kept", "investigate"].includes(l.step) && ids.includes(l.id)).map((l) => l.id);
   try {
-    const r = await withAllowance({ usd: 0.01, spent: 0 }, () => runCycle({ env: {} }));
-    assert.ok(r.log.some((l) => l.step === "skipped"));
-    assert.ok(!r.log.some((l) => l.step === "investigate"));
+    const none = await run(0.01, 1);
+    assert.ok(none.some((l) => l.step === "skipped"));
+    assert.deepEqual(taken(none), []);
+    const [first] = await turnOrder(ids);
+    assert.ok(runEstimate(await latest(first)) > 0.2, "the map that has waited longest is a large one");
+    // 0.20 covers only small maps: the large one is passed over and keeps its place.
+    assert.ok(!taken(await run(0.2, 2)).includes(first));
+    assert.equal((await turnOrder(ids))[0], first);
+    const seen = taken(await run(100, 3));
+    assert.equal(seen[0], first);
+    assert.ok((await turnOrder(ids)).indexOf(first) >= ids.length - 2, "and then waits behind the others");
+    for (let d = 4; d <= 7; d++) seen.push(...taken(await run(100, d)));
+    assert.equal(new Set(seen).size, ids.length, "every map had a turn");
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("Small spends cannot take what the map whose turn it is may need", async () => {
+  clear();
+  const { withBudget, jobReserve, runEstimate } = await instance(20);
+  const { turnOrder, latest } = await import("../api/_lib/store.js");
+  const { INCIDENTS } = await import("../api/_lib/records.js");
+  const [first] = await turnOrder(INCIDENTS.map((i) => i.id));
+  const need = runEstimate(await latest(first));
+  const kept = await jobReserve(held);
+  assert.equal(kept, Math.min(Math.max(0.4, need), 0.75));
+  const over = await withBudget(Math.round((1 - kept + 0.01) * 100) / 100, async () => {}, held);
+  assert.equal(over.ran, false);
+  assert.match(over.message, new RegExp(`${kept.toFixed(2)} of it is kept`));
+  let seen;
+  await withBudget(1_000, async () => (seen = allowanceLeft()), held, { upTo: true, job: true });
+  assert.ok(seen >= need, `the job has ${seen} for a map that may need ${need}`);
 });
