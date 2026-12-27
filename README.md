@@ -77,6 +77,8 @@ A miner that is still pending validation cannot be routed by the node yet; Casca
 
 **The saved snapshots in `public/data/cascades` were produced without Telegraph credentials, so their calls show `direct-endpoint`.** Set one of the keys above in the host and the scheduled cycle and "Investigate now" route through Telegraph, with receipts and costs in each call record.
 
+To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
+
 ### Miners in use
 
 | Capability | Miner | Builder | Used for |

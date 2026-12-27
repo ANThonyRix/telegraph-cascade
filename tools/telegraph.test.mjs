@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Telegraph direct miner requests: signing, the 402 escrow handshake, transport labelling and fallbacks.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -139,3 +140,49 @@ test("Without Telegraph credentials the miner endpoint is used and labelled as s
     assert.equal(r.provenance.url, "https://miner.example/footing");
     assert.equal(r.provenance.registration.activation, "active");
   }));
+
+test("The price cap refuses a dearer miner before anything is signed", () => {
+  const paid = [];
+  return withFetch(async (url, opts) => {
+    const r = registry(url);
+    if (r) return r;
+    if (opts.headers["X-PAYMENT"]) paid.push(url);
+    return json(CHALLENGE, 402);
+  }, async () => {
+    const r = await ask(MINER, { organisation: "Aldi" }, { env: { TELEGRAPH_PRIVATE_KEY: PK, CASCADE_MAX_ASK_USD: "0.000001" }, useCache: false });
+    assert.match(r.provenance.error, /exceeds CASCADE_MAX_ASK_USD/);
+    assert.deepEqual(paid, []);
+  });
+});
+
+test("An account key is used as a bearer token and the daily cap stops further calls", () => {
+  const env = { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_DAILY_LIMIT_USD: "0.000001" };
+  const asked = [];
+  return withFetch(async (url) => {
+    const r = registry(url);
+    if (r) return r;
+    asked.push(url);
+    return json({});
+  }, async () => {
+    const r = await ask(MINER, { organisation: "Metcash" }, { env, useCache: false });
+    assert.equal(r.provenance.transport, "telegraph-key");
+    assert.match(r.provenance.error, /Daily limit reached/);
+    assert.deepEqual(asked, []);
+  });
+});
+
+test("A paid request that times out is not sent a second time", () => {
+  let paidSends = 0;
+  const alive = setInterval(() => {}, 1000);
+  return withFetch(async (url, opts) => {
+    const r = registry(url);
+    if (r) return r;
+    if (!opts.headers["X-PAYMENT"]) return json(CHALLENGE, 402);
+    paidSends++;
+    return new Promise((_, reject) => opts.signal.addEventListener("abort", () => reject(opts.signal.reason)));
+  }, async () => {
+    const r = await ask(MINER, { organisation: "Amazon" }, { env: { TELEGRAPH_PRIVATE_KEY: PK }, useCache: false, timeout: 40 });
+    assert.equal(r.provenance.error, "Timed out");
+    assert.equal(paidSends, 1);
+  }).finally(() => clearInterval(alive));
+});

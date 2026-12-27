@@ -202,7 +202,7 @@ async function viaDirect(miner, payload, timeout) {
   return { status: res.status, ok: res.ok && body && typeof body === "object", answer: { data: body }, url };
 }
 
-async function viaEscrow(c, miner, request, timeout) {
+async function viaEscrow(c, miner, request, timeout, sent) {
   const path = `/engine/v1/ask/${encodeURIComponent(miner.id)}`;
   const send = (headers = {}) =>
     fetch(c.node + path, {
@@ -222,6 +222,7 @@ async function viaEscrow(c, miner, request, timeout) {
     if (!reserve(challenge.priceUsd, c.dailyLimitUsd))
       return { status: 429, ok: false, error: "Daily Telegraph spending limit reached", path };
     paid = challenge.priceUsd;
+    sent.paid = true;
     res = await send({ "X-PAYMENT": escrowHeader(challenge, c.privateKey) });
     if (!res.ok) reserve(-paid, Infinity);
   }
@@ -239,9 +240,10 @@ async function viaEscrow(c, miner, request, timeout) {
   };
 }
 
-async function viaKey(c, miner, request, timeout) {
+async function viaKey(c, miner, request, timeout, sent) {
   const path = `/engine/ask/${encodeURIComponent(miner.slug)}`;
   if (!reserve(c.maxAskUsd, c.dailyLimitUsd)) return { status: 429, ok: false, error: "Daily limit reached", path };
+  sent.paid = true;
   const res = await fetch(c.api + path, {
     method: "POST",
     redirect: "error",
@@ -292,12 +294,14 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
   let result,
     used = mode,
     attempts = 0;
+  // Set once a request that costs money has gone out. It is not repeated: the first may still be charged.
+  const sent = { paid: false };
   const once = async (wait) => {
     used = mode;
     result = undefined;
     if (mode === "none") result = { ok: false, status: 0, error: miner.id ? "Telegraph credentials are not configured" : "Not registered on Telegraph, and direct requests are off" };
-    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait);
-    else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, wait);
+    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait, sent);
+    else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, wait, sent);
     // A miner that the node cannot route yet (pending validation) is asked at its registered endpoint, labelled as such.
     if (result && !result.ok && mode.startsWith("telegraph") && reg.routable === false && c.allowDirect) {
       used = "direct-endpoint";
@@ -315,7 +319,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
       break;
     } catch (e) {
       result = { ok: false, status: 0, error: String(isTimeout(e) ? "Timed out" : e?.message || e).slice(0, 200) };
-      if (!isTimeout(e)) break;
+      if (!isTimeout(e) || sent.paid) break;
     }
   }
   const a = result.answer || {};

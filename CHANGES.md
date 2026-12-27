@@ -20,10 +20,11 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/sources.js`, `api/investigate.js`, `tools/sources.test.mjs`, `docs/SOURCES_WANTED.md` | Share price read from `truvian-asx-price` (#7052), suggested by Kelly; not counted as verified against ASX, whose feed it reads |
 | `api/_lib/telegraph.js`, `api/_lib/cascade.js`, `api/investigate.js`, `api/footprint.js`, `api/detonate.js` | A request that times out is tried once more, inside a deadline set below each function's time limit |
 | `api/footprint.js`, `api/_lib/footprint.js`, `api/mcp.js`, `api/_lib/records.js`, `public/app.js` | Footprint takes critical infrastructure sectors, named as in the SOCI Act; says duties may apply and that it is not legal advice |
+| `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files
 
-`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `tools/standing.test.mjs`, `tools/webhooks.test.mjs`, `tools/retry.test.mjs`, `api/_lib/soci.js`, `tools/soci.test.mjs`, `tools/apply_standing.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`.
+`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `tools/standing.test.mjs`, `tools/webhooks.test.mjs`, `tools/retry.test.mjs`, `api/_lib/soci.js`, `docs/TELEGRAPH_SETUP.md`, `tools/soci.test.mjs`, `tools/apply_standing.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`.
 
 `LICENSE` and `NOTICE` are unchanged.
