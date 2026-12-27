@@ -13,7 +13,7 @@ Cascade does not hold its own intelligence. Each finding comes from a Telegraph 
 | ASX listed companies directory (`api/_lib/asx-companies.json`) | Matching names in text to ASX codes, industry group and size | From `asx.api.markitdigital.com`, fetched 24 December 2026. |
 | AEMO market notices, through the Australian Grid Supply Events endpoint | Footprint power grid route | Region-wide. AEMO does not say which sites lost power. Credited to the Australian Energy Market Operator (AEMO). |
 | Wikidata (`api/_lib/places.json`) | Headquarters for map placement | Reviewed entries; CC0. A headquarters is not evidence of where an effect occurred. |
-| Public daily closes (Yahoo Finance chart API) | Investor reaction relative to the S&P/ASX 200 | Interim until a Telegraph miner serves ASX history; labelled "not via Telegraph". |
+| Truvian #7052 `/reaction` (STOCK_PRICE_ASX_EQUITY), with Yahoo Finance daily closes as a labelled fallback | Investor reaction relative to the S&P/ASX 200 | Routed through Telegraph; the fallback is used only when the miner call fails and says so. |
 | CISA KEV, ASX quotes, Telegraph devnode | Live telemetry | As before. |
 
 ## Cartography

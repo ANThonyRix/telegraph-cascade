@@ -138,7 +138,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 
 - A source that times out is tried once more before the run is treated as incomplete. Each attempt waits at most 25 seconds, and neither attempt may pass the deadline set below the function's time limit.
 - Order follows evidence of effect, not supplier links, so several saved maps show no confirmed consequences yet. Today the dependency miner holds 40 public links, so most chains of possible exposure stop at two or three links. Frontier nodes say so and the open questions are listed.
-- Investor reaction uses public daily closes until a Telegraph miner serves ASX price history. Calls say "public data, not via Telegraph".
+- Investor reaction comes from Truvian #7052 `/reaction` through Telegraph (closes before and after the event, against the S&P/ASX 200). If that call fails, Cascade falls back to public daily closes and labels them "not via Telegraph".
 - Headquarters come from Wikidata and place a node on the map; they are not evidence of where an effect happened. Region shading comes only from the organisation's own notices.
 - Regulator duties need contract terms or facts the obligations miner can match; without them nothing is shown.
 - The schedule runs once a day on a Vercel free plan.
