@@ -592,6 +592,18 @@ function scenarioPanel(g) {
   };
   const counted = countFor(state.scenario);
   const same = Object.keys(H).filter((k) => k !== state.scenario && countFor(k) === counted);
+  // What still differs when two scenarios count the same: the rule, how deep it reaches, and the weeks assumed.
+  const consequences = g.nodes.filter((n) => n.depth > 0 && n.kind !== "market" && n.kind !== "provider");
+  const have = (status) => consequences.filter((n) => n.status === status).length;
+  const rules = {
+    best: "Counts what a source confirms or states.",
+    baseline: `Also counts named-source estimates: ${have("estimated") || "none"} on this map.`,
+    worst: `Also counts unverified news reports: ${have("reported") || "none"} on this map.`,
+  };
+  const deepest = (k) => {
+    const keep = scenarioKeep(g, k);
+    return Math.max(0, ...consequences.filter((n) => !keep || keep.has(n.id)).map((n) => n.depth));
+  };
   const seg = div(
     "segment",
     ...Object.entries(H).map(([k, v]) => {
@@ -617,6 +629,17 @@ function scenarioPanel(g) {
     same.length
       ? el("p", "muted", same.length === 2 ? `All three scenarios count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
       : null,
+    ...(same.length
+      ? Object.keys(H)
+          .filter((k) => k === state.scenario || same.includes(k))
+          .map((k) =>
+            div(
+              "differs",
+              el("strong", "", H[k].label),
+              el("small", "muted", `${rules[k]} Deepest order ${deepest(k)}.${weekly ? ` ${H[k].weeks} more week${H[k].weeks > 1 ? "s" : ""}: ${audM(weekly.low * H[k].weeks)} further lost sales.` : ""}`),
+            ),
+          )
+      : []),
     el(
       "small",
       "muted",
@@ -987,6 +1010,33 @@ function termCard(t) {
     evidenceItem({ quote: t.quote, url: t.url, publisher: t.title, publishedAt: t.updated, sourceType: `read ${date(t.readOn, true)}` }),
   );
 }
+// Scenarios that expose as many as this one, and what still differs between them.
+function sameCount(g) {
+  const mine = g.compare?.find((c) => c.scenario === g.scenario);
+  const twins = mine ? g.compare.filter((c) => c !== mine && c.exposed === mine.exposed) : [];
+  if (!twins.length) return null;
+  const rows = [mine, ...twins];
+  const timing = (c) => (c.firstDay ? `effects from day ${c.firstDay} to day ${c.lastDay}` : c.exposed ? "no timing: the evidence gives none" : "nothing exposed");
+  const differs = [
+    new Set(rows.map(timing)).size > 1 ? "timing" : null,
+    new Set(rows.map((c) => c.depth)).size > 1 ? "depth" : null,
+    new Set(rows.map((c) => [...c.names].sort().join("|"))).size > 1 ? "which organisations" : null,
+  ].filter(Boolean);
+  return section(
+    "Same count, what differs",
+    el("p", "muted", `${rows.map((c) => c.label).join(" and ")} each expose ${mine.exposed}. ${differs.length ? `They differ in ${differs.join(", ")} and in what is assumed.` : "Same organisations, timing and depth: only the assumption differs."}`),
+    ...rows.map((c) => {
+      const only = c.names.filter((n) => !mine.names.includes(n));
+      return div(
+        "finding",
+        div("row", el("strong", "", c.label)),
+        el("p", "", `${timing(c)} · deepest order ${c.depth}`),
+        el("small", "muted", c.rule),
+        only.length ? el("small", "muted", `Not exposed in ${mine.label}: ${only.slice(0, 8).join(", ")}.`) : null,
+      );
+    }),
+  );
+}
 function detonateBrief(g) {
   const d = state.detonate;
   const s = g.stats || {};
@@ -1000,6 +1050,7 @@ function detonateBrief(g) {
     div("brief-head", span("eyebrow", `Simulation · ${{ 24: "24 hours", 168: "7 days", 720: "30 days" }[d.hours]} · ${g.scenarioLabel}`), el("h1", "", g.target.name), el("p", "muted", "Hypothetical. Not a forecast and not a real incident.")),
     div("stats three", stat("Exposed", String(s.exposed ?? exposed.length), g.durationMatters === false ? (g.terms?.length ? "the same at every length" : "duration makes no difference") : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or unclear", String(s.pending ?? later.length)), stat("Deepest order", String(s.depth ?? 0))),
     g.terms?.length ? section("What the length changes: what is owed", ...g.terms.map(termCard)) : null,
+    sameCount(g),
     exposed.length ? section("Exposed in this scenario", ...exposed.slice(0, 14).map((n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name), n.exposedFromDay ? chip(`from day ${n.exposedFromDay}`, "mono") : null), el("small", "muted", n.relation || (n.services || []).map((x) => x.service).join(", ") || "")))) : null,
     reliant.length ? section("Relies on it (contract or published list)", ...reliant.slice(0, 40).map(listedRow)) : null,
     unclear.length ? section("Listed tenant, use unclear", ...unclear.slice(0, 40).map(listedRow)) : null,

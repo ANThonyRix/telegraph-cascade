@@ -70,7 +70,29 @@ export const SCENARIOS = {
   baseline: { label: "Baseline", speed: 1, maxOrder: 2, unknownExposed: false, note: "Observed lags; effects reach two documented steps." },
   worst: { label: "Worst case", speed: 0.5, maxOrder: 3, unknownExposed: true, note: "Effects arrive in half the observed lag and follow every documented step; unknown reliance counts as exposed." },
 };
+// A provider outage has no lag to apply: the scenarios differ in which reliance is counted.
+export const PROVIDER_RULES = {
+  best: "Only services that rely wholly on the provider are counted.",
+  baseline: "Every service public DNS shows on the provider is counted; documented dependants of those organisations are shown, not counted.",
+  worst: "Unknown reliance counts as exposed, and so do documented dependants of exposed organisations.",
+};
 const HORIZON = { 24: 1, 168: 7, 720: 30 };
+
+/** What one scenario came to, so that two with the same count can be told apart. */
+function outcome(g, key) {
+  const hit = g.nodes.filter((n) => n.depth > 0 && n.status === "simulated");
+  const days = hit.map((n) => n.exposedFromDay).filter(Boolean);
+  return {
+    scenario: key,
+    label: SCENARIOS[key].label,
+    exposed: hit.length,
+    names: hit.map((n) => n.name),
+    firstDay: days.length ? Math.min(...days) : null,
+    lastDay: days.length ? Math.max(...days) : null,
+    depth: Math.max(0, ...hit.map((n) => n.depth || 0)),
+    rule: g.target.kind === "provider" ? PROVIDER_RULES[key] : SCENARIOS[key].note,
+  };
+}
 
 // Targets with evidence. Providers come from DNS observations in the cascades; organisations from documented links.
 export function targets(cascades = loadCascades()) {
@@ -109,6 +131,23 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   const t = all.find((x) => x.id === target || plain(x.name) === plain(target)) || (target ? { id: keyOf(target), name: String(target).slice(0, 80), kind: "organisation", custom: true } : null);
   if (!t) throw Error("Unknown target");
   const lags = referenceLags(cascades);
+  // The three scenarios read the same miner answers, each asked once.
+  const answers = new Map();
+  const askOnce = (miner, payload, options) => {
+    const key = miner.id + JSON.stringify(payload);
+    if (!answers.has(key)) answers.set(key, ask(miner, payload, options));
+    return answers.get(key);
+  };
+  const shared = { t, horizon, cascades, lags, durationHours, contract, env, ask: askOnce };
+  const graph = await simulate(scenario, shared);
+  const all3 = [];
+  for (const key of Object.keys(SCENARIOS)) all3.push(outcome(key === scenario ? graph : await simulate(key, shared), key));
+  graph.compare = all3;
+  return graph;
+}
+
+async function simulate(scenario, { t, horizon, cascades, lags, durationHours, contract, env, ask }) {
+  const sc = SCENARIOS[scenario];
   const graph = {
     schema: "cascade/1",
     simulation: true,
@@ -126,7 +165,7 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
     links: [],
     findings: [],
     calls: [],
-    assumptions: [sc.note],
+    assumptions: [t.kind === "provider" ? PROVIDER_RULES[scenario] : sc.note],
     wouldChange: [],
     openQuestions: [],
     reference: lags.summary,
@@ -134,9 +173,9 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   };
   graph.nodes.push({ id: graph.origin, name: t.name, kind: t.kind, status: "origin", depth: 0, simulated: true });
 
-  if (t.kind === "infrastructure") await portOutage(graph, t, { horizon, sc, lags, env });
-  else if (t.kind === "provider") await providerOutage(graph, t, { horizon, sc, durationHours, cascades, env });
-  else await organisationOutage(graph, t, { horizon, sc, lags, env });
+  if (t.kind === "infrastructure") await portOutage(graph, t, { horizon, sc, lags, env, ask });
+  else if (t.kind === "provider") await providerOutage(graph, t, { horizon, sc, durationHours, cascades, env, ask });
+  else await organisationOutage(graph, t, { horizon, sc, lags, env, ask });
 
   if (contract && typeof contract === "string") {
     const question =
@@ -183,7 +222,7 @@ function relies(graph, contracts, l) {
 const contractNote = (c) =>
   `Contract and published-list links (MONEY OWED, #${MINERS.contracts.id}) show who relies on it. They are not counted as exposed in any scenario.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is shown as use unclear, not as relying on it." : ""}${c.partial.map((p) => ` The miner returns ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
 
-async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
+async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
   const r = await ask(MINERS.dependencies, { organisation: t.name, depth: 3 }, { question: `Who relies on ${t.name}, step by step?`, env });
   graph.calls.push(r.provenance);
   const d = r.ok ? readDependencies(r.data, graph.origin) : { known: false, nodes: [], links: [] };
@@ -254,7 +293,7 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
   if (!items.length) graph.openQuestions.push(`No documented organisation relies on ${t.name} within ${sc.maxOrder} step(s).`);
 }
 
-async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, env }) {
+async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, env, ask }) {
   const domains = t.domains.slice(0, 18);
   const batches = [];
   for (let i = 0; i < domains.length; i += 6) batches.push(domains.slice(i, i + 6));
@@ -350,7 +389,7 @@ function scenarioPick(sc, { wholly, any, affected }) {
   return any;
 }
 
-async function portOutage(graph, t, { horizon, sc, lags, env }) {
+async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
   const [portRes, contractsRes] = await Promise.all([
     ask(MINERS.port, { port: t.port || "Melbourne" }, { question: `What are current congestion, wait hours and stevedores at ${t.name}?`, env }),
     ask(MINERS.contracts, { organisation: t.name }, { question: `Which published tenants and users rely on ${t.name}?`, env }),

@@ -155,6 +155,25 @@ test("Outage length changes what a published agreement owes, and nothing where n
   }
 });
 
+test("Detonate compares the three scenarios from one set of answers", async () => {
+  const { detonate, PROVIDER_RULES } = await import("../api/_lib/detonate.js");
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
+  try {
+    const g = await detonate({ target: "infra:port-of-melbourne", durationHours: 168, env: {} });
+    assert.deepEqual(g.compare.map((c) => c.scenario), ["best", "baseline", "worst"]);
+    assert.equal(g.compare[1].exposed, g.stats.exposed);
+    const p = await detonate({ target: "provider:microsoft", durationHours: 24, env: {} });
+    assert.ok(p.assumptions.includes(PROVIDER_RULES.baseline));
+    assert.ok(!p.assumptions.some((a) => a.startsWith("Observed lags")), "a provider outage applies no lag");
+    assert.equal(p.compare[0].rule, PROVIDER_RULES.best);
+    // Three scenarios, but the three batches of domains were each asked once.
+    assert.equal(p.calls.length, 3);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("Every supplier and customer quote in the saved maps carries a mark", async () => {
   const { quoteChecks, quoteKey } = await import("../api/_lib/quotes.js");
   const { supplierQuotes } = await import("./reread_quotes.mjs");
