@@ -10,7 +10,8 @@ import { start, HEADERS } from "./serve.mjs";
 
 const srv = await start(0);
 const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}`;
-const browser = await chromium.launch({ executablePath: fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : undefined });
+const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
+const browser = await chromium.launch({ executablePath: chromeBin });
 const routes = ["/live", "/detonate", "/replay", "/money", "/footprint", "/calibration", "/developers"];
 const viewports = [
   [360, 640, true],
@@ -97,6 +98,12 @@ try {
         const worst = await page.locator(".stage .node.dim").count();
         assert.ok(best > worst, `best case dims more (${best}) than worst (${worst})`);
         assert.equal(await page.locator(".summary").innerText(), facts);
+        // Order depth filter: H1 dims deeper consequences; All restores.
+        await page.getByRole("button", { name: "H1 hops only" }).click();
+        const ord1Dim = await page.locator(".stage .node.dim").count();
+        assert.ok(ord1Dim > worst, `1st-order filter dims deeper nodes (${ord1Dim} > ${worst})`);
+        await page.getByRole("button", { name: "All hops" }).click();
+        assert.equal(await page.locator(".stage .node.dim").count(), worst, "All restores depth view");
         // Layout morph and back.
         await page.getByRole("button", { name: "Rings", exact: true }).click();
         await page.waitForFunction(() => document.querySelector(".stage").dataset.layout === "rings");

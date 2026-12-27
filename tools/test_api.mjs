@@ -88,13 +88,57 @@ assert.equal(replay1.json.incident.whatChanged, undefined);
 const det = await call(detonateHandler, { url: "/api/detonate" });
 assert.equal(det.json.simulation, true);
 assert.ok(det.json.targets.some((t) => t.kind === "provider") && det.json.targets.some((t) => t.kind === "organisation"));
-assert.ok(det.json.targets.some((t) => t.id === "infra:port-of-melbourne" && t.evidence === false));
+assert.ok(det.json.targets.some((t) => t.id === "infra:port-of-melbourne" && t.evidence === true));
 assert.equal((await call(detonateHandler, { method: "POST", body: { target: "Telstra", durationHours: 5 } })).status, 400);
 assert.equal((await call(detonateHandler, { method: "POST", body: { target: 7 } })).status, 400);
-const port = await call(detonateHandler, { method: "POST", body: { target: "infra:port-of-melbourne", durationHours: 168, scenario: "worst" } });
-assert.equal(port.json.result.simulation, true);
-assert.equal(port.json.result.nodes.length, 1, "no dependants are drawn without evidence");
-assert.ok(port.json.result.openQuestions.some((q) => /Builder request/.test(q)));
+{
+  const realFetch = globalThis.fetch;
+  if (process.env.CASCADE_LIVE !== "1") {
+    globalThis.fetch = async (url) => {
+      const u = new URL(url);
+      if (u.host === "countersign.ink") {
+        return new Response(
+          JSON.stringify({
+            port: "Melbourne",
+            locode: "AUMEL",
+            state: "VIC",
+            stevedores: ["DP World Australia", "Patrick Terminals"],
+            exposed_industries: ["Retail & Supermarkets"],
+            wait_hours: 3,
+            congestion_level: "low",
+            caveats: ["Marine weather estimate for non-Baltic ports."],
+            as_of: "2026-12-27T00:00:00Z",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.host === "moneyowed.38-49-216-59.sslip.io") {
+        return new Response(
+          JSON.stringify({
+            organisation: "Port of Melbourne",
+            disclosed: {
+              relies_on_it: [
+                {
+                  dated: "2024-08-31",
+                  list: [{ counterpart: "Louis Dreyfus Company", detail: "Grain terminal", source_url: "https://www.portofmelbourne.com/semp.pdf" }],
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      throw Error("offline");
+    };
+  }
+  try {
+    const port = await call(detonateHandler, { method: "POST", body: { target: "infra:port-of-melbourne", durationHours: 168, scenario: "worst" } });
+    assert.equal(port.json.result.simulation, true);
+    assert.ok(port.json.result.nodes.length >= 2, "Port of Melbourne shows evidence-backed tenants and stevedores");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
 
 // Footprint catalogue and input bounds
 const fp = await call(footprintHandler, { url: "/api/footprint" });

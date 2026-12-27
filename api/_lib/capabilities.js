@@ -114,6 +114,32 @@ export const MINERS = {
     role: "Regulator reports and contract consequences by disruption length",
     ttl: 86400,
   },
+  contracts: {
+    id: "7116",
+    slug: "moneyowed-supplier-links",
+    name: "MONEY OWED Supplier Links",
+    builder: "MONEY OWED",
+    docs: "https://moneyowed.38-49-216-59.sslip.io/miner-links.yaml",
+    intent: "PURCHASE_ORDER_VERIFY_GENERAL",
+    endpoint: "/supplier-links",
+    method: "GET",
+    direct: "https://moneyowed.38-49-216-59.sslip.io/supplier-links",
+    role: "AusTender federal contracts and published customer or berth-tenant lists",
+    ttl: 3600,
+  },
+  port: {
+    id: "6596",
+    slug: "countersign-maritime",
+    name: "Countersign Maritime & Delay Risk",
+    builder: "Countersign (ANThonyRix)",
+    docs: "https://github.com/ANThonyRix/countersign-miners#countersign-maritime",
+    intent: "LIVE_PORT_CONGESTION_GENERAL",
+    endpoint: "/port",
+    method: "GET",
+    direct: "https://countersign.ink/api/miners/countersign-maritime/port",
+    role: "Australian port congestion, sea-state wait estimates, stevedores and exposed industries",
+    ttl: 600,
+  },
   // Not registered on Telegraph yet, so it has no miner id and is asked at its public endpoint, labelled as such.
   // When it is registered, set id, slug and intent here and remove `registered`; nothing else changes.
   grid: {
@@ -141,10 +167,10 @@ export const GAPS = [
     interim: "Cascade computes it from public daily closes and labels it as not routed through Telegraph.",
   },
   {
-    capability: "Port, freight and cold-chain dependencies for Australian terminals",
-    intent: "LIVE_PORT_CONGESTION_GENERAL or SHIPMENT_DELAY_RISK_GENERAL with Australian coverage",
-    why: "Port of Melbourne detonation has no evidence-backed dependants today.",
-    interim: "Detonate says the dependants are unknown instead of drawing them.",
+    capability: "Live anchorage queue counts and cold-chain freight volumes for Australian ports",
+    intent: "LIVE_PORT_CONGESTION_GENERAL or SHIPMENT_DELAY_RISK_GENERAL with Australian AIS anchorage telemetry",
+    why: "Port conditions (#6596) and Port of Melbourne SEMP berth tenants (#7116) supply coastal congestion, stevedores and tenant links; live non-Baltic AIS anchorage counts and truck capacity remain open.",
+    interim: "Detonate combines #6596 marine wait estimates with #7116 SEMP 2024 berth tenants and states the non-Baltic anchorage caveat.",
   },
   {
     capability: "Product co-purchase and category substitution (basket) data",
@@ -506,5 +532,132 @@ export function readObligations(data) {
     })),
     missing: data?.missing || [],
     simulated: !!data?.simulated,
+  };
+}
+
+// MONEY OWED (#7116): AusTender federal contract counterparties and published tenant or partner lists.
+export function readContracts(data, origin) {
+  if (!data || typeof data !== "object") return { nodes: [], links: [], answer: "", known: false };
+  const orgName = norm(
+    data.organisation ||
+      data.customers?.matched?.[0]?.name ||
+      data.suppliers?.matched?.[0]?.name ||
+      origin?.replace(/^org:/, "") ||
+      "",
+  );
+  const orgId = origin || keyOf(orgName);
+  const nodes = [];
+  const links = [];
+  const seen = new Set();
+  const addNode = (name, extra = {}) => {
+    const cleanName = norm(name);
+    if (!cleanName) return null;
+    const id = keyOf(cleanName);
+    if (!seen.has(id)) {
+      seen.add(id);
+      nodes.push({ id, name: cleanName, kind: "organisation", ...extra });
+    }
+    return id;
+  };
+
+  for (const [group, list, dir] of [
+    ["customers", data.customers?.top || [], "downstream"],
+    ["suppliers", data.suppliers?.top || [], "upstream"],
+  ]) {
+    for (const item of list.slice(0, 12)) {
+      const cname = norm(item.counterpart);
+      const cid = addNode(cname);
+      if (!cid) continue;
+      const notice = item.largest || item.latest || {};
+      const noticeId = notice.notice || "";
+      const aud = Number.isFinite(item.total_aud) ? `AUD ${(item.total_aud / 1e6).toFixed(2)}M` : "AusTender notice";
+      const service = norm(notice.for) || "federal contract";
+      links.push({
+        from: dir === "downstream" ? orgId : cid,
+        to: dir === "downstream" ? cid : orgId,
+        kind: "relationship",
+        relation: `${dir === "downstream" ? "supplies" : "purchases"} ${service} (${aud})`,
+        service,
+        status: "documented",
+        direction: dir,
+        totalAud: item.total_aud ?? null,
+        evidence: [
+          evidence({
+            quote: `${cname}: ${item.contracts || 1} AusTender contract notice(s) totaling ${aud}${noticeId ? ` (${noticeId}: ${service})` : ""}.`,
+            url: notice.source_url || "https://www.tenders.gov.au/",
+            publisher: "AusTender (Department of Finance)",
+            publishedAt: day(notice.published || data.coverage?.to),
+            sourceType: "contract register",
+          }),
+        ],
+        openQuestion: `If ${orgName || "this organisation"} is disrupted, how much of ${cname}'s ${aud} contract work stops?`,
+      });
+    }
+  }
+
+  for (const [group, dir] of [
+    [data.disclosed?.relies_on_it || [], "downstream"],
+    [data.disclosed?.it_relies_on || [], "upstream"],
+  ]) {
+    for (const block of group) {
+      const fallbackDate = day((block.dated || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] || data.coverage?.to);
+      for (const item of block.list || []) {
+        const cname = norm(item.counterpart);
+        const cid = addNode(cname);
+        if (!cid) continue;
+        const pub = day(item.published) || fallbackDate;
+        const quote = norm([item.relation, item.detail].filter(Boolean).join(" - ") || cname);
+        links.push({
+          from: dir === "downstream" ? orgId : cid,
+          to: dir === "downstream" ? cid : orgId,
+          kind: "relationship",
+          relation: norm(item.detail || item.relation || "published link").slice(0, 120),
+          service: norm(item.detail) || null,
+          status: "documented",
+          direction: dir,
+          evidence: [
+            evidence({
+              quote: `${cname}: ${quote}`,
+              url: item.source_url,
+              publishedAt: pub,
+              sourceType: "published register",
+            }),
+          ],
+          openQuestion: `Does disruption at ${orgName || "the source"} interrupt operations for ${cname}?`,
+        });
+      }
+    }
+  }
+
+  return {
+    nodes,
+    links,
+    answer: norm(data.answer),
+    coverage: data.coverage || null,
+    known: links.length > 0,
+  };
+}
+
+// Countersign Maritime (#6596): port wait estimate, congestion, stevedores and exposed sectors.
+export function readPort(data) {
+  if (!data || typeof data !== "object" || !data.port) return null;
+  return {
+    port: norm(data.port),
+    locode: data.locode || null,
+    state: data.state || null,
+    role: norm(data.role),
+    stevedores: Array.isArray(data.stevedores) ? data.stevedores.map(norm).filter(Boolean) : [],
+    sociCriticalInfrastructure: Boolean(data.soci_critical_infrastructure),
+    exposedIndustries: Array.isArray(data.exposed_industries)
+      ? data.exposed_industries.map(norm).filter(Boolean)
+      : [],
+    waitHours: Number.isFinite(data.wait_hours) ? data.wait_hours : null,
+    waitHoursBasis: data.wait_hours_basis || null,
+    congestionLevel: data.congestion_level || null,
+    vesselsWaitingMeasured: Boolean(data.vessels_waiting_measured),
+    sources: Array.isArray(data.sources) ? data.sources.map(norm) : [],
+    caveats: Array.isArray(data.caveats) ? data.caveats.map(norm) : [],
+    answer: norm(data.answer),
+    asOf: day(data.as_of),
   };
 }
