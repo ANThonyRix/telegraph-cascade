@@ -6,6 +6,7 @@ import { bounded, read } from "./io.js";
 import { checkNotice, runCascadeInvestigation, getEpoch } from "../investigate.js";
 import { INCIDENTS, CALIBRATION_LEDGER, cite } from "./records.js";
 import { computeBrierMetrics } from "./cascade-data.js";
+import { settleShareForecasts, withShareForecasts } from "./forecasts.js";
 
 const filename = "cascade/stream-v1.json";
 const blank = () => ({ events: [], lastRun: null, ledger: CALIBRATION_LEDGER });
@@ -53,7 +54,8 @@ export function extendLedger(ledger, checks) {
   for (const r of checks
     .filter((c) => c.evaluation?.match && c.evaluation.regions)
     .sort((a, b) => a.source.at.localeCompare(b.source.at))) {
-    const open = updated.filter((x) => x.outcome === null);
+    // Only the state breakdown forecasts; share price forecasts are settled separately.
+    const open = updated.filter((x) => x.outcome === null && !x.kind);
     if (open.length !== 8 || r.source.at <= open[0].issuedAt) continue;
     for (const item of open) {
       const outcome = r.evaluation.regions[item.region];
@@ -130,7 +132,7 @@ export async function monitor() {
   ];
   const changes = mergeEvents(history.events, reports);
   const events = [...changes, ...history.events].sort((a, b) => b.at.localeCompare(a.at));
-  const ledger = extendLedger(history.ledger, reports);
+  const ledger = await settleShareForecasts(extendLedger(history.ledger, reports));
   const next = {
     events,
     ledger,
@@ -177,6 +179,6 @@ export async function feed(offset = 0, withEpoch = true) {
     regional,
     events,
     nextOffset: offset + events.length < data.events.length ? offset + events.length : null,
-    calibration: { metrics: computeBrierMetrics(data.ledger), ledger: data.ledger },
+    calibration: { metrics: computeBrierMetrics(data.ledger), ledger: withShareForecasts(data.ledger) },
   };
 }

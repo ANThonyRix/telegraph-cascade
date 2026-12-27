@@ -83,6 +83,19 @@ export const SOURCES = {
   },
 };
 
+// Hindcast, by NFT KING. Used only to settle dated share price forecasts; see forecasts.js.
+SOURCES.outcomeResolver = {
+  minerRegistrationId: 7082,
+  minerSlug: "hindcast",
+  endpointUrl: "https://telegraph-hub.belgiumcentral.cloudapp.azure.com/hindcast/resolve",
+  endpoint: "/resolve",
+  method: "GET",
+  intent: "EVENT_OUTCOME_RESOLUTION_GENERAL",
+  role: "Forecast settlement",
+  params: ({ question }) => ({ question }),
+  read: (d) => d, // { outcome: yes | no | unresolved, resolved_at, sources }
+};
+
 export const available = (s) => Boolean(s?.endpointUrl && s.minerRegistrationId);
 // What a result records about the source that was, or could not be, asked.
 export const describe = ({ params, read, role, ...spec }) => spec;

@@ -18,6 +18,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/data/cascades/*.json` | Standings and counts recomputed from the findings already saved; nothing new was asked or added |
 | `api/webhooks.js`, `api/_lib/cycle.js`, `api/_lib/signals.js`, `api/_lib/store.js`, `tools/test_api.mjs` | Webhook samples are built by the functions that send the real deliveries |
 | `api/_lib/sources.js`, `api/investigate.js`, `tools/sources.test.mjs` | Share price read from `truvian-asx-price` (#7052), suggested by Kelly; not counted as verified against ASX, whose feed it reads. Website check asks `nightshift-netmonitor` (#6272, by onchaindc) and TxLens (#6121) |
+| `api/_lib/forecasts.js`, `api/_lib/signals.js`, `tools/forecasts.test.mjs` | Dated ASX share price forecasts settled by Hindcast (#7082, by NFT KING); a yes dated before the forecast is not accepted. None are listed yet |
 | `api/_lib/telegraph.js`, `api/_lib/cascade.js`, `api/investigate.js`, `api/footprint.js`, `api/detonate.js` | A request that times out is tried once more, inside a deadline set below each function's time limit |
 | `api/footprint.js`, `api/_lib/footprint.js`, `api/mcp.js`, `api/_lib/records.js`, `public/app.js` | Footprint takes critical infrastructure sectors, named as in the SOCI Act; says duties may apply and that it is not legal advice |
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
