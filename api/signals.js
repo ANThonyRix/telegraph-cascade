@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 import { feed, monitor } from "./_lib/signals.js";
 import { send } from "./_lib/io.js";
 import { updatedCases } from "./_lib/current.js";
@@ -10,6 +11,8 @@ export default async function handler(req, res) {
   if (run && (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`))
     return send(res, { ok: false, error: "Unauthorised" }, 401);
   try {
+    // Without storage a serverless run would ask miners and keep nothing.
+    if (run && process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN) return send(res, { ok: false, error: "Link private storage before scheduling." }, 503);
     if (run) {
       // Notice checks and the cascade cycle are independent; one failing does not stop the other.
       const [notices, cascades] = await Promise.allSettled([monitor(), runCycle()]);

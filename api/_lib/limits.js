@@ -71,8 +71,7 @@ export async function takeRun(req, env = process.env) {
     if (message?.startsWith("Today's limit")) refusals.set(all, message);
     else if (message?.startsWith("You have used")) refusals.set(one, message);
     if (refusals.size > 5000) refusals.clear();
-  }
-  else if (env.VERCEL) message = "Live runs are off on this deployment: it has no storage to count them.";
+  } else if (env.VERCEL) message = "Live runs are off on this deployment: it has no storage to count them.";
   else {
     if (!memory.has(day)) memory.clear(), memory.set(day, { total: 0, visitors: {} });
     message = count(memory.get(day), visitor, limits);
