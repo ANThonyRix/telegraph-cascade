@@ -496,6 +496,13 @@ export function readGridEvents(data) {
     }
   });
 }
+// A list may be left out; anything else in its place, or an entry that is not an object, is malformed. Without this a
+// bare string where an event belongs would be drawn as a grid event.
+function records(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || !list.every((x) => x && typeof x === "object" && !Array.isArray(x))) throw Error("malformed");
+  return list;
+}
 function readGridRegion(r) {
   return {
     region: r.region,
@@ -504,7 +511,7 @@ function readGridRegion(r) {
     noticesChecked: r.notices_checked ?? null,
     noticesUnread: r.notices_unread ?? null,
     reason: norm(r.reason),
-    events: (r.events || []).map((e) => ({
+    events: records(r.events).map((e) => ({
       title: norm(e.title),
       at: e.event_time_utc || null,
       supplyLost: typeof e.supply_lost === "boolean" ? e.supply_lost : null,
@@ -513,7 +520,7 @@ function readGridRegion(r) {
       outageHours: Number.isFinite(e.outage_hours) ? e.outage_hours : null,
       cause: e.cause ? norm(e.cause) : null,
       // AEMO's sentence sits on the first notice; follow-ups are kept as links with their own dates.
-      evidence: (e.notices || []).map((n, i) => ({
+      evidence: records(e.notices).map((n, i) => ({
         ...evidence({ quote: i === 0 ? e.aemo_says : null, url: n.url, publisher: "AEMO", publishedAt: n.published_utc, sourceType: "market notice" }),
         noticeId: n.notice_id ?? null,
       })),

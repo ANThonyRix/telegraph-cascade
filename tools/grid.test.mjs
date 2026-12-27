@@ -67,7 +67,7 @@ test("Notices that cannot be read are unknown, never no loss", () =>
 
 test("A malformed answer leaves that region unknown, keeps the other routes, and is asked again next time", async () => {
   const good = SA.events[0];
-  const broken = [null, "x", region("VIC1", { events: [null] }), region("VIC1", { events: {} }), region("VIC1", { events: [{ ...good, notices: [null] }] }), region("VIC1", { events: [{ ...good, notices: 7 }] })];
+  const broken = [null, "x", region("VIC1", { events: [null] }), region("VIC1", { events: {} }), region("VIC1", { events: [{ ...good, notices: [null] }] }), region("VIC1", { events: [{ ...good, notices: 7 }] }), region("VIC1", { events: ["x"] }), region("VIC1", { events: "" }), region("VIC1", { events: [{ ...good, notices: ["x"] }] })];
   let day = 1;
   for (const bad of broken) {
     const gridDate = `2026-10-${String(++day).padStart(2, "0")}`;
