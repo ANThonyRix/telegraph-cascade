@@ -99,3 +99,35 @@ test("Verified quotes are second reads only; price cross-checks are counted apar
     { verifiedQuotes: 1, priceCrossChecks: 1 },
   );
 });
+
+test("A page is matched, not found or not readable, and only a match is counted", async () => {
+  const { judge, quoteKey, withRereads } = await import("../api/_lib/quotes.js");
+  const { quoteCounts } = await import("../public/core.js");
+  const quote = "Acme supplies packaging to Woolworths Group.";
+  const filler = "Words about other things on the same page. ".repeat(8);
+  const page = (text, more = {}) => ({ text, truncated: false, ...more });
+  assert.equal(judge(page(filler + quote), quote).result, "re-read and matched");
+  assert.equal(judge(page(filler), quote).result, "not found");
+  // Cut short, a PDF, a blocked page and an empty one prove nothing either way.
+  assert.equal(judge(page(filler, { truncated: true, full_length: 9000 }), quote).result, "page not readable");
+  assert.equal(judge({ error: "A PDF" }, quote).result, "page not readable");
+  assert.equal(judge(page("Access denied. " + filler), quote).result, "page not readable");
+  assert.equal(judge(page("too short"), quote).result, "page not readable");
+
+  const url = "https://example.com/a";
+  const finding = (q) => ({ kind: "dependency", evidence: [{ url, quote: q }], verification: {} });
+  const data = { reader: "txlens", readAt: "2026-12-27T00:00:00Z", checks: { [quoteKey(url, "one")]: { result: "re-read and matched" }, [quoteKey(url, "two")]: { result: "page not readable" } } };
+  const marked = withRereads({ links: [], findings: [finding("one"), finding("two"), finding("three")] }, data);
+  assert.equal(marked.findings[0].evidence[0].reread.by, "txlens");
+  assert.equal(marked.findings[2].evidence[0].reread, undefined);
+  assert.equal(quoteCounts(marked.findings).verifiedQuotes, 1);
+});
+
+test("Every supplier and customer quote in the saved maps carries a mark", async () => {
+  const { quoteChecks, quoteKey } = await import("../api/_lib/quotes.js");
+  const { supplierQuotes } = await import("./reread_quotes.mjs");
+  const { checks } = quoteChecks();
+  const quotes = supplierQuotes();
+  assert.ok(quotes.length > 0);
+  for (const q of quotes) assert.match(checks[quoteKey(q.url, q.quote)]?.result || "", /^(re-read and matched|not found|page not readable)$/);
+});

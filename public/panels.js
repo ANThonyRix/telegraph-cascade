@@ -33,8 +33,16 @@ export function evidenceItem(e, { verification } = {}) {
       e.publishedAt ? el("time", "mono", date(e.publishedAt, true)) : null,
       e.sourceType ? span("muted", e.sourceType) : null,
     ),
+    e.reread ? rereadLine(e.reread) : null,
     verification ? verificationLine(verification) : null,
   );
+}
+
+// What the second page reader found when it read the cited page again.
+function rereadLine(r) {
+  const ok = r.result === "re-read and matched";
+  const said = ok ? "Quote re-read and matched" : r.result === "not found" ? "Quote not found on the page" : "Page not readable, so not re-verified";
+  return div(`verify ${ok ? "ok" : r.result === "not found" ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", `${said}, ${date(r.at)}${r.why ? `. ${r.why}` : ""}`), span("mono muted", r.by));
 }
 
 export function verificationLine(v) {

@@ -15,6 +15,7 @@ import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { takeRun, liveLimits } from "./_lib/limits.js";
 import { runEstimate, whyNot, withBudget } from "./_lib/budget.js";
 import { transport } from "./_lib/telegraph.js";
+import { withRereads } from "./_lib/quotes.js";
 
 export const config = { maxDuration: 90 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,8 +77,9 @@ export async function getCascade(id, { asOf = null, at = null } = {}) {
   if (!g) return null;
   if (asOf) return projectAsOf(g, asOf);
   // Maps stored before standings existed get them from their own findings when read.
-  const seen = applyStanding(g);
-  return { ...g, ...seen, stats: { ...g.stats, ...stats({ ...seen, findings: g.findings }) } };
+  const marked = withRereads(g);
+  const seen = applyStanding(marked);
+  return { ...marked, ...seen, stats: { ...g.stats, ...stats({ ...seen, findings: marked.findings }) } };
 }
 
 export default async function handler(req, res) {
@@ -154,7 +156,7 @@ async function stream(req, res, id) {
       saved = await save(graph);
     } catch {}
     const kept = saved?.kept || null;
-    write("result", { graph: kept?.map || graph, kept: kept?.reason || null, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
+    write("result", { graph: withRereads(kept?.map || graph), kept: kept?.reason || null, change: saved?.change || null, previous: saved?.previous || null, transport: summarise(graph.calls) });
   } catch {
     // Ending the stream without a result leaves the saved map on screen.
   }

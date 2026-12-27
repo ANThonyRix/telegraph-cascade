@@ -494,7 +494,7 @@ function liveBrief(g) {
       stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : "none confirmed by a source"),
       stat("Possibly exposed", String(s.possible ?? 0), "relationship only"),
       stat("Quantified", String(s.quantified || 0), "amounts with sources"),
-      stat("Verified quotes", String(s.verifiedQuotes ?? 0), "re-read by a second miner"),
+      stat("Verified quotes", String(s.verifiedQuotes ?? 0), "found again on the cited page"),
     ),
     // Counted from the findings, not the saved totals: older maps counted a price that shares its feeds with the closes.
     checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
