@@ -295,6 +295,8 @@ export async function ask(miner, payload, { question = "", timeout = 45_000, env
     result = { ok: false, status: 0, error: String(e?.name === "TimeoutError" ? "Timed out" : e?.message || e).slice(0, 200) };
   }
   const a = result.answer || {};
+  if (result.ok && a.data?.status === "unavailable" && a.data?.error)
+    result = { ...result, ok: false, error: `Source unavailable: ${String(a.data.message || a.data.error).slice(0, 160)}` };
   const provenance = {
     id: "call_" + key.slice(0, 10) + "_" + started.toString(36),
     question: String(question).slice(0, 500),
@@ -321,7 +323,7 @@ export async function ask(miner, payload, { question = "", timeout = 45_000, env
     fulfillment: a.fulfillment || null,
     warnings: a.warnings || null,
   };
-  const value = { ok: !!result.ok && a.data != null, data: a.data ?? null, provenance };
+  const value = { ok: !!result.ok && a.data != null, data: result.ok ? a.data ?? null : null, provenance };
   if (value.ok) cache.set(key, { at: Date.now(), value });
   if (cache.size > 400) cache.delete(cache.keys().next().value);
   return value;

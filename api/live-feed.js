@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import fs from "node:fs";
-import path from "node:path";
 import { bounded } from "./_lib/io.js";
+import { SOURCES, available } from "./_lib/sources.js";
 
 const CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 const TELEGRAPH_API = "https://devnode.telegraphprotocol.com/api";
@@ -13,13 +12,6 @@ const CORE_TICKERS = [
   ["WES", "Wesfarmers", "Retail & hardware"],
   ["TLS", "Telstra Group", "Telecommunications"],
   ["CBA", "Commonwealth Bank", "Banking"],
-];
-
-const TELEGRAPH_MINERS = [
-  { registrationId: 5230, slug: "zk-docgraph", role: "Document extraction" },
-  { registrationId: 6659, slug: "structured-content-extractor", role: "Structured extraction" },
-  { registrationId: 6835, slug: "asuraproof-uptime-probe", role: "Service availability" },
-  { registrationId: 7046, slug: "asuraproof-asx-equity", role: "ASX market quotes" },
 ];
 
 const AU_SOCI_RULES = [
@@ -40,69 +32,6 @@ const AU_SOCI_RULES = [
     re: /\b(siemens|schneider|rockwell|honeywell|abb|ge |scada|modbus|bacnet|plc|industrial)\b/i,
   },
 ];
-
-const FALLBACK_KEV = {
-  catalogVersion: "2026.12.23",
-  dateReleased: "2026-12-23T17:48:01Z",
-  totalCount: 1867,
-  source: "baked-fallback",
-  items: [
-    {
-      cveId: "CVE-2026-156442",
-      vendor: "Quantum",
-      product: "CatDV",
-      name: "Quantum CatDV Server SQL Injection",
-      dateAdded: "2026-12-23",
-      dueDate: "2026-12-26",
-      ransomwareUse: "Unknown",
-      sociRelevance: "Data storage & media",
-      url: "https://nvd.nist.gov/vuln/detail/CVE-2026-156442",
-    },
-    {
-      cveId: "CVE-2026-156441",
-      vendor: "Quantum",
-      product: "CatDV",
-      name: "Quantum CatDV Server Missing Authentication",
-      dateAdded: "2026-12-23",
-      dueDate: "2026-12-26",
-      ransomwareUse: "Unknown",
-      sociRelevance: "Data storage & media",
-      url: "https://nvd.nist.gov/vuln/detail/CVE-2026-156441",
-    },
-    {
-      cveId: "CVE-2026-138442",
-      vendor: "ServiceNow",
-      product: "ServiceNow AI Platform",
-      name: "ServiceNow AI Platform Unsafe Reflection",
-      dateAdded: "2026-12-22",
-      dueDate: "2026-12-25",
-      ransomwareUse: "Unknown",
-      sociRelevance: "Enterprise & government IT",
-      url: "https://nvd.nist.gov/vuln/detail/CVE-2026-138442",
-    },
-    {
-      cveId: "CVE-2026-145459",
-      vendor: "Apple",
-      product: "iOS and iPadOS",
-      name: "Apple iOS and iPadOS SQL Injection",
-      dateAdded: "2026-12-22",
-      dueDate: "2026-12-25",
-      ransomwareUse: "Unknown",
-      sociRelevance: "Enterprise & government IT",
-      url: "https://nvd.nist.gov/vuln/detail/CVE-2026-145459",
-    },
-  ],
-};
-
-function readBakedQuotes() {
-  try {
-    const p = path.join(process.cwd(), "public", "data", "cascade-mcp-receipts.json");
-    const data = JSON.parse(fs.readFileSync(p, "utf8"));
-    return Object.fromEntries((data.asx_quotes || []).map((q) => [q.code, q]));
-  } catch {
-    return {};
-  }
-}
 
 function classifySociRelevance(vuln) {
   const haystack = `${vuln.vendorProject || ""} ${vuln.product || ""} ${vuln.vulnerabilityName || ""}`;
@@ -159,13 +88,16 @@ async function pullCisaKev() {
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      ...FALLBACK_KEV,
+      source: "unavailable",
+      catalogVersion: null,
+      dateReleased: null,
+      totalCount: null,
+      items: [],
     };
   }
 }
 
 async function pullAsxQuotes() {
-  const bakedMap = readBakedQuotes();
   const started = Date.now();
   const quotes = await Promise.all(
     CORE_TICKERS.map(async ([code, name, sector]) => {
@@ -190,26 +122,14 @@ async function pullAsxQuotes() {
           latencyMs,
         };
       } catch {
-        const b = bakedMap[code] || {};
-        return {
-          ticker: `${code}.AX`,
-          code,
-          name: b.name || name,
-          sector,
-          priceAud: Number.isFinite(b.price_aud) ? Number(b.price_aud) : null,
-          changeAud: Number(b.change_aud || 0),
-          changePct: Number(b.change_pct || 0),
-          volume: Number(b.volume || 0),
-          source: "baked-snapshot",
-          latencyMs: Date.now() - qStart,
-        };
+        return { ticker: `${code}.AX`, code, name, sector, priceAud: null, changeAud: null, changePct: null, volume: null, source: "unavailable", latencyMs: Date.now() - qStart };
       }
     }),
   );
   const liveCount = quotes.filter((q) => q.source === "live-asx-markit").length;
   return {
     ok: liveCount > 0,
-    source: liveCount > 0 ? "live-asx-markit" : "baked-snapshot",
+    source: liveCount > 0 ? "live-asx-markit" : "unavailable",
     liveCount,
     totalCount: quotes.length,
     latencyMs: Date.now() - started,
@@ -223,8 +143,12 @@ async function pullTelegraphTelemetry() {
     fetchJsonTimed(`${TELEGRAPH_API}/epoch`, 32768)
       .then(({ data, latencyMs }) => ({ ok: true, data, latencyMs }))
       .catch(() => ({ ok: false, data: null, latencyMs: Date.now() - started })),
-    ...TELEGRAPH_MINERS.map(async (m) => {
+    ...Object.values(SOURCES).map(async (entry) => {
       const mStart = Date.now();
+      // The registry can call a miner active while its host is down, so a source that is not connected is never asked.
+      if (!available(entry))
+        return { registrationId: null, slug: null, replaces: entry.replaces, role: entry.role, status: "source unavailable", latencyMs: 0, live: false };
+      const m = { registrationId: entry.minerRegistrationId, slug: entry.minerSlug, role: entry.role };
       try {
         const { data, latencyMs } = await fetchJsonTimed(`${TELEGRAPH_API}/miners/${m.registrationId}`, 65536);
         const miner = data?.miner || {};

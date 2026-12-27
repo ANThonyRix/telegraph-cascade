@@ -2,36 +2,16 @@
 import { INCIDENTS, cite } from "./_lib/records.js";
 import { ask as askTelegraph } from "./_lib/telegraph.js";
 import { input, read, readJSON, send } from "./_lib/io.js";
+import { SOURCES, UNAVAILABLE, available, describe } from "./_lib/sources.js";
 
 const extraction = "CONTENT_EXTRACTION_GENERAL",
   stock = "STOCK_PRICE_ASX_EQUITY",
   uptime = "SERVER_UPTIME_MONITOR_GENERAL";
-const doc = {
-  minerRegistrationId: 5230,
-  minerSlug: "zk-docgraph",
-  endpointUrl: "https://telegraph-s2-docgraph.margyn.workers.dev/extract",
+export const MINER_ROUTES = {
+  [extraction]: [SOURCES.noticeReader, SOURCES.noticeSecondReader],
+  [stock]: [SOURCES.shareQuote],
+  [uptime]: [SOURCES.uptimeProbe, SOURCES.uptimePeer],
 };
-const extract = {
-  minerRegistrationId: 6659,
-  minerSlug: "structured-content-extractor",
-  endpointUrl: "https://telegraph-answers-p2b.vercel.app/extract",
-};
-const market = {
-  minerRegistrationId: 7046,
-  minerSlug: "asuraproof-asx-equity",
-  endpointUrl: "https://asuraproof.vercel.app/asx-equity",
-};
-const health = {
-  minerRegistrationId: 6835,
-  minerSlug: "asuraproof-uptime-probe",
-  endpointUrl: "https://asuraproof.vercel.app/uptime-probe",
-};
-const peer = {
-  minerRegistrationId: 6664,
-  minerSlug: "live-api-health-verifier",
-  endpointUrl: "https://telegraph-answers-p2b.vercel.app/apihealth",
-};
-export const MINER_ROUTES = { [extraction]: [doc, extract], [stock]: [market], [uptime]: [health, peer] };
 const node = "https://devnode.telegraphprotocol.com/api/";
 const keys = { cart: "w23", parcel: "a8", civic: "h20", cloud: "y21", hammer: "b14", bank: "n18", quote: "v12" };
 const followKeys = { cart: "w21", parcel: "a8", civic: "h23", cloud: "y14", hammer: "b23", bank: "n9", quote: "v19" };
@@ -75,23 +55,28 @@ export const getEpoch = async () => {
   }
 };
 // Each request is a Telegraph direct miner request (see api/_lib/telegraph.js). Provenance reports the transport used.
-const ENDPOINTS = {
-  5230: { endpoint: "/extract", method: "POST", intent: "CONTENT_EXTRACTION_GENERAL" },
-  6659: { endpoint: "/extract", method: "GET", intent: "CONTENT_EXTRACTION_GENERAL" },
-  7046: { endpoint: "/asx-equity", method: "GET", intent: "STOCK_PRICE_ASX_EQUITY" },
-  6835: { endpoint: "/uptime-probe", method: "GET", intent: "SERVER_UPTIME_MONITOR_GENERAL" },
-  6664: { endpoint: "/apihealth", method: "GET", intent: "API_HEALTH_CHECK_GENERAL" },
-};
-async function ask(spec, params) {
-  const e = ENDPOINTS[spec.minerRegistrationId];
-  const miner = { id: String(spec.minerRegistrationId), slug: spec.minerSlug, name: spec.minerSlug, direct: spec.endpointUrl, ...e };
-  const r = await askTelegraph(miner, params, { question: params.question || params.content || "" });
+async function ask(source, input) {
+  if (!available(source)) return { data: null, unavailable: true, latencyMs: 0, spec: { ...describe(source), status: UNAVAILABLE } };
+  const miner = {
+    id: String(source.minerRegistrationId),
+    slug: source.minerSlug,
+    name: source.minerSlug,
+    direct: source.endpointUrl,
+    endpoint: source.endpoint,
+    method: source.method,
+    intent: source.intent,
+  };
+  const params = source.params(input);
+  const r = await askTelegraph(miner, params, { question: input.question || input.url || "" });
   const p = r.provenance;
+  const data = r.ok ? source.read(r.data) : null;
   return {
-    data: r.ok ? r.data : null,
+    data,
+    unavailable: !data,
     latencyMs: p.latencyMs,
     spec: {
-      ...spec,
+      ...describe(source),
+      ...(data ? {} : { status: UNAVAILABLE }),
       activation: p.registration.activation,
       latencyMs: p.latencyMs,
       transport: p.transport,
@@ -150,10 +135,10 @@ export function compareNotice(src, markup, data) {
 }
 export async function checkNotice(inc, src) {
   const question = `What did ${src.label} report on ${src.at}?`;
-  const params = { content: src.url, fields: "title, date" };
+  const params = { url: src.url, question };
   const [primary, second, raw, epoch] = await Promise.all([
-    ask(doc, params),
-    ask(extract, { ...params, url: src.url, question: `Extract the title and date from ${src.url}` }),
+    ask(SOURCES.noticeReader, params),
+    ask(SOURCES.noticeSecondReader, params),
     read(src.url).catch(() => ""),
     getEpoch(),
   ]);
@@ -173,7 +158,10 @@ export async function checkNotice(inc, src) {
     providersQueried: 2,
     providers: providers.map((p, i) => ({ ...p.spec, result: evaluated[i].result })),
   };
-  const summary = evaluation.finding || `${src.label}: ${evaluation.result.toLowerCase()}. Review the notice.`;
+  const unread = providers.every((p) => p.unavailable);
+  const summary = unread
+    ? `${src.label}: source unavailable. Open the notice to read it.`
+    : evaluation.finding || `${src.label}: ${evaluation.result.toLowerCase()}. Review the notice.`;
   const next = [];
   if (inc.asxTicker && evaluation.match)
     next.push({
@@ -216,9 +204,11 @@ export async function checkNotice(inc, src) {
 }
 async function quote(inc, ticker) {
   const question = `What is the current share price of ${ticker} on the ASX in Australian dollars?`;
+  if (!available(SOURCES.shareQuote))
+    return unavailable(inc, question, `${ticker} price`, SOURCES.shareQuote, stock);
   const source = `https://asx.api.markitdigital.com/asx-research/1.0/companies/${ticker}/header`;
   const [result, reference, epoch] = await Promise.all([
-    ask(market, { question }),
+    ask(SOURCES.shareQuote, { question, ticker }),
     readJSON(source).catch(() => null),
     getEpoch(),
   ]);
@@ -256,11 +246,29 @@ async function quote(inc, ticker) {
     autonomousFollowUpQuestions: follow,
   };
 }
+// No value, old or new, stands in for a source that cannot be asked.
+function unavailable(inc, question, what, source, intent) {
+  return {
+    ok: false,
+    unavailable: true,
+    incidentId: inc.id,
+    executedAt: new Date().toISOString(),
+    question,
+    answer: null,
+    summary: `${what}: source unavailable`,
+    evaluation: { match: false, result: UNAVAILABLE, note: "No miner is connected for this check." },
+    consensus: { providersQueried: 0 },
+    provenance: { ...describe(source), intent },
+    autonomousFollowUpQuestions: [],
+  };
+}
 // Compatibility check limited to the existing public service-status example.
 async function serviceStatus(inc) {
   const question =
     "Check live server availability, TLS reachability and latency of https://immi.homeaffairs.gov.au.";
-  const [one, two, epoch] = await Promise.all([ask(health, { question }), ask(peer, { question }), getEpoch()]);
+  if (!available(SOURCES.uptimeProbe))
+    return unavailable(inc, question, "Service status", SOURCES.uptimeProbe, uptime);
+  const [one, two, epoch] = await Promise.all([ask(SOURCES.uptimeProbe, { question }), ask(SOURCES.uptimePeer, { question }), getEpoch()]);
   const status = one.data?.http_status;
   const match = Number.isInteger(status) && status === two.data?.http_status;
   return {
@@ -318,7 +326,7 @@ export async function runCascadeInvestigation({
         payload.followUp = await checkNotice(inc, cite(hop.sourceKey));
     }
   } else return bad;
-  return { statusCode: payload.ok ? 200 : 502, payload };
+  return { statusCode: payload.ok ? 200 : payload.unavailable ? 503 : 502, payload };
 }
 export const config = { maxDuration: 45 };
 export default async function handler(req, res) {

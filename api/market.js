@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import fs from "node:fs";
-import path from "node:path";
 import { HISTORICAL_BENCHMARKS, INCIDENTS } from "./_lib/cascade-data.js";
 import { bounded } from "./_lib/io.js";
 
@@ -15,22 +13,11 @@ const TICKERS = [
   ["QUB", "Qube Holdings Ltd", "Ports, Intermodal and Bulk Logistics"],
 ];
 
-function readBakedQuotes() {
-  try {
-    const p = path.join(process.cwd(), "public", "data", "cascade-mcp-receipts.json");
-    return JSON.parse(fs.readFileSync(p, "utf8")).asx_quotes || [];
-  } catch {
-    return [];
-  }
-}
-
 export const config = { maxDuration: 25 };
 
 export default async function handler(req, res) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 9000);
-  const baked = readBakedQuotes();
-  const bakedMap = Object.fromEntries(baked.map((q) => [q.code, q]));
 
   try {
     const live = await Promise.all(
@@ -59,20 +46,7 @@ export default async function handler(req, res) {
             fetchedAt: new Date().toISOString(),
           };
         } catch {
-          const b = bakedMap[sym] || {};
-          return {
-            ticker: `${sym}.AX`,
-            code: sym,
-            name: b.name || name,
-            sector,
-            priceAud: b.price_aud || null,
-            changeAud: b.change_aud || 0,
-            changePct: b.change_pct || 0,
-            volume: b.volume || 0,
-            marketCapAud: b.market_cap_aud || 0,
-            source: "baked-snapshot",
-            fetchedAt: b.fetched_at || null,
-          };
+          return { ticker: `${sym}.AX`, code: sym, name, sector, priceAud: null, changeAud: null, changePct: null, volume: null, marketCapAud: null, source: "unavailable", fetchedAt: null };
         }
       }),
     );
