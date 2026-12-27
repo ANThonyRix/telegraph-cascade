@@ -94,7 +94,7 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
-The service status sample is waiting for new miners and shows "source unavailable": see [docs/SOURCES_WANTED.md](docs/SOURCES_WANTED.md). To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
+The service status sample asks `nightshift-netmonitor` (#6272, by onchaindc), which is sent the host name only, and checks it against `server-uptime` on TxLens (#6121). A refusal such as 403 reads as "restricted", not "down". If only one answers, the result says it is one check. To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
 
 Capabilities still missing are listed in [docs/PLAN.md](docs/PLAN.md) and in the product.
 

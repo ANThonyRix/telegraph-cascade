@@ -5,6 +5,14 @@
 
 export const UNAVAILABLE = "Source unavailable";
 
+// What one probe saw. A refusal (401, 403, 429) is the site turning the probe away, not an outage.
+export const siteState = (status, down) => {
+  if ([401, 403, 429].includes(status)) return "restricted";
+  if (status >= 500) return "down";
+  if (status >= 200 && status < 400) return "up";
+  return !status && down ? "down" : "unclear";
+};
+
 export const SOURCES = {
   noticeReader: {
     minerRegistrationId: 5230,
@@ -43,30 +51,35 @@ export const SOURCES = {
     params: ({ ticker }) => ({ ticker }),
     read: (d) => d, // { ticker, currency, price_aud }
   },
-  // Waiting for replacements. Fill in the miner, its endpoint and `read`; see docs/SOURCES_WANTED.md.
+  // nightshift-netmonitor, by onchaindc. Replaces asuraproof-uptime-probe (#6835). It is sent the host name only.
   uptimeProbe: {
-    replaces: "asuraproof-uptime-probe (#6835)",
-    minerRegistrationId: null,
-    minerSlug: null,
-    endpointUrl: null,
-    endpoint: null,
+    minerRegistrationId: 6272,
+    minerSlug: "nightshift-netmonitor",
+    endpointUrl: "https://nightshift-telegraph.vercel.app/api/miner/netmonitor",
+    endpoint: "/api/miner/netmonitor",
     method: "GET",
     intent: "SERVER_UPTIME_MONITOR_GENERAL",
-    role: "Service availability",
-    params: ({ question }) => ({ question }),
-    read: (d) => d, // { http_status }
+    role: "Website check",
+    params: ({ host }) => ({ host }),
+    read: (d) =>
+      d && typeof d.host === "string"
+        ? { http_status: d.http_status ?? null, latency_ms: d.latency_ms ?? null, state: siteState(d.http_status, d.uptime_status === "down") }
+        : null,
   },
+  // TxLens, a separate builder on a separate host. Replaces live-api-health-verifier (#6664).
   uptimePeer: {
-    replaces: "live-api-health-verifier (#6664)",
-    minerRegistrationId: null,
-    minerSlug: null,
-    endpointUrl: null,
-    endpoint: null,
+    minerRegistrationId: 6121,
+    minerSlug: "txlens",
+    endpointUrl: "https://telegraph-onchain-tx-lookup-miner.onrender.com/server-uptime",
+    endpoint: "/server-uptime",
     method: "GET",
-    intent: "API_HEALTH_CHECK_GENERAL",
-    role: "Second availability check",
-    params: ({ question }) => ({ question }),
-    read: (d) => d, // { http_status }
+    intent: "SERVER_UPTIME_MONITOR_GENERAL",
+    role: "Second website check",
+    params: ({ host }) => ({ url: `https://${host}` }),
+    read: (d) =>
+      d && "http_status" in d
+        ? { http_status: d.http_status ?? null, latency_ms: d.avg_latency_ms ?? null, state: siteState(d.http_status, d.state === "Down") }
+        : null,
   },
 };
 

@@ -268,28 +268,49 @@ function unavailable(inc, question, what, source, intent) {
   };
 }
 // Compatibility check limited to the existing public service-status example.
+const SITE = "immi.homeaffairs.gov.au";
 async function serviceStatus(inc) {
-  const question =
-    "Check live server availability, TLS reachability and latency of https://immi.homeaffairs.gov.au.";
+  const question = `Is https://${SITE} answering right now?`;
   if (!available(SOURCES.uptimeProbe))
     return unavailable(inc, question, "Service status", SOURCES.uptimeProbe, uptime);
-  const [one, two, epoch] = await Promise.all([ask(SOURCES.uptimeProbe, { question }), ask(SOURCES.uptimePeer, { question }), getEpoch()]);
-  const status = one.data?.http_status;
-  const match = Number.isInteger(status) && status === two.data?.http_status;
+  const [one, two, epoch] = await Promise.all([
+    ask(SOURCES.uptimeProbe, { host: SITE }),
+    ask(SOURCES.uptimePeer, { host: SITE }),
+    getEpoch(),
+  ]);
+  const read = [one, two].filter((c) => c.data);
+  const first = read[0] ?? one;
+  const both = read.length === 2;
+  const match = both && Number.isInteger(one.data.http_status) && one.data.http_status === two.data.http_status;
+  const agree = both && one.data.state === two.data.state;
+  const result = !read.length
+    ? UNAVAILABLE
+    : !both
+      ? "One check only"
+      : agree
+        ? "Two checks agree"
+        : "The two checks differ";
+  const seen = !read.length
+    ? "source unavailable"
+    : !both
+      ? `${first.data.state} (one check, the other did not answer)`
+      : agree
+        ? one.data.state
+        : `${one.data.state} by one check, ${two.data.state} by the other`;
   return {
-    ok: !!one.data,
+    ok: !!read.length,
     incidentId: inc.id,
     question,
     executedAt: new Date().toISOString(),
-    answer: one.data,
-    summary: "Public website sample only",
+    answer: first.data,
+    summary: `Public website ${SITE}: ${seen}`,
     evaluation: {
       match,
-      result: match ? "HTTP status matched" : "Unverified",
-      note: "A response from the public website does not establish form availability.",
+      result,
+      note: "Each check looks from one place. Restricted means the site refused the probe, not that it is down. An answering home page does not show that forms work.",
     },
-    provenance: { ...one.spec, telegraphEpoch: epoch, intent: uptime },
-    consensus: { providersQueried: 2, peer: two.spec, peerStatus: two.data?.http_status ?? null },
+    provenance: { ...first.spec, telegraphEpoch: epoch, intent: uptime },
+    consensus: { providersQueried: 2, providersAnswered: read.length, peer: two.spec, peerStatus: two.data?.http_status ?? null },
     autonomousFollowUpQuestions: ["h20", "h23"].map((sourceKey) => ({
       intent: extraction,
       sourceKey,
