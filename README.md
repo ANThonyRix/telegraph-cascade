@@ -90,7 +90,7 @@ A miner that is still pending validation cannot be routed by the node yet; Casca
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
-The share price sample and the service status sample are waiting for new miners and show "source unavailable": see [docs/SOURCES_WANTED.md](docs/SOURCES_WANTED.md). To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
+The service status sample is waiting for new miners and shows "source unavailable": see [docs/SOURCES_WANTED.md](docs/SOURCES_WANTED.md). To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
 
 Capabilities still missing are listed in [docs/PLAN.md](docs/PLAN.md) and in the product.
 
