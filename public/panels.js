@@ -38,18 +38,22 @@ export function evidenceItem(e, { verification } = {}) {
   );
 }
 
-// What the second page reader found when it read the cited page again.
+// What a page reader found when it read the cited page again.
 function rereadLine(r) {
   const ok = r.result === "re-read and matched";
-  const said = `Second reader: ${ok ? "quote re-read and matched" : r.result === "not found" ? "quote not found" : "page not readable"}`;
+  const who = r.by === "zk-docgraph" ? "First reader" : "Second reader";
+  const said = r.result === "read again by the same reader"
+    ? "Read again by the same reader, so not counted"
+    : `${who}: ${ok ? "quote re-read and matched" : r.result === "not found" ? "quote not found" : "page not readable"}`;
   return div(`verify ${ok ? "ok" : r.result === "not found" ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", `${said}, ${date(r.at)}${r.why ? `. ${r.why}` : ""}`), span("mono muted", r.by));
 }
 
 export function verificationLine(v) {
   if (!v) return null;
   // The price miner's median takes in the same feeds as the closes, so older maps' matches are not shown as checks.
-  const ok = v.matched === true && v.by !== "truvian-asx-price";
-  return div(`verify ${ok ? "ok" : v.matched === false ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", v.result || v.method), v.by ? span("mono muted", v.by) : null);
+  const ok = v.matched === true && v.by !== "truvian-asx-price" && !v.sameReader;
+  const said = v.sameReader ? "Read again by the same reader, so not counted" : v.result || v.method;
+  return div(`verify ${ok ? "ok" : v.matched === false ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", said), v.by ? span("mono muted", v.by) : null);
 }
 
 /** One Telegraph call: who answered, how it travelled, how long it took. */

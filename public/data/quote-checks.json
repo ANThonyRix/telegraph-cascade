@@ -3,36 +3,44 @@
  "readAt": "2026-12-27T18:09:59.157Z",
  "checks": {
   "https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf|asx announcement third party service provider cyber incident sydney 10 december 2026 endeavour group limited asx edv endeavour advises that some of its systems are impacted as a result of the woolworths group limited asx wow cyber security incident": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.994Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf|some of its systems are impacted as a result of the woolworths group limited asx wow cyber security incident": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.973Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf|to date there has been no material financial impact on the business": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.985Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf|inghams is partnering closely with woolworths to manage and mitigate the impacts of these disruptions and support continuity of supply to woolworths stores and consumers": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.671Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf|the cyber security incidents recently announced by woolworths group limited asx wow woolworths have caused disruptions to normal ordering and distribution processes impacting ingham s production and supply activities predominantly across australia with limited impacts in new zealand": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.656Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf|the estimated financial impact of the supply chain disruptions on an ebit post aasb 16 basis is between 10 million and 20 million for the 1h27 period ending 26 december 2026": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.645Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf|the key assumptions supporting this estimate include lower sales volumes into woolworths increased levels of wastage and extended weakness in wholesale channel performance while there is minimal impact to new zealand operations": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.678Z"
   },
   "https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf|woolworths is a significant and valued customer of inghams and the company acknowledges woolworths ongoing efforts to respond to these cyber incidents": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "read again by the same reader",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.664Z"
   },
   "https://api.tenders.gov.au/ocds/findById/CN4252151|it software": {
    "result": "re-read and matched"
@@ -105,18 +113,23 @@
   },
   "https://cdn.prod.website-files.com/69411b50da307126bedceb2b/6a8b78f8909c47b86b4e4272_8f6de2a6e99043d52befecadd676e820_2026%20Endeavour%20Group%20Appendix%204E%20and%20Pre%20Financial%20Statements%2024%20August%202026.pdf|key dependencies on woolworths group and other outsourced providers who operate": {
    "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.619Z"
   },
   "https://cloud.google.com/customers/bunnings|bunnings turned to google cloud to launch buddy an agentic shopping assistant": {
    "result": "re-read and matched"
   },
   "https://inghams.com.au/wp-content/uploads/2026/09/2025-Inghams-Annual-Report-For-website-v2.pdf|the renewal of our multi year supply agreement with woolworths": {
    "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.254Z"
   },
   "https://media.bunnings.com.au/api/public/content/3433abe788934918ad7966746b6ccb4d?v=802a2164|bunnings has announced a new technology services partnership with tata consultancy services": {
-   "result": "page not readable",
-   "why": "A PDF, which this reader does not read"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.063Z"
   },
   "https://news.microsoft.com/en-au/2024/12/11/leveraging-ai-to-transform-customer-and-team-experiences-at-wesfarmers/|bunnings kmart and wescef have also enjoyed being early adopters of microsoft 365 copilot": {
    "result": "re-read and matched"
@@ -125,12 +138,14 @@
    "result": "re-read and matched"
   },
   "https://news.microsoft.com/en-au/features/nab-and-microsoft-sign-five-year-multi-cloud-partnership-to-boost-resilience-speed-and-innovation/|nab and microsoft sign five year multi cloud partnership": {
-   "result": "page not readable",
-   "why": "The reader returned only the first 4003 of 6597 characters, without these words"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:28.335Z"
   },
   "https://www.googlecloudpresscorner.com/2026-01-11-Google-Cloud-Brings-Shopping-and-Customer-Service-Together-with-Gemini-Enterprise-for-Customer-Experience|businesses including kroger lowe s and woolworths will be using these agentic capabilities": {
-   "result": "page not readable",
-   "why": "The reader returned only the first 4003 of 11250 characters, without these words"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:29.979Z"
   },
   "https://www.knapp.com/en/newsroom/press/woolworths-and-knapp-set-a-new-benchmark-in-e-grocery-fulfillment/|woolworths and knapp have reached a major milestone in their long standing partnership": {
    "result": "re-read and matched"
@@ -142,16 +157,19 @@
    "result": "re-read and matched"
   },
   "https://www.nationaltribune.com.au/australia-post-inks-deal-with-salesforce-to-support-its-digital-transformation-strategy/|australia post has today announced a new multi year deal with salesforce": {
-   "result": "page not readable",
-   "why": "The reader could not extract this page"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:27.387Z"
   },
   "https://www.nationaltribune.com.au/australia-post-invests-in-future-ready-connectivity-through-new-telstra-agreement/|telstra will provide advanced connectivity solutions across australia post s post offices": {
-   "result": "page not readable",
-   "why": "The reader could not extract this page"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:27.030Z"
   },
   "https://www.nationaltribune.com.au/australia-post-partners-with-adobe-to-elevate-digital-customer-experiences/|australia post has partnered with adobe to strengthen its digital capabilities": {
-   "result": "page not readable",
-   "why": "The reader could not extract this page"
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-27T18:43:27.652Z"
   },
   "https://www.pinelabs.com/media-analyst/pine-labs-extends-five-year-technology-partnership-with-woolworths-group|pine labs powers the technology platform supporting woolworths gift card programs": {
    "result": "re-read and matched"

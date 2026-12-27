@@ -223,7 +223,7 @@ const reread = (f) => {
   return quoted.length > 0 && !f.verification?.failed && quoted.every((e) => e.reread?.result === "re-read and matched");
 };
 export const quoteCounts = (findings = []) => ({
-  verifiedQuotes: findings.filter((f) => f.kind !== "market" && ((f.verification?.matched && /^Independent read/.test(f.verification.method || "")) || reread(f))).length,
+  verifiedQuotes: findings.filter((f) => f.kind !== "market" && ((f.verification?.matched && !f.verification.sameReader && /^Independent read/.test(f.verification.method || "")) || reread(f))).length,
   priceCrossChecks: findings.filter((f) => f.kind === "market" && f.verification?.matched && f.verification.independent).length,
 });
 

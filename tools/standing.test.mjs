@@ -180,5 +180,28 @@ test("Every supplier and customer quote in the saved maps carries a mark", async
   const { checks } = quoteChecks();
   const quotes = supplierQuotes();
   assert.ok(quotes.length > 0);
-  for (const q of quotes) assert.match(checks[quoteKey(q.url, q.quote)]?.result || "", /^(re-read and matched|not found|page not readable)$/);
+  for (const q of quotes) assert.match(checks[quoteKey(q.url, q.quote)]?.result || "", /^(re-read and matched|not found|page not readable|read again by the same reader)$/);
+});
+
+test("A reader that also found a quote is no check on it", async () => {
+  const { withRereads, quoteKey } = await import("../api/_lib/quotes.js");
+  const { quoteCounts } = await import("../public/core.js");
+  const url = "https://example.com/notice.pdf";
+  const checked = { method: "Independent read by zk-docgraph (extraction)", matched: true, by: "zk-docgraph" };
+  const graph = {
+    calls: [{ id: "c1", miner: { slug: "zk-docgraph" } }, { id: "c2", miner: { slug: "other" } }],
+    links: [],
+    findings: [
+      // The reader pulled a longer sentence from the notice, which holds the words another miner quoted.
+      { kind: "effect", callId: "c1", evidence: [{ url, quote: "Some of its systems are impacted by the incident" }] },
+      { kind: "effect", callId: "c2", evidence: [{ url, quote: "systems are impacted" }], verification: checked },
+      { kind: "effect", callId: "c2", evidence: [{ url, quote: "no material impact" }], verification: checked },
+    ],
+  };
+  const data = { reader: "txlens", readAt: "2026-12-27T00:00:00Z", checks: { [quoteKey(url, "systems are impacted")]: { result: "re-read and matched", by: "zk-docgraph" } } };
+  const marked = withRereads(graph, data);
+  assert.equal(marked.findings[1].evidence[0].reread.result, "read again by the same reader");
+  assert.equal(marked.findings[1].verification.sameReader, true);
+  assert.equal(marked.findings[2].verification.sameReader, undefined);
+  assert.equal(quoteCounts(marked.findings).verifiedQuotes, 1);
 });
