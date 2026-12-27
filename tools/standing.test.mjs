@@ -64,3 +64,35 @@ test("Saved maps: affected and possibly exposed counts follow from their finding
     assert.deepEqual(applyStanding(g).nodes, g.nodes, `${id} was saved with its own standings`);
   }
 });
+
+test("Saved maps tie a headline or a share code only to an organisation it actually names", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { hasName, owns } = await import("../api/_lib/entities.js");
+  const dir = new URL("../public/data/cascades/", import.meta.url);
+  const short = (n) => String(n).replace(/\s*\(.*?\)/g, "").replace(/^Department of /i, "").replace(/\s+(group|limited|ltd|holdings|pty|corporation|inc)\b.*$/i, "").trim();
+  for (const file of readdirSync(dir).filter((f) => f !== "index.json")) {
+    const g = JSON.parse(readFileSync(new URL(file, dir), "utf8"));
+    for (const f of g.findings.filter((f) => f.kind === "lead"))
+      for (const id of f.mentions || []) {
+        const name = g.nodes.find((n) => n.id === id).name;
+        assert.ok(hasName(f.statement, short(name)), `${file}: "${f.statement}" does not name ${name}`);
+      }
+    for (const n of g.nodes.filter((n) => n.kind === "organisation" && n.ticker))
+      assert.ok(owns(n.name, n.ticker), `${file}: ${n.ticker} is not ${n.name}'s share code`);
+  }
+});
+
+test("Verified quotes are second reads only; price cross-checks are counted apart", async () => {
+  const { quoteCounts } = await import("../public/core.js");
+  const check = (kind, method, matched = true) => ({ kind, verification: { method, matched } });
+  assert.deepEqual(
+    quoteCounts([
+      check("effect", "Independent read by zk-docgraph (extraction)"),
+      check("demand", "Independent read by zk-docgraph (extraction)", false),
+      check("effect", "Full text of the ASX notice read by zk-docgraph (pdfjs-text-layer)"),
+      check("market", "Close on the last session before the first notice to the latest close"),
+      { kind: "lead" },
+    ]),
+    { verifiedQuotes: 1, priceCrossChecks: 1 },
+  );
+});

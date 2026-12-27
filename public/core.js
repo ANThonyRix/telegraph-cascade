@@ -215,10 +215,18 @@ export function pathTo(graph, target) {
   return chain;
 }
 
+// A verified quote is one a second miner re-read on the page it cites. A share price compared with a second price
+// source is a different check and is counted on its own.
+export const quoteCounts = (findings = []) => ({
+  verifiedQuotes: findings.filter((f) => f.kind !== "market" && f.verification?.matched && /^Independent read/.test(f.verification.method || "")).length,
+  priceCrossChecks: findings.filter((f) => f.kind === "market" && f.verification?.matched).length,
+});
+
 export function stats({ nodes, links, findings = [] }) {
   const count = (fn) => nodes.filter(fn).length;
   const money = nodes.flatMap((n) => n.money || []);
   return {
+    ...quoteCounts(findings),
     nodes: nodes.length,
     links: links.length,
     organisations: count((n) => n.kind === "organisation"),

@@ -27,7 +27,7 @@ import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
 import { INCIDENTS } from "./records.js";
-import { STATUS, stats, strongest, recomputeDepths, applyStanding } from "../../public/core.js";
+import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts } from "../../public/core.js";
 
 const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -1450,7 +1450,7 @@ class Investigation {
     graph.stats.questions = this.questions.length;
     graph.stats.openQuestions = this.questions.filter((q) => q.status === "open").length;
     graph.stats.deferred = this.questions.filter((q) => q.status === "deferred").length;
-    graph.stats.verifiedQuotes = findings.filter((f) => f.verification?.matched).length;
+    Object.assign(graph.stats, quoteCounts(findings));
     graph.version = hash([nodes.map((n) => [n.id, n.status]), links.map((l) => [l.id, l.status]), findings.map((f) => f.key)]).slice(0, 12);
     this.emit("done", { stats: graph.stats, version: graph.version });
     return graph;

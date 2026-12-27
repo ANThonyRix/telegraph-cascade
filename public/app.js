@@ -441,6 +441,7 @@ function liveBrief(g) {
       stat("Quantified", String(s.quantified || 0), "amounts with sources"),
       stat("Verified quotes", String(s.verifiedQuotes ?? 0), "re-read by a second miner"),
     ),
+    s.priceCrossChecks ? el("small", "muted", `${s.priceCrossChecks} share price ${s.priceCrossChecks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
     noneAffected(s),
     statusBar(g),
     seen,
