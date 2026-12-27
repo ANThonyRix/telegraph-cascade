@@ -27,7 +27,7 @@ import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
 import { INCIDENTS } from "./records.js";
-import { STATUS, stats, strongest, recomputeDepths } from "../../public/core.js";
+import { STATUS, stats, strongest, recomputeDepths, applyStanding } from "../../public/core.js";
 
 const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -1427,6 +1427,7 @@ class Investigation {
     }
     const links = [...this.links.values()];
     const findings = this.findings;
+    const standing = applyStanding({ nodes, links: [...this.links.values()], findings: this.findings });
     const graph = {
       schema: "cascade/1",
       incidentId: this.seed.id,
@@ -1435,8 +1436,8 @@ class Investigation {
       generatedAt: new Date().toISOString(),
       durationMs: Date.now() - this.started,
       limits: this.limits,
-      nodes,
-      links,
+      nodes: standing.nodes,
+      links: standing.links,
       findings,
       questions: this.questions,
       calls: this.calls,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Positions for cascade nodes in two layouts that share one coordinate space:
 //   geo    headquarters on the map of Australia; overseas headquarters on a ring by bearing from the origin;
 //          nodes without a recorded location orbit the organisation that links them (styled as unplaced).
@@ -16,10 +17,14 @@ function bearing(lat1, lon1, lat2, lon2) {
 }
 const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
+// Possible exposure: one link from the origin by default, all of it or none when the switch says so.
+const shown = (n, exposure) => n.standing !== "possible" || (exposure == null ? (n.linkSteps ?? 1) <= 1 : exposure);
+const ringOf = (n) => n.depth ?? n.linkSteps ?? 99;
+
 export function parentsOf(graph) {
   const origin = graph.nodes.find((n) => n.depth === 0);
   const parent = new Map();
-  const depth = new Map(graph.nodes.map((n) => [n.id, n.depth ?? 99]));
+  const depth = new Map(graph.nodes.map((n) => [n.id, ringOf(n)]));
   for (const l of graph.links) {
     if (l.kind === "infrastructure") continue;
     const [a, b] = (depth.get(l.from) ?? 99) <= (depth.get(l.to) ?? 99) ? [l.from, l.to] : [l.to, l.from];
@@ -28,7 +33,7 @@ export function parentsOf(graph) {
   return parent;
 }
 
-export function geoLayout(graph, { showProviders = false } = {}) {
+export function geoLayout(graph, { showProviders = false, exposure = null } = {}) {
   const pos = new Map();
   const origin = graph.nodes.find((n) => n.depth === 0);
   const o = origin?.place?.lat != null ? origin.place : { lat: -33.87, lon: 151.21 };
@@ -42,6 +47,7 @@ export function geoLayout(graph, { showProviders = false } = {}) {
       continue;
     }
     if (n.kind === "provider" && !showProviders) continue;
+    if (!shown(n, exposure)) continue;
     if (n.kind === "provider") intl.push(n);
     else if (n.kind === "market" || n.kind === "sector") orbiting.push(n);
     else if (p?.lat != null && p.country === "Australia") pos.set(n.id, { xy: project(p.lon, p.lat), placed: true });
@@ -109,16 +115,17 @@ function relax(pos, graph, iterations = 90) {
   }
 }
 
-export function ringLayout(graph, { showProviders = false } = {}) {
+export function ringLayout(graph, { showProviders = false, exposure = null } = {}) {
   const pos = new Map();
   const parent = parentsOf(graph);
   const children = new Map();
-  const nodes = graph.nodes.filter((n) => n.kind !== "provider" || showProviders || n.depth === 0);
+  const nodes = graph.nodes.filter((n) => (n.kind !== "provider" || showProviders || n.depth === 0) && shown(n, exposure));
+  const visible = new Set(nodes.map((n) => n.id));
   const origin = nodes.find((n) => n.depth === 0);
   if (!origin) return pos;
   for (const n of nodes) {
     if (n === origin) continue;
-    const p = n.kind === "provider" ? origin.id : parent.get(n.id) || origin.id;
+    const p = n.kind !== "provider" && visible.has(parent.get(n.id)) ? parent.get(n.id) : origin.id;
     if (!children.has(p)) children.set(p, []);
     children.get(p).push(n);
   }
@@ -132,7 +139,7 @@ export function ringLayout(graph, { showProviders = false } = {}) {
     return v;
   };
   count(origin.id);
-  const maxDepth = Math.max(1, ...nodes.map((n) => (n.kind === "provider" ? 0 : n.depth ?? 1)));
+  const maxDepth = Math.max(1, ...nodes.map((n) => (n.kind === "provider" ? 0 : n.depth ?? n.linkSteps ?? 1)));
   const step = Math.min(118, 330 / maxDepth);
   pos.set(origin.id, { xy: [...CENTER], placed: true });
   const place = (id, a0, a1, d, seen = new Set()) => {
@@ -143,7 +150,7 @@ export function ringLayout(graph, { showProviders = false } = {}) {
     for (const k of kids) {
       const span = ((a1 - a0) * (leaves.get(k.id) || 1)) / Math.max(1, leaves.get(id) || 1);
       const mid = a + span / 2;
-      const depth = k.kind === "provider" ? maxDepth + 1 : Math.max(d + 1, k.depth ?? d + 1);
+      const depth = k.kind === "provider" ? maxDepth + 1 : Math.max(d + 1, k.depth ?? k.linkSteps ?? d + 1);
       const r = 40 + step * depth;
       pos.set(k.id, { xy: [CENTER[0] + r * 1.18 * Math.cos(mid), CENTER[1] + r * 0.92 * Math.sin(mid)], placed: true, ring: depth });
       place(k.id, a, a + span, depth, seen);

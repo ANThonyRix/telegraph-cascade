@@ -43,7 +43,9 @@ The Woolworths cascade, from saved live runs: Woolworths' $180M sales impact (it
 | Observed | Market data or public DNS when read | Square or diamond |
 | Simulation | Detonate only, always labelled | Violet, banner on the map |
 
-Colour shows the order of consequence (origin, 1st, 2nd, 3rd, 4th+). Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. A loss at one organisation is never counted as a gain at another, a shared provider is exposure rather than evidence of a common attack, and probabilities are shown only where a scored model exists (Forecast scores). Everything else says "not estimated".
+Colour shows the order of consequence (origin, 1st, 2nd, 3rd, 4th+).
+
+An organisation is counted as **affected** only when a source says it was affected (or gained) and ties that to the incident or to an organisation already counted: its own announcement, another company's disclosure, a news report (shown as reported, unverified) or a named estimate with a figure. A supplier or customer link, a shared provider, a share price move or a headline naming both is **possible exposure**: drawn faint and dashed, counted separately, with no order number. The API and MCP give each organisation `standing` (`consequence` or `possible`), `depth` for consequences and `linkSteps` for the rest. Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. A loss at one organisation is never counted as a gain at another, a shared provider is exposure rather than evidence of a common attack, and probabilities are shown only where a scored model exists (Forecast scores). Everything else says "not estimated".
 
 ## Modes
 
@@ -130,7 +132,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 
 ## Limits
 
-- Depth follows documented evidence. Today the dependency miner holds 40 public links, so most cascades stop at two or three orders. Frontier nodes say so and the open questions are listed.
+- Order follows evidence of effect, not supplier links, so several saved maps show no confirmed consequences yet. Today the dependency miner holds 40 public links, so most chains of possible exposure stop at two or three links. Frontier nodes say so and the open questions are listed.
 - Investor reaction uses public daily closes until a Telegraph miner serves ASX price history. Calls say "public data, not via Telegraph".
 - Headquarters come from Wikidata and place a node on the map; they are not evidence of where an effect happened. Region shading comes only from the organisation's own notices.
 - Regulator duties need contract terms or facts the obligations miner can match; without them nothing is shown.

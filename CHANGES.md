@@ -14,10 +14,12 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/signals.js`, `api/_lib/signals.js`, `api/detonate.js`, `vercel.json` | Caching; the daily job does nothing without storage on Vercel |
 | `public/data/cascades/au-nab-settlement.json`, `public/data/cascades/index.json` | NAB map rebuilt with whole-word matching |
 | `tools/cascade.test.mjs`, `tools/signals.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh` | Tests for the above |
+| `public/core.js`, `api/_lib/cascade.js`, `api/cascade.js`, `api/mcp.js`, `api/_lib/footprint.js`, `public/app.js`, `public/stage.js`, `public/layout.js`, `public/panels.js`, `public/styles.css` | Affected and possibly exposed are separated: a supplier or customer link alone is not a consequence |
+| `public/data/cascades/*.json` | Standings and counts recomputed from the findings already saved; nothing new was asked or added |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files
 
-`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`.
+`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `tools/standing.test.mjs`, `tools/apply_standing.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`.
 
 `LICENSE` and `NOTICE` are unchanged.

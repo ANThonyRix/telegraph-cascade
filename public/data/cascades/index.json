@@ -30,7 +30,9 @@
     "questions": 10,
     "openQuestions": 0,
     "deferred": 0,
-    "verifiedQuotes": 2
+    "verifiedQuotes": 2,
+    "affected": 0,
+    "possible": 0
    }
   },
   {
@@ -65,7 +67,9 @@
     "questions": 43,
     "openQuestions": 12,
     "deferred": 0,
-    "verifiedQuotes": 3
+    "verifiedQuotes": 3,
+    "affected": 0,
+    "possible": 12
    }
   },
   {
@@ -96,7 +100,9 @@
     "questions": 7,
     "openQuestions": 0,
     "deferred": 0,
-    "verifiedQuotes": 0
+    "verifiedQuotes": 0,
+    "affected": 4,
+    "possible": 0
    }
   },
   {
@@ -131,7 +137,9 @@
     "questions": 33,
     "openQuestions": 6,
     "deferred": 0,
-    "verifiedQuotes": 4
+    "verifiedQuotes": 4,
+    "affected": 0,
+    "possible": 6
    }
   },
   {
@@ -166,7 +174,9 @@
     "questions": 52,
     "openQuestions": 19,
     "deferred": 0,
-    "verifiedQuotes": 2
+    "verifiedQuotes": 2,
+    "affected": 0,
+    "possible": 19
    }
   },
   {
@@ -200,7 +210,9 @@
     "questions": 30,
     "openQuestions": 9,
     "deferred": 0,
-    "verifiedQuotes": 2
+    "verifiedQuotes": 2,
+    "affected": 0,
+    "possible": 7
    }
   },
   {
@@ -233,7 +245,9 @@
     "questions": 9,
     "openQuestions": 0,
     "deferred": 0,
-    "verifiedQuotes": 1
+    "verifiedQuotes": 1,
+    "affected": 0,
+    "possible": 0
    }
   },
   {
@@ -267,7 +281,9 @@
     "questions": 53,
     "openQuestions": 13,
     "deferred": 0,
-    "verifiedQuotes": 14
+    "verifiedQuotes": 14,
+    "affected": 5,
+    "possible": 9
    }
   },
   {
@@ -298,7 +314,9 @@
     "questions": 9,
     "openQuestions": 0,
     "deferred": 0,
-    "verifiedQuotes": 0
+    "verifiedQuotes": 0,
+    "affected": 23,
+    "possible": 0
    }
   }
  ]

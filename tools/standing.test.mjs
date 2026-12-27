@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+// Added in the community continuation, December 2026. See CHANGES.md.
+// Affected or only related: a supplier link, a headline or a share price is not an effect.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { applyStanding, projectAsOf } from "../public/core.js";
+
+const org = (id, extra = {}) => ({ id, name: id, kind: "organisation", status: "documented", depth: null, firstSeen: "2026-01-01", ...extra });
+const link = (from, to, extra = {}) => ({ id: `${from}>${to}`, from, to, kind: "dependency", status: "documented", relation: "supplies", firstSeen: "2026-01-01", findingIds: [], ...extra });
+const fact = (id, kind, subject, extra = {}) => ({ id, kind, subject, object: "o", status: "confirmed", publishedAt: "2026-01-05", statement: "supplies", evidence: [], ...extra });
+const graph = (findings) => ({
+  nodes: [org("o", { depth: 0, status: "origin" }), org("a"), org("b")],
+  links: [link("o", "a", { findingIds: ["f0"] }), link("a", "b")],
+  findings,
+  questions: [],
+});
+const node = (g, id) => applyStanding(g).nodes.find((n) => n.id === id);
+
+test("Documented links alone are possible exposure with no order number", () => {
+  const g = graph([fact("f1", "dependency", "a"), fact("f2", "lead", "a"), fact("f3", "market", "a")]);
+  assert.deepEqual([node(g, "a").standing, node(g, "a").depth, node(g, "a").linkSteps], ["possible", null, 1]);
+  assert.deepEqual([node(g, "b").standing, node(g, "b").depth, node(g, "b").linkSteps], ["possible", null, 2]);
+});
+
+test("A source tying an organisation to the incident makes it 1st order, even if it is a supplier's supplier", () => {
+  const g = graph([fact("f1", "effect", "b", { status: "reported" })]);
+  assert.deepEqual([node(g, "b").standing, node(g, "b").depth], ["consequence", 1]);
+  assert.equal(node(g, "a").standing, "possible");
+});
+
+test("Order counts steps between consequences only", () => {
+  const g = graph([fact("f1", "effect", "a"), fact("f2", "effect", "b", { object: "a" })]);
+  assert.equal(node(g, "b").depth, 2);
+  assert.equal(node(graph([fact("f2", "effect", "b", { object: "a" })]), "b").standing, "possible");
+});
+
+test("A failed quote check, or a beneficiary with no figure, is not evidence of an effect", () => {
+  assert.equal(node(graph([fact("f1", "effect", "a", { verification: { failed: true } })]), "a").standing, "possible");
+  assert.equal(node(graph([fact("f1", "demand", "a")]), "a").standing, "possible");
+  assert.equal(node(graph([fact("f1", "demand", "a", { amount: { low: 5, high: 5 } })]), "a").standing, "consequence");
+});
+
+test("Replay uses only what was published by the chosen day", () => {
+  const g = graph([fact("f0", "dependency", "a", { publishedAt: "2026-01-02" }), fact("f1", "effect", "a")]);
+  const on = (day) => projectAsOf(g, day).nodes.find((n) => n.id === "a");
+  assert.equal(on("2026-01-03").standing, "possible");
+  assert.equal(on("2026-01-05").standing, "consequence");
+});
+
+test("Saved maps: affected and possibly exposed counts follow from their findings", () => {
+  const expected = {
+    "au-yotpo-retail": [23, 0],
+    "au-woolworths-dc": [5, 9],
+    "au-bazaarvoice-retail": [4, 0],
+    "au-home-affairs": [0, 19],
+    "au-auspost-edi": [0, 12],
+    "au-nab-settlement": [0, 7],
+    "au-bunnings-trade": [0, 6],
+  };
+  for (const [id, [affected, possible]] of Object.entries(expected)) {
+    const g = JSON.parse(fs.readFileSync(new URL(`../public/data/cascades/${id}.json`, import.meta.url), "utf8"));
+    assert.deepEqual([g.stats.affected, g.stats.possible], [affected, possible], id);
+    assert.deepEqual(applyStanding(g).nodes, g.nodes, `${id} was saved with its own standings`);
+  }
+});

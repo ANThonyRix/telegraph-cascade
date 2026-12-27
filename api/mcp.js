@@ -33,14 +33,16 @@ function summary(g) {
       name: n.name,
       kind: n.kind,
       status: n.status,
+      standing: n.standing || null,
       depth: n.depth,
+      linkSteps: n.linkSteps ?? null,
       industry: n.industry || null,
       ticker: n.ticker || null,
       place: n.place ? { city: n.place.city, country: n.place.country, region: n.place.region } : null,
       money: (n.money || []).map((m) => ({ low: m.low, high: m.high, sign: m.sign, measure: m.measure, basis: m.basis, estimatedBy: m.estimatedBy, source: m.evidence?.url })),
       open: n.open,
     })),
-    links: g.links.map((l) => ({ from: l.from, to: l.to, kind: l.kind, status: l.status, relation: l.relation, firstSeen: l.firstSeen })),
+    links: g.links.map((l) => ({ from: l.from, to: l.to, kind: l.kind, status: l.status, standing: l.standing || null, relation: l.relation, firstSeen: l.firstSeen })),
     findings: g.findings
       .filter((f) => f.kind !== "lead")
       .slice(0, 80)
@@ -51,7 +53,7 @@ function summary(g) {
 
 const TOOLS = [
   ["cascade_list_incidents", "List tracked Australian cyber incidents with their latest cascade version and size, plus newly discovered candidates.", {}],
-  ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, depth, evidence, money and open questions. as_of returns only what was published by that date.", { ...id, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
+  ["cascade_get_cascade", "Get one incident's consequence cascade: organisations, sectors, regulators, markets and providers with status, standing (consequence: a source says it was affected; possible: only a documented relationship), depth (consequences only), linkSteps, evidence, money and open questions. as_of returns only what was published by that date.", { ...id, as_of: { type: "string", description: "YYYY-MM-DD" }, detail: { type: "string", enum: ["summary", "full"] } }, ["incidentId"]],
   ["cascade_trace", "The chain of evidenced links from an incident's origin to one node, for example a supplier you depend on.", { ...id, nodeId: str }, ["incidentId", "nodeId"]],
   ["cascade_history", "Versions of a cascade and what changed between them. Earlier versions are kept.", id, ["incidentId"]],
   ["cascade_run_investigation", "Run the autonomous investigation now (miners are asked through Telegraph when the server has a Telegraph key, otherwise at the miner's own endpoint) and return the new version and what changed. Takes up to a minute.", id, ["incidentId"]],

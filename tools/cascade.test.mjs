@@ -136,7 +136,10 @@ test("One incident grows into a multi-order cascade, each step on evidence", asy
   assert.equal(beta.depth, 1);
   assert.ok(["confirmed", "estimated"].includes(beta.status), beta.status);
   assert.deepEqual([beta.money[0].low, beta.money[0].high], [2, 4]);
-  assert.equal(by("Gamma Retail").depth, 2, "dependencies are followed from the far end of each chain");
+  assert.equal(by("Gamma Retail").linkSteps, 2, "dependencies are followed from the far end of each chain");
+  assert.equal(by("Gamma Retail").depth, null, "a documented dependency has no order number");
+  assert.equal(by("Gamma Retail").standing, "possible");
+  assert.equal(beta.standing, "consequence");
   assert.equal(by("Gamma Retail").status, "documented");
   const growers = g.nodes.find((n) => n.kind === "sector" && n.name === "Growers");
   assert.ok(growers && growers.depth === 2 && growers.status === "stated", "a company's own notice extends the chain");

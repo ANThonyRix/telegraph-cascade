@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
 import { STATUS, KINDS, pathTo, audM, range } from "./core.js";
@@ -104,10 +105,10 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
   const money = (n.money || []).filter((m) => m.low != null || m.measure);
   const head = div(
     "insp-head",
-    div("row", span("eyebrow", `${KINDS[n.kind] || n.kind} · ${order(n.depth)}`), btn("icon-btn", "Close", onClose, icon("x", 16))),
+    div("row", span("eyebrow", `${KINDS[n.kind] || n.kind} · ${n.standing === "possible" ? "Possible exposure" : order(n.depth)}`), btn("icon-btn", "Close", onClose, icon("x", 16))),
     el("h1", "", n.name),
-    div("row wrap", badge(n.status), n.ticker ? chip(`ASX: ${n.ticker}`) : null, n.industry ? chip(n.industry) : null),
-    el("p", "muted", STATUS[n.status]?.label ? explain(n) : ""),
+    div("row wrap", n.standing === "possible" ? chip("Possible exposure") : badge(n.status), n.ticker ? chip(`ASX: ${n.ticker}`) : null, n.industry ? chip(n.industry) : null),
+    el("p", "muted", n.standing === "possible" ? whyPossible(graph, n) : STATUS[n.status]?.label ? explain(n) : ""),
   );
   const where = n.place
     ? el("small", "muted", `${[n.place.city, n.place.country].filter(Boolean).join(", ") || "Location not recorded"} · ${n.place.basis || "Headquarters"}`)
@@ -150,6 +151,12 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
     qs.length ? section(`Questions investigated · ${qs.length}`, ...qs.map((q) => questionRow(q, callsBy))) : null,
     n.open?.length ? section("Unknowns", ...n.open.map((o) => div("unknown", icon("question", 14), span("", o)))) : null,
   );
+}
+
+function whyPossible(graph, n) {
+  if ((n.tags || []).includes("possible beneficiary")) return "Named as a possible beneficiary. No figure has been published, so it is not counted as affected.";
+  const link = graph.links.find((l) => (l.from === n.id || l.to === n.id) && l.kind !== "infrastructure");
+  return `${link ? link.relation.replace(/\.$/, "") + ". " : ""}No source says this incident reached it.`;
 }
 
 function explain(n) {

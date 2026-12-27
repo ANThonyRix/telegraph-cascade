@@ -86,15 +86,17 @@ export function projectAsOf(graph, date) {
       };
     });
   const depths = recomputeDepths(nodes, links);
+  // The same rule as the live map, on what had been published by this day.
+  const seen = applyStanding({ nodes: nodes.map((n) => ({ ...n, depth: depths.get(n.id) ?? n.depth })), links, findings });
   return {
     ...graph,
     asOf: date,
-    nodes: nodes.map((n) => ({ ...n, depth: depths.get(n.id) ?? n.depth })),
-    links,
+    nodes: seen.nodes,
+    links: seen.links,
     findings,
     questions,
     calls: (graph.calls || []).filter((c) => asked.has(c.id)),
-    stats: stats({ nodes, links, findings }),
+    stats: stats({ nodes: seen.nodes, links: seen.links, findings }),
   };
 }
 
@@ -139,6 +141,53 @@ export function recomputeDepths(nodes, links) {
   return depth;
 }
 
+/**
+ * Affected, or only related. A consequence needs a source saying the organisation was affected (or gained), and
+ * tying that to the incident or to an organisation already counted. Anything else is possible exposure: it has no
+ * order number, only the number of links between it and the origin.
+ */
+export function applyStanding({ nodes, links, findings = [] }) {
+  const origin = nodes.find((n) => n.depth === 0);
+  if (!origin) return { nodes, links };
+  const counts = (n) => n.id !== origin.id && (n.kind === "organisation" || n.kind === "sector");
+  const money = new Set(nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null).map((m) => m.findingId)));
+  // Evidence of an effect: an effect a source states, or a published figure. A failed quote check is neither.
+  const ties = new Map();
+  for (const f of findings) {
+    if (f.verification?.failed || f.status === "unaffected") continue;
+    if (f.kind !== "effect" && !(f.kind === "demand" && (f.amount?.low != null || money.has(f.id)))) continue;
+    if (!ties.has(f.subject)) ties.set(f.subject, []);
+    ties.get(f.subject).push(f.object || origin.id);
+  }
+  const order = new Map([[origin.id, 0]]);
+  for (let step = 1, grew = true; grew; step++) {
+    grew = false;
+    for (const n of nodes)
+      if (!order.has(n.id) && counts(n) && (ties.get(n.id) || []).some((from) => order.get(from) === step - 1)) {
+        order.set(n.id, step);
+        grew = true;
+      }
+  }
+  const steps = recomputeDepths(nodes, links.filter((l) => l.kind !== "infrastructure"));
+  const out = nodes.map((n) => {
+    const { standing, linkSteps, ...rest } = n;
+    if (n.id === origin.id) return { ...rest, standing: "consequence" };
+    if (!counts(n)) return rest;
+    if (order.has(n.id)) return { ...rest, standing: "consequence", depth: order.get(n.id) };
+    return { ...rest, standing: "possible", depth: null, linkSteps: steps.get(n.id) ?? null };
+  });
+  const byId = new Map(out.map((n) => [n.id, n]));
+  return {
+    nodes: out,
+    links: links.map((l) => {
+      if (l.kind === "infrastructure") return l;
+      const ends = [byId.get(l.from), byId.get(l.to)];
+      const possible = ends.some((n) => n?.standing === "possible");
+      return { ...l, standing: possible ? "possible" : "consequence", depth: possible ? null : Math.max(...ends.map((n) => n?.depth ?? 0)) };
+    }),
+  };
+}
+
 /** Shortest chain of links from the origin to a node, for "how does this reach me". */
 export function pathTo(graph, target) {
   const origin = graph.nodes.find((n) => n.depth === 0)?.id;
@@ -173,6 +222,8 @@ export function stats({ nodes, links, findings = [] }) {
     nodes: nodes.length,
     links: links.length,
     organisations: count((n) => n.kind === "organisation"),
+    affected: count((n) => n.standing === "consequence" && n.depth > 0),
+    possible: count((n) => n.standing === "possible"),
     sectors: count((n) => n.kind === "sector"),
     providers: count((n) => n.kind === "provider"),
     depth: Math.max(0, ...nodes.map((n) => n.depth || 0)),

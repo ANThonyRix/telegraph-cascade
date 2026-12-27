@@ -8,7 +8,7 @@
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { latest, save, version, candidates, summarise, summaryOf, sharedHistory } from "./_lib/store.js";
 import { seedFromCandidate } from "./_lib/discover.js";
-import { projectAsOf, pathTo } from "../public/core.js";
+import { projectAsOf, applyStanding, stats, pathTo } from "../public/core.js";
 import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
@@ -73,7 +73,10 @@ export async function index() {
 export async function getCascade(id, { asOf = null, at = null } = {}) {
   const g = at ? await version(id, at) : await latest(id);
   if (!g) return null;
-  return asOf ? projectAsOf(g, asOf) : g;
+  if (asOf) return projectAsOf(g, asOf);
+  // Maps stored before standings existed get them from their own findings when read.
+  const seen = applyStanding(g);
+  return { ...g, ...seen, stats: { ...g.stats, ...stats({ ...seen, findings: g.findings }) } };
 }
 
 export default async function handler(req, res) {

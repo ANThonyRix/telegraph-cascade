@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// Changed in the community continuation, December 2026. See CHANGES.md.
 // My Footprint: how consequences could reach an organisation that has no relationship with the original incident.
 // Four routes, each with its evidence: a named supplier or customer appears in a cascade; the organisation's domain
 // shares a provider with organisations in a cascade (public DNS, through Telegraph); it operates in a region or
@@ -117,9 +118,9 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
         viaName: hit.name,
         route: suppliers.includes(name) ? "supplier" : "customer",
         status: hit.status,
-        depth: (hit.depth ?? 0) + 1,
+        depth: (hit.depth ?? hit.linkSteps ?? 0) + 1,
         chain: (chain || []).map((l) => ({ from: l.from, to: l.to, relation: l.relation, status: l.status })),
-        statement: `${hit.name}, which you named as a ${suppliers.includes(name) ? "supplier" : "customer"}, is ${hit.depth === 0 ? "the origin" : `${hit.depth} step(s) from the origin`} of the ${g.seed.name} cascade (${hit.status}).`,
+        statement: `${hit.name}, which you named as a ${suppliers.includes(name) ? "supplier" : "customer"}, is ${hit.depth === 0 ? "the origin of" : hit.standing === "possible" ? "only possibly exposed (no source says the incident reached it) in" : `${hit.depth} step(s) from the origin of`} the ${g.seed.name} cascade (${hit.status}).`,
       });
     }
   }
@@ -128,7 +129,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     const peers = [];
     for (const g of cascades)
       for (const n of g.nodes)
-        if (n.kind === "organisation" && n.domain && n.depth != null && n.depth <= 1 && !peers.some((p) => p.domain === n.domain))
+        if (n.kind === "organisation" && n.domain && (n.depth ?? n.linkSteps ?? 99) <= 1 && !peers.some((p) => p.domain === n.domain))
           peers.push({ domain: n.domain, node: n, incidentId: g.incidentId, origin: g.seed.name });
     const picked = peers.slice(0, 10);
     const batches = [picked.slice(0, 5), picked.slice(5, 10)].filter((b) => b.length);
@@ -154,8 +155,8 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
           route: "shared provider",
           provider: u.provider,
           status: "observed",
-          depth: (peer.node.depth ?? 0) + 2,
-          statement: `You and ${peer.node.name} (${peer.node.depth === 0 ? "origin" : "step " + peer.node.depth}) both use ${u.provider} for ${u.services.join(", ")}. A shared provider is exposure, not evidence of a common attack.`,
+          depth: (peer.node.depth ?? peer.node.linkSteps ?? 0) + 2,
+          statement: `You and ${peer.node.name} (${peer.node.depth === 0 ? "origin" : peer.node.standing === "possible" ? "possible exposure" : "step " + peer.node.depth}) both use ${u.provider} for ${u.services.join(", ")}. A shared provider is exposure, not evidence of a common attack.`,
           callId: r.provenance.id,
         });
       }
@@ -169,7 +170,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
     const overlap = [...wantedStates].filter((s) => regions.has(s) || (s === "QLD" && regions.has("SEQ")));
     if (overlap.length)
       routes.push({ incidentId: g.incidentId, origin: g.seed.name, route: "region", status: "confirmed", depth: 1, regions: overlap, statement: `${g.seed.name} named ${overlap.join(", ")} among affected areas in its own notices.` });
-    const inds = [...new Set(g.nodes.filter((n) => n.industry && n.depth != null).map((n) => n.industry))].filter((i) => wantedInd.has(plain(i)));
+    const inds = [...new Set(g.nodes.filter((n) => n.industry && (n.depth ?? n.linkSteps) != null).map((n) => n.industry))].filter((i) => wantedInd.has(plain(i)));
     if (inds.length)
       routes.push({ incidentId: g.incidentId, origin: g.seed.name, route: "industry", status: "documented", depth: 2, industries: inds, statement: `Organisations in ${inds.join(", ")} appear in the ${g.seed.name} cascade.` });
   }

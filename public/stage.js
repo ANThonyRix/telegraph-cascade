@@ -48,7 +48,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     linkEls = new Map(),
     selected = null,
     view = { x: 0, y: 0, k: 1 },
-    layers = { infrastructure: false, labels: true, money: false, flow: true, names: false };
+    layers = { infrastructure: false, labels: true, money: false, flow: true, names: false, exposure: null };
 
   // ---------- view transform ----------
   // Glyphs, labels and line widths are sized in screen pixels: divide out both the zoom and the viewBox scale.
@@ -226,11 +226,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
   function drawNode(n) {
     const g = svg("g", {
-      class: `node k-${n.kind} s-${n.status} o-${order(n)}${n.depth === 0 ? " origin" : ""}`,
+      class: `node k-${n.kind} s-${n.status} o-${order(n)}${n.depth === 0 ? " origin" : ""}${n.standing === "possible" ? " possible" : ""}`,
       tabindex: "0",
       role: "button",
       "data-id": n.id,
-      "aria-label": `${n.name}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.depth != null ? `Order ${n.depth}` : "Infrastructure"}. ${n.status}.`,
+      "aria-label": `${n.name}. ${n.kind}. ${n.depth === 0 ? "Origin" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? `Order ${n.depth}` : "Infrastructure"}. ${n.status}.`,
     });
     const glyph = svg("g", { class: "glyph" });
     const r = radius(n);
@@ -277,7 +277,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const d = linkPath(l);
     if (!d) return null;
     const ord = Math.min(4, Math.max(1, depthOf(l)));
-    const g = svg("g", { class: `link k-${l.kind} s-${l.status} o-${l.kind === "infrastructure" ? "x" : ord}`, "data-id": l.id });
+    const g = svg("g", { class: `link k-${l.kind} s-${l.status} o-${l.kind === "infrastructure" ? "x" : ord}${l.standing === "possible" ? " possible" : ""}`, "data-id": l.id });
     const width = l.money?.low ? Math.min(9, 1.6 + Math.sqrt(l.money.low) * 0.35) : null;
     g.append(
       svg("path", { d, class: "hit" }),
@@ -314,7 +314,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     graph = g;
     banner.hidden = !simulation;
     root.classList.toggle("simulation", simulation);
-    pos = (layout === "geo" ? geoLayout : ringLayout)(g, { showProviders: layers.infrastructure });
+    pos = (layout === "geo" ? geoLayout : ringLayout)(g, { showProviders: layers.infrastructure, exposure: layers.exposure });
     const depthOf = (l) => Math.max(g.nodes.find((n) => n.id === l.from)?.depth ?? 0, g.nodes.find((n) => n.id === l.to)?.depth ?? 0);
     const keepNodes = new Set();
     const prevNodes = nodeEls;
@@ -324,10 +324,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       if (!pos.has(n.id)) continue;
       keepNodes.add(n.id);
       let e = prevNodes.get(n.id);
-      if (!e || redraw || e.dataset.status !== n.status || e.dataset.kind !== n.kind || firstDraw) {
+      if (!e || redraw || e.dataset.status !== n.status || e.dataset.kind !== n.kind || e.dataset.standing !== (n.standing || "") || firstDraw) {
         const fresh = drawNode(n);
         fresh.dataset.status = n.status;
         fresh.dataset.kind = n.kind;
+        fresh.dataset.standing = n.standing || "";
         if (e) e.replaceWith(fresh);
         else incoming.push([n, fresh]);
         if (e && !firstDraw && !redraw) fresh.classList.add("changed");
@@ -346,10 +347,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     for (const l of g.links) {
       if (!pos.has(l.from) || !pos.has(l.to)) continue;
       let e = prevLinks.get(l.id);
-      if (!e || redraw || e.dataset.status !== l.status || firstDraw) {
+      if (!e || redraw || e.dataset.status !== l.status || e.dataset.standing !== (l.standing || "") || firstDraw) {
         const fresh = drawLink(l, depthOf);
         if (!fresh) continue;
         fresh.dataset.status = l.status;
+        fresh.dataset.standing = l.standing || "";
         if (e) e.replaceWith(fresh);
         else links.append(fresh);
         e = fresh;
@@ -503,7 +505,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const from = new Map([...pos].map(([k, v]) => [k, [...v.xy]]));
     layout = next;
     root.dataset.layout = next;
-    const target = (next === "geo" ? geoLayout : ringLayout)(graph, { showProviders: layers.infrastructure });
+    const target = (next === "geo" ? geoLayout : ringLayout)(graph, { showProviders: layers.infrastructure, exposure: layers.exposure });
     const t0 = performance.now(),
       ms = reduced() ? 0 : 850;
     const frame = (now) => {
@@ -555,7 +557,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     layers[name] = on;
     root.classList.toggle(`layer-${name}`, on);
     if (name === "names") declutter();
-    if (name === "infrastructure" && graph) render(graph, { reveal: false, fitView: false });
+    if ((name === "infrastructure" || name === "exposure") && graph) render(graph, { reveal: false, fitView: false });
   }
   function pulseNode(id) {
     const e = nodeEls.get(id);

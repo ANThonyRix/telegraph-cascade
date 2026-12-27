@@ -5,7 +5,7 @@
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -191,9 +191,16 @@ function mapUi() {
     b.setAttribute("aria-pressed", String(!!stage.layers[name]));
     return b;
   };
+  const possible = ((state.route === "detonate" ? state.detonate.result : current())?.nodes || []).filter((n) => n.standing === "possible");
+  const allShown = stage.layers.exposure === true || (stage.layers.exposure == null && possible.every((n) => (n.linkSteps ?? 1) <= 1));
+  const exposure = btn("tool", `Show possible exposure (${possible.length})`, () => {
+    stage.setLayer("exposure", !allShown);
+    mapUi();
+  }, icon("question", 15), span("", `Show possible exposure (${possible.length})`));
+  exposure.setAttribute("aria-pressed", String(allShown));
   ui.replaceChildren(
     div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
-    div("tool-group", layout, layerBtn("infrastructure", "Providers", "cloud")),
+    div("tool-group", layout, layerBtn("infrastructure", "Providers", "cloud"), ...(possible.length ? [exposure] : [])),
     legend(),
   );
 }
@@ -204,7 +211,7 @@ function legend() {
   const box = details(
     "Key",
     div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
-    div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-simulated", "Simulation")),
+    div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-possible", "Possible exposure: relationship only"), item("st-simulated", "Simulation")),
     div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not recorded")),
     el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes."),
   );
@@ -281,7 +288,7 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
 }
 function scenarioKeep(g) {
   if (state.route !== "live" || state.scenario === "worst") return null;
-  const keep = new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (state.scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
+  const keep = new Set(g.nodes.filter((n) => n.standing !== "possible").filter((n) => n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (state.scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
   return keep;
 }
 function applyDim(g) {
@@ -292,6 +299,11 @@ function applyDim(g) {
 
 function select(id, { focus = true } = {}) {
   state.selected = id;
+  const picked = current()?.nodes.find((n) => n.id === id);
+  if (picked?.standing === "possible" && (picked.linkSteps ?? 1) > 1 && stage.layers.exposure !== true) {
+    stage.setLayer("exposure", true);
+    mapUi();
+  }
   const u = new URL(location.href);
   if (id) u.searchParams.set("node", id);
   else u.searchParams.delete("node");
@@ -329,7 +341,7 @@ function incidentList() {
         const meta = incidentMeta(i.id) || i;
         const s = i.stats || {};
         const ico = i.discovered ? "spark" : meta.icon || "cloud";
-        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.organisations ?? s.nodes}`), el("small", "", "orgs"), span("", `${s.depth}`), el("small", "", "deep")) : null);
+        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.affected != null ? s.affected + 1 : s.organisations ?? s.nodes}`), el("small", "", "orgs"), span("", `${s.depth}`), el("small", "", "deep")) : null);
         a.className = "case";
         a.dataset.route = state.route === "replay" || state.route === "money" ? state.route : "live";
         a.dataset.id = i.id;
@@ -417,11 +429,12 @@ function liveBrief(g) {
     meta.summary ? el("p", "summary", meta.summary) : null,
     div(
       "stats",
-      stat("Organisations", String(s.organisations), `${s.industries || 0} industries`),
-      stat("Deepest order", String(s.depth), "steps from the origin"),
+      stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : "none confirmed by a source"),
+      stat("Possibly exposed", String(s.possible ?? 0), "relationship only"),
       stat("Quantified", String(s.quantified || 0), "amounts with sources"),
       stat("Verified quotes", String(s.verifiedQuotes ?? 0), "re-read by a second miner"),
     ),
+    noneAffected(s),
     statusBar(g),
     seen,
     scenarioPanel(g),
@@ -438,9 +451,13 @@ function liveBrief(g) {
     gapsSection(),
   );
 }
+function noneAffected(s) {
+  if (s.affected || !s.possible) return null;
+  return el("p", "notice", `No source yet says another organisation was affected. The ${s.possible} shown faint and dashed are documented relationships only.`);
+}
 function statusBar(g) {
   const counts = Object.keys(STATUS)
-    .map((k) => [k, g.nodes.filter((n) => n.status === k && n.depth !== 0).length])
+    .map((k) => [k, g.nodes.filter((n) => n.status === k && n.depth !== 0 && n.standing !== "possible").length])
     .filter(([, v]) => v);
   const total = counts.reduce((a, [, v]) => a + v, 0) || 1;
   return div(
@@ -506,7 +523,7 @@ function scenarioPanel(g) {
   const weekly = rate ? (g.nodes.find((n) => n.id === g.origin)?.money || []).find((m) => m.findingId === rate.id) : null;
   const H = { best: { weeks: 1, label: "Best case" }, baseline: { weeks: 4, label: "Baseline" }, worst: { weeks: 13, label: "Worst case" } };
   const keep = scenarioKeep(g);
-  const counted = keep ? g.nodes.filter((n) => keep.has(n.id) && n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length : g.nodes.filter((n) => n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length;
+  const counted = g.nodes.filter((n) => (!keep || keep.has(n.id)) && n.depth > 0 && n.kind !== "market" && n.kind !== "provider").length;
   const seg = div(
     "segment",
     ...Object.entries(H).map(([k, v]) => {
@@ -526,7 +543,7 @@ function scenarioPanel(g) {
     seg,
     div(
       "stats two",
-      stat("Consequences counted", String(counted), { best: "confirmed and stated only", baseline: "plus named-source estimates", worst: "plus documented links with unknown effect" }[state.scenario]),
+      stat("Consequences counted", String(counted), { best: "confirmed and stated only", baseline: "plus named-source estimates", worst: "plus unverified news reports" }[state.scenario]),
       weekly ? stat(`Further lost sales, ${h.weeks} wk`, audM(weekly.low * h.weeks), `${audM(weekly.low)} a week × ${h.weeks}`) : stat("Event probability", "Not estimated", "no calibrated model for this incident"),
     ),
     el(
@@ -582,8 +599,9 @@ function runLive() {
     timer = setTimeout(() => {
       timer = null;
       if (state.incidentId !== id) return;
-      working.stats = cascadeStats(working);
-      state.cascade = working;
+      // The map drawn during a run applies the same rule to what has arrived so far.
+      const seen = applyStanding(working);
+      state.cascade = { ...working, ...seen, stats: cascadeStats({ ...seen, findings: working.findings }) };
       paint({ fit: false });
       if (!state.selected) renderRight();
     }, 260);
@@ -688,7 +706,8 @@ function replayBrief(g) {
   return div(
     "brief",
     div("brief-head", span("eyebrow", "Replay"), el("h1", "", g.seed?.name || meta.organisation), el("p", "muted", state.asOf ? `What was published by ${date(state.asOf, true)}. Nothing later is used.` : "Drag the timeline to see what was known on each day.")),
-    div("stats", stat("Organisations", String(s.organisations)), stat("Deepest order", String(s.depth)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
+    div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
+    noneAffected(s),
     section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", x.delta), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
     ledger.length
       ? section(
@@ -1107,7 +1126,7 @@ function palette() {
       { label: stage.layout === "geo" ? "Arrange by order (rings)" : "Arrange by location (map)", hint: "Layout", run: () => (stage.setLayout(stage.layout === "geo" ? "rings" : "geo"), mapUi()) },
       { label: throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", hint: "Action", run: () => (state.route === "live" ? runLive() : go("live")) },
     ];
-    const nodes = (g?.nodes || []).map((n) => ({ label: n.name, hint: `${KINDS[n.kind] || n.kind} · ${n.depth === 0 ? "origin" : n.depth != null ? "order " + n.depth : "provider"} · ${n.status}`, run: () => select(n.id) }));
+    const nodes = (g?.nodes || []).map((n) => ({ label: n.name, hint: `${KINDS[n.kind] || n.kind} · ${n.depth === 0 ? "origin" : n.standing === "possible" ? "possible exposure" : n.depth != null ? "order " + n.depth : "provider"} · ${n.status}`, run: () => select(n.id) }));
     const incs = (state.index?.incidents || []).map((i) => ({ label: i.organisation, hint: `Incident · ${i.title}`, run: () => go("live", { id: i.id }) }));
     return [...nodes, ...incs, ...acts].filter((x) => !q || `${x.label} ${x.hint}`.toLowerCase().includes(q)).slice(0, 12);
   };

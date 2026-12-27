@@ -554,6 +554,30 @@ svg.icon {
   stroke-width: 1.5;
   opacity: 0.85;
 }
+/* Possible exposure: a relationship only, drawn faint and dashed. */
+.node.possible .glyph {
+  opacity: 0.5;
+}
+.node.possible .dot {
+  fill: #0a1b2b;
+  stroke: var(--c);
+  stroke-dasharray: 3 3;
+}
+.node.possible:is(:hover, :focus-visible, .selected, .hot) .glyph {
+  opacity: 1;
+}
+.link.possible .line {
+  stroke-dasharray: calc(3px * var(--zk)) calc(6px * var(--zk));
+  opacity: 0.35;
+}
+.link.possible .flow {
+  display: none;
+}
+.lg.st-possible i {
+  background: transparent;
+  border: 1.5px dashed currentColor;
+  opacity: 0.6;
+}
 .node.s-documented .dot {
   fill: #0a1b2b;
   stroke: var(--c);
