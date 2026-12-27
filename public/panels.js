@@ -296,6 +296,31 @@ export function moneyLedger(graph, onPick) {
           el("small", "muted", "Price moves show correlation with the incident period, not cause. Gains and losses are different measures and are not netted."),
         )
       : null,
+    revenueAtStake(graph, onPick),
+  );
+}
+
+// Reported annual revenue as a day rate, at the three outage lengths the scenarios use. A modelled upper bound
+// (every sale stopped), never a loss: it is not added to the losses above.
+const STAKE_DAYS = [1, 7, 30];
+function revenueAtStake(graph, onPick) {
+  const rows = graph.nodes.filter((n) => n.kind !== "market" && n.revenue?.aud > 0).sort((a, b) => b.revenue.aud - a.revenue.aud);
+  if (!rows.length) return null;
+  return section(
+    "Revenue at stake per outage length (modelled)",
+    ...rows.map((n) => {
+      const v = n.revenue;
+      const at = STAKE_DAYS.map((d) => `${d}d ${audM((v.aud * d) / 365 / 1e6)}`).join(" · ");
+      return btn(
+        "ledger-row muted-row",
+        `Open ${n.name}`,
+        () => onPick(n.id),
+        span("amount mono", audM(v.aud / 1e6)),
+        span("", el("strong", "", n.name), el("small", "", `${v.period || "Annual"} revenue, year to ${date(v.yearEnd)}${v.reportedAfter ? ". The earliest year on file ends after the incident" : ""}`), el("small", "", `At stake: ${at}`)),
+        badge("estimated", "modelled"),
+      );
+    }),
+    el("small", "muted", "Reported annual revenue (ASX key statistics, through asx-company-facts #7055) divided by 365: the gross amount at stake if every sale stopped. An upper bound, not a loss, and not added to the figures above."),
   );
 }
 

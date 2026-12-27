@@ -17,6 +17,7 @@ import {
   readSpending,
   readDisclosures,
   readPrice,
+  readRevenue,
   readHeadlines,
   readObligations,
   amountOf,
@@ -403,6 +404,14 @@ class Investigation {
       about: id,
       depth,
       reason: `Cross-check the latest ${code} close with an independent price miner.`,
+    });
+    this.question({
+      capability: "fundamentals",
+      text: `What annual revenue did ${code} report for the last financial year that ended before ${this.seed.start}?`,
+      payload: { company: `ASX:${code}`, on: this.seed.start },
+      about: id,
+      depth,
+      reason: `Size what is at stake for ${name} per day of disruption, from its own reported revenue.`,
     });
   }
 
@@ -1273,6 +1282,19 @@ class Investigation {
       this.emit("verification", { findingId: f.id, verification: f.verification });
     }
     return { answer: p.answer };
+  }
+
+  // 6c. Reported annual revenue of a listed organisation (asx-company-facts #7055). Shown as revenue at stake per
+  // day of disruption: a modelled upper bound, never a loss and never added to the confirmed figures.
+  async fundamentals(q) {
+    const r = await this.call("fundamentals", q.payload, q);
+    if (!r.ok) return { status: "failed", answer: r.provenance.error };
+    const v = readRevenue(r.data);
+    const code = q.payload.company.replace(/^ASX:/, "");
+    if (!v) return { status: "unanswerable", answer: "No reported revenue on file" };
+    if (v.code && v.code !== code) return { status: "unanswerable", answer: `The answer was for ${v.code}, a different company` };
+    if (this.nodes.has(q.about)) this.node({ id: q.about, revenue: { ...v, callId: r.provenance.id, by: MINERS.fundamentals.slug } });
+    return { answer: `A$${(v.aud / 1e9).toFixed(2)}B revenue, ${v.period || "year"} ended ${v.yearEnd}${v.reportedAfter ? " (no earlier year on file)" : ""}` };
   }
 
   // 7. Regulator reports that may be due (Sensei).

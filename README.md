@@ -86,6 +86,7 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | Documented links, shared DNS providers, outage simulation, replay records | #7039 `osuwon-footing` | ace-coderr | Supply chain expansion, infrastructure layer, Detonate, Footprint |
 | Where spending moved | #7083 `spillway` | Spillway | Displaced demand and beneficiaries |
 | ASX continuous disclosure | #7054 `asx-announcements` | AdversarialEval | Confirming effects, discovery |
+| Reported annual revenue | #7055 `asx-company-facts` | AdversarialEval | Revenue at stake per outage length in Follow the money |
 | Document text | #5230 `zk-docgraph` | zkasuran | Reading notices in full, quote verification |
 | Second reader for the notice check | #6121 `txlens` | Sireadell | Confirming a notice's title and wording |
 | ASX price | #7052 `truvian-asx-price` | Truvian | Share price reaction and today's price |
@@ -154,7 +155,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint |
 | ace-coderr | The Bazaarvoice incident, six fixes, this restoration. Miner #7039 `osuwon-footing` |
 | Spillway | Miner #7083 `spillway` |
-| AdversarialEval (Ritapossible) | Miner #7054 `asx-announcements` |
+| AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money |
 | Truvian (mrnetwork0001) | Miners #7052 `truvian-asx-price` and #7065 `truvian-news-headlines` |
 | Countersign (ANThonyRix) | Miner #6762 `countersign-intel` |
 | defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
