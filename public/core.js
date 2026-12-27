@@ -226,7 +226,8 @@ export function stats({ nodes, links, findings = [] }) {
     possible: count((n) => n.standing === "possible"),
     sectors: count((n) => n.kind === "sector"),
     providers: count((n) => n.kind === "provider"),
-    depth: Math.max(0, ...nodes.map((n) => n.depth || 0)),
+    // Order belongs to consequences. A map without standings (a simulation) counts every node.
+    depth: Math.max(0, ...(nodes.some((n) => n.standing) ? nodes.filter((n) => n.standing === "consequence") : nodes).map((n) => n.depth || 0)),
     confirmed: count((n) => n.status === "confirmed"),
     estimated: count((n) => n.status === "estimated"),
     stated: count((n) => n.status === "stated"),

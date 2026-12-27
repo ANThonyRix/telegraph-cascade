@@ -192,6 +192,7 @@ function mapUi() {
       if (name === "infrastructure") paint({ fit: false });
     }, icon(ico, 15), span("", label));
     b.setAttribute("aria-pressed", String(!!stage.layers[name]));
+    b.setAttribute("aria-label", label);
     return b;
   };
   const possible = ((state.route === "detonate" ? state.detonate.result : current())?.nodes || []).filter((n) => n.standing === "possible");
@@ -201,6 +202,8 @@ function mapUi() {
     mapUi();
   }, icon("question", 15), span("", `Show possible exposure (${possible.length})`));
   exposure.setAttribute("aria-pressed", String(allShown));
+  // Phones hide the words, so the button keeps its name here.
+  exposure.setAttribute("aria-label", `Show possible exposure (${possible.length})`);
   ui.replaceChildren(
     div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
     div("tool-group", layout, layerBtn("infrastructure", "Providers", "cloud"), ...(possible.length ? [exposure] : [])),
@@ -344,7 +347,7 @@ function incidentList() {
         const meta = incidentMeta(i.id) || i;
         const s = i.stats || {};
         const ico = i.discovered ? "spark" : meta.icon || "cloud";
-        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.affected != null ? s.affected + 1 : s.organisations ?? s.nodes}`), el("small", "", "orgs"), span("", `${s.depth}`), el("small", "", "deep")) : null);
+        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt)))), s.nodes && !day ? span("case-stats mono", span("", `${s.affected ?? s.organisations ?? s.nodes}`), el("small", "", s.affected != null ? "affected" : "orgs"), span("", `${s.possible ?? s.depth}`), el("small", "", s.possible != null ? "possible" : "deep")) : null);
         a.className = "case";
         a.dataset.route = state.route === "replay" || state.route === "money" ? state.route : "live";
         a.dataset.id = i.id;
