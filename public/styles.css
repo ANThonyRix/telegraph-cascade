@@ -641,7 +641,10 @@ svg .link.possible.possible .flow {
   font-size: 13px;
 }
 .layer-names .node.dim {
-  opacity: 0.55 !important;
+  opacity: 0.55;
+}
+.layer-names .node.dim .glyph > * {
+  opacity: 1 !important;
 }
 .layer-names .node.dim .label {
   opacity: 1 !important;
@@ -705,10 +708,18 @@ svg .link.possible.possible .flow {
 .hovering .node:not(.hot) {
   opacity: 0.38;
 }
-.node.dim {
+/* A dimmed node keeps a faint name: it is on the map but not counted in this view. These have to beat the
+   entry animation, which holds its last frame. */
+.node.dim .glyph > :not(.label) {
   opacity: 0.16 !important;
 }
+.node.dim .glyph > .tether {
+  opacity: 0.4 !important;
+}
 .node.dim .label {
+  opacity: 0.5 !important;
+}
+.node.dim.label-off .label {
   opacity: 0 !important;
 }
 

@@ -393,7 +393,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         ]),
     );
   }
-  // Labels that would collide on screen are hidden, lowest priority first. Hover or select shows any label.
+  // Each name takes a free spot beside its node, or a little further out with a line to it. A name with no free
+  // spot is hidden, lowest priority first. Hover or select shows any label.
+  const REACH = 170;
   let declutterTimer = 0;
   function declutter() {
     clearTimeout(declutterTimer);
@@ -405,6 +407,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         (e.classList.contains("selected") ? 1000 : 0) +
         (e.classList.contains("hot") ? 900 : 0) +
         (n.depth === 0 ? 800 : 0) +
+        (e.classList.contains("dim") ? -600 : 0) +
         (e.classList.contains("on-path") ? 400 : 0) +
         ((n.money || []).some((m) => m.low != null) ? 120 : 0) +
         (["confirmed", "stated"].includes(n.status) ? 90 : n.status === "estimated" ? 50 : 0) +
@@ -413,35 +416,69 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const items = [...nodeEls].map(([id, e]) => ({ id, e, n: byId.get(id) })).filter((x) => x.n);
       items.sort((a, b) => prio(b.n, b.e) - prio(a.n, a.e));
       if (layers.names) return nameAll(items.filter((x) => pos.get(x.id) && x.e.querySelector(".label")));
-      const boxes = [];
-      for (const { id, e, n } of items) {
+      const { r: frame } = viewBoxSize();
+      const inset = insets();
+      const [left, top, right, bottom] = [inset.left, inset.top, frame.width - inset.right, frame.height - inset.bottom];
+      const at = (id) => {
         const xy = pos.get(id)?.xy;
+        return xy && [ox + s * (view.x + view.k * xy[0]), oy + s * (view.y + view.k * xy[1])];
+      };
+      // Every dot is taken before any name is placed, so no name ever covers a node.
+      const boxes = items.filter((x) => at(x.id)).map(({ id, n }) => {
+        const [x, y] = at(id);
+        return [x - radius(n), y - radius(n), x + radius(n), y + radius(n)];
+      });
+      const clear = (c) => !boxes.some((b) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]);
+      const centre = at(graph.nodes.find((n) => n.depth === 0)?.id) || [(left + right) / 2, (top + bottom) / 2];
+      for (const { id, e, n } of items) {
+        const xy = at(id);
         const label = e.querySelector(".label");
         if (!xy || !label) continue;
         e.querySelector(".tether")?.remove();
-        const sx = ox + s * (view.x + view.k * xy[0]),
-          sy = oy + s * (view.y + view.k * xy[1]);
-        const r = radius(n) + 9;
-        const w = label.textContent.length * (n.depth === 0 ? 8.6 : 7) + 8,
+        const [sx, sy] = xy;
+        const rad = radius(n);
+        const w = (label.getComputedTextLength() || label.textContent.length * 7) + 6,
           h = n.depth === 0 ? 20 : 16;
-        const dot = [sx - radius(n), sy - radius(n), sx + radius(n), sy + radius(n)];
-        // Above the node first, then below, right and left of it, before the name is left off.
-        const side = radius(n) + 4;
-        const spots = [
-          [0, -(radius(n) + 9), [sx - w / 2, sy - r - h, sx + w / 2, sy - r]],
-          [0, radius(n) + 17, [sx - w / 2, sy + radius(n) + 3, sx + w / 2, sy + radius(n) + 3 + h]],
-          [side + w / 2, 4, [sx + side, sy - h / 2, sx + side + w, sy + h / 2]],
-          [-(side + w / 2), 4, [sx - side - w, sy - h / 2, sx - side, sy + h / 2]],
-        ];
-        const free = e.classList.contains("dim") ? null : spots.find(([, , c]) => !boxes.some((b) => b[0] < c[2] && b[2] > c[0] && b[1] < c[3] && b[3] > c[1]));
-        const [dx, dy, box] = free || spots[0];
+        const box = (dx, dy) => [sx + dx - w / 2, sy + dy - h / 2, sx + dx + w / 2, sy + dy + h / 2];
+        // The name of a node in view must be in view too, not under a panel.
+        const inView = sx >= left && sx <= right && sy >= top && sy <= bottom;
+        const free = (c) => (!inView || (c[0] >= left && c[1] >= top && c[2] <= right && c[3] <= bottom)) && clear(c);
+        let spot = null,
+          line = [];
+        // Above the node first, then below, right and left of it.
+        spot = [[0, -(rad + 1 + h / 2)], [0, rad + 3 + h / 2], [rad + 4 + w / 2, 0], [-(rad + 4 + w / 2), 0]].find(([dx, dy]) => free(box(dx, dy)));
+        // Then further out, pointing away from the origin first, joined to the node by a line.
+        const out = Math.atan2(sy - centre[1], sx - centre[0]);
+        for (let d = rad + 16; !spot && d <= rad + REACH; d += 9)
+          for (let k = 0; !spot && k < 24; k++) {
+            const a = out + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI) / 12;
+            // The label's near edge sits d from the node, whichever side it is on.
+            const dx = Math.cos(a) * d + (Math.cos(a) * w) / 2,
+              dy = Math.sin(a) * d + (Math.sin(a) * h) / 2;
+            if (!free(box(dx, dy))) continue;
+            const way = tether(dx, dy, w, h, rad);
+            // A line may not run through another name or node.
+            if (way.points.every(([px, py]) => free([sx + px - 1, sy + py - 1, sx + px + 1, sy + py + 1]))) [spot, line] = [[dx, dy], way.points];
+          }
+        const [dx, dy] = spot || [0, -(rad + 1 + h / 2)];
         label.setAttribute("x", dx.toFixed(1));
-        label.setAttribute("y", dy.toFixed(1));
-        e.classList.toggle("label-off", !free);
-        if (free) boxes.push(box);
-        boxes.push(dot);
+        label.setAttribute("y", (dy + 4).toFixed(1));
+        e.classList.toggle("label-off", !spot);
+        if (!spot) continue;
+        boxes.push(box(dx, dy));
+        for (const [px, py] of line) boxes.push([sx + px - 1, sy + py - 1, sx + px + 1, sy + py + 1]);
+        if (line.length) label.before(svg("line", { class: "tether", ...tether(dx, dy, w, h, rad).ends }));
       }
     }, 60);
+  }
+  // The line from a node's edge to the nearest point of its name, and points along it for keeping it clear.
+  function tether(dx, dy, w, h, rad) {
+    const ex = Math.max(dx - w / 2, Math.min(0, dx + w / 2)),
+      ey = Math.max(dy - h / 2, Math.min(0, dy + h / 2)),
+      far = Math.hypot(ex, ey) || 1;
+    const points = [];
+    for (let d = rad + 3; d < far - 3; d += 4) points.push([(ex / far) * d, (ey / far) * d]);
+    return { points, ends: { x1: (ex / far) * rad, y1: (ey / far) * rad, x2: ex, y2: ey } };
   }
   // Every node gets its name: each label takes the nearest free space, joined to its node by a line when moved away.
   function nameAll(items) {
@@ -583,6 +620,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       const l = graph.links.find((x) => x.id === id);
       e.classList.toggle("dim", !!keep && !(l && keep.has(l.from) && keep.has(l.to)));
     }
+    declutter();
   }
   function focusNode(id) {
     nodeEls.get(id)?.focus({ preventScroll: true });
