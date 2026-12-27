@@ -123,6 +123,38 @@ test("A page is matched, not found or not readable, and only a match is counted"
   assert.equal(quoteCounts(marked.findings).verifiedQuotes, 1);
 });
 
+test("Outage length changes what a published agreement owes, and nothing where none was read", async () => {
+  const { TERMS, owed, termsFor } = await import("../api/_lib/terms.js");
+  const by = (title, hours) => owed(TERMS.find((t) => t.title.includes(title)), hours);
+  // 24 hours leaves 96.67% of a 30-day month, 7 days 76.67%, 30 days nothing.
+  assert.deepEqual([24, 168, 720].map((h) => by("Compute", h)), ["30%", "100%", "100%"]);
+  assert.deepEqual([24, 168, 720].map((h) => by("CloudFront", h)), ["25%", "100%", "100%"]);
+  assert.deepEqual([24, 168, 720].map((h) => by("Workspace", h)), ["7 days", "15 days", "15 days"]);
+  assert.deepEqual([24, 168, 720].map((h) => by("Cloudflare", h)), ["3.3%", "23.3%", "100%"]);
+  for (const t of TERMS) assert.match(t.url, /^https:\/\//);
+
+  const uses = [["Acme", "acme.com → Amazon: Amazon Route 53, Amazon Web Services hosting"], ["Bolt", "bolt.com → Amazon: Amazon SES"]];
+  assert.deepEqual(termsFor("Amazon", uses, 24).map((t) => t.covers.split(",")[0]), ["EC2 hosting", "Route 53 name servers"]);
+  // A regional outage does not stop global name servers or delivery.
+  assert.deepEqual(termsFor("Amazon", uses, 24, { region: "ap-southeast-2" }).map((t) => t.seen), [["Acme"]]);
+  assert.deepEqual(termsFor("Microsoft", [["Acme", "acme.com → Microsoft: Microsoft 365"]], 720), []);
+
+  const { detonate } = await import("../api/_lib/detonate.js");
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}", { headers: { "content-type": "application/json" } });
+  try {
+    const run = (target, durationHours) => detonate({ target, durationHours, env: {} });
+    const [day, week] = [await run("provider:aws-sydney", 24), await run("provider:aws-sydney", 168)];
+    assert.ok(day.terms.length > 0);
+    assert.notEqual(day.terms[0].owed, week.terms[0].owed);
+    const none = await run("provider:microsoft", 720);
+    assert.deepEqual(none.terms, []);
+    assert.ok(none.assumptions.some((a) => a.startsWith("Duration makes no difference here")));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("Every supplier and customer quote in the saved maps carries a mark", async () => {
   const { quoteChecks, quoteKey } = await import("../api/_lib/quotes.js");
   const { supplierQuotes } = await import("./reread_quotes.mjs");

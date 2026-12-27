@@ -9,6 +9,7 @@ import { ask } from "./telegraph.js";
 import { MINERS, readContracts, readDependencies, readOutage, readObligations, readPort, keyOf } from "./capabilities.js";
 import { placeOf } from "./places.js";
 import { stateOf } from "./cascade.js";
+import { termsFor } from "./terms.js";
 
 const DIR = path.join(process.cwd(), "public", "data", "cascades");
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
@@ -115,7 +116,8 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
     target: { id: t.id, name: t.name, kind: t.kind },
     durationHours,
     horizonDays: horizon,
-    // A provider's dependants come from public DNS, which says who relies on it and not for how long they could cope.
+    // A provider's dependants come from public DNS, which says who relies on it and not for how long they could cope,
+    // so length does not change who is exposed. It does change what a published agreement owes (`terms`).
     durationMatters: t.kind !== "provider",
     scenario,
     scenarioLabel: sc.label,
@@ -327,8 +329,18 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
         : "Organisations that rely on an exposed organisation are shown, not counted as exposed.",
     );
   }
+  // What the provider's own published agreements owe, for the services its dependants are seen to use.
+  const provider = t.provider || t.name;
+  const uses = cascades
+    .flatMap((g) => g.links)
+    .filter((l) => l.kind === "infrastructure" && l.status === "observed" && l.to === "provider:" + provider.toLowerCase())
+    .flatMap((l) => domains.filter((x) => l.relation.startsWith(x.domain + " ")).map((x) => [x.name, l.relation]));
+  graph.terms = termsFor(provider, uses, { 24: 24, 168: 168, 720: 720 }[durationHours], { region: t.region || null });
+  const same = "public DNS shows who relies on this provider, not how long each service could cope without it";
   graph.assumptions.push(
-    "Duration makes no difference here: public DNS shows who relies on this provider, not how long each service could cope without it. 24 hours, 7 days and 30 days are shown the same.",
+    graph.terms.length
+      ? `Who is exposed is the same at 24 hours, 7 days and 30 days: ${same}. Length changes what ${provider}'s published agreements owe, listed separately. A service credit is not compensation for loss, an organisation's own contract may differ, and it assumes one outage in a 30-day month.`
+      : `Duration makes no difference here: ${same}. No published recovery time, contract term or regulator deadline was read for ${provider}, so 24 hours, 7 days and 30 days are shown the same.`,
   );
 }
 

@@ -976,6 +976,17 @@ function detonateTimeline() {
   timeline.hidden = false;
   timeline.replaceChildren(span("tl-label", icon("bolt", 14), "Simulated day"), div("track", r), out);
 }
+// A published agreement, with what it owes at each of the three lengths.
+function termCard(t) {
+  return div(
+    "finding",
+    div("row", el("strong", "", t.covers)),
+    el("p", "", `At this length: ${t.owed}.`),
+    el("p", "muted", Object.entries(t.byLength).map(([length, share]) => `${length}: ${share}`).join(" · ")),
+    el("small", "muted", `Seen in public DNS for ${t.seen.join(", ")}.`),
+    evidenceItem({ quote: t.quote, url: t.url, publisher: t.title, publishedAt: t.updated, sourceType: `read ${date(t.readOn, true)}` }),
+  );
+}
 function detonateBrief(g) {
   const d = state.detonate;
   const s = g.stats || {};
@@ -987,7 +998,8 @@ function detonateBrief(g) {
   return div(
     "brief sim",
     div("brief-head", span("eyebrow", `Simulation · ${{ 24: "24 hours", 168: "7 days", 720: "30 days" }[d.hours]} · ${g.scenarioLabel}`), el("h1", "", g.target.name), el("p", "muted", "Hypothetical. Not a forecast and not a real incident.")),
-    div("stats three", stat("Exposed", String(s.exposed ?? exposed.length), g.durationMatters === false ? "duration makes no difference" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or unclear", String(s.pending ?? later.length)), stat("Deepest order", String(s.depth ?? 0))),
+    div("stats three", stat("Exposed", String(s.exposed ?? exposed.length), g.durationMatters === false ? (g.terms?.length ? "the same at every length" : "duration makes no difference") : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or unclear", String(s.pending ?? later.length)), stat("Deepest order", String(s.depth ?? 0))),
+    g.terms?.length ? section("What the length changes: what is owed", ...g.terms.map(termCard)) : null,
     exposed.length ? section("Exposed in this scenario", ...exposed.slice(0, 14).map((n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name), n.exposedFromDay ? chip(`from day ${n.exposedFromDay}`, "mono") : null), el("small", "muted", n.relation || (n.services || []).map((x) => x.service).join(", ") || "")))) : null,
     reliant.length ? section("Relies on it (contract or published list)", ...reliant.slice(0, 40).map(listedRow)) : null,
     unclear.length ? section("Listed tenant, use unclear", ...unclear.slice(0, 40).map(listedRow)) : null,
