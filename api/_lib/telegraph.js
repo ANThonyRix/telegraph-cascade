@@ -12,6 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bounded } from "./io.js";
+import { siteUrl } from "./site.js";
 
 const enc = new TextEncoder();
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
@@ -190,7 +191,7 @@ async function viaDirect(miner, payload, timeout) {
     method: miner.method || "GET",
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
-    headers: { accept: "application/json", "user-agent": "TelegraphCascade/3 (+https://telegraph-cascade.vercel.app)" },
+    headers: { accept: "application/json", "user-agent": `TelegraphCascade/3 (+${siteUrl()})` },
     ...(miner.method === "POST"
       ? { headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(payload) }
       : {}),

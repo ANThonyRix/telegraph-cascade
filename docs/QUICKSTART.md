@@ -3,7 +3,7 @@
 ## 1. Read a cascade
 
 ```bash
-base=https://telegraph-cascade.vercel.app
+base=http://127.0.0.1:4972 # or your deployment, the value of CASCADE_SITE_URL
 curl -s "$base/api/cascade" | jq '.incidents[] | {id, organisation, version, nodes: .stats.nodes, depth: .stats.depth}'
 curl -s "$base/api/cascade?id=au-woolworths-dc" | jq '.nodes[] | select(.depth == 1) | {name, status, money}'
 curl -s "$base/api/cascade?id=au-woolworths-dc&as_of=2026-12-12" | jq '.stats'   # only what was published by then
@@ -22,7 +22,7 @@ Events: `question`, `call`, `node`, `node-update`, `link`, `finding`, `verificat
 ## 3. Connect an agent over MCP
 
 ```json
-{ "mcpServers": { "telegraph-cascade": { "url": "https://telegraph-cascade.vercel.app/api/mcp" } } }
+{ "mcpServers": { "telegraph-cascade": { "url": "http://127.0.0.1:4972/api/mcp" } } }
 ```
 
 ```bash

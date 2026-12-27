@@ -51,7 +51,9 @@ export const MINERS = {
     slug: "zk-docgraph",
     name: "ZK DocGraph",
     builder: "zkasuran",
-    docs: "https://github.com/zkasuran/telegraph-catalog-miners",
+    docs: null,
+    // The source page returned 404 on 27 December 2026, so it is named and not linked.
+    docsOffline: "github.com/zkasuran/telegraph-catalog-miners",
     intent: "CONTENT_EXTRACTION_GENERAL",
     endpoint: "/extract",
     method: "POST",

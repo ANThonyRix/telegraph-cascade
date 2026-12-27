@@ -23,7 +23,7 @@ function readMcpEvidence() {
 }
 
 export default async function handler(req, res) {
-  const url = new URL(req.url, "https://telegraph-cascade.vercel.app");
+  const url = new URL(req.url, "https://cascade.local");
   const incidentId = url.searchParams.get("id");
   const scenario = url.searchParams.get("scenario") || "baseline";
   const replayStepParam = url.searchParams.get("replay_step");

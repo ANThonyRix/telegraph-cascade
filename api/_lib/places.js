@@ -3,8 +3,9 @@
 // A location places a node on the map. It is not evidence of geographic impact.
 import { readFileSync } from "node:fs";
 import { bounded } from "./io.js";
+import { siteUrl } from "./site.js";
 
-const UA = { "user-agent": "TelegraphCascade/3 (https://github.com/zkasuran/telegraph-cascade)", accept: "application/json" };
+const UA = { "user-agent": `TelegraphCascade/3 (${siteUrl()})`, accept: "application/json" };
 const API = "https://www.wikidata.org/w/api.php";
 let store = {};
 try {
