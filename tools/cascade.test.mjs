@@ -7,10 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { investigate } from "../api/_lib/cascade.js";
-import { amountOf, relevantSentences, readDependencies } from "../api/_lib/capabilities.js";
+import { amountOf, relevantSentences, readDependencies, readContracts, readPort } from "../api/_lib/capabilities.js";
 import { mentions, listed } from "../api/_lib/entities.js";
 import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf } from "../public/core.js";
-import { referenceLags } from "../api/_lib/detonate.js";
+import { referenceLags, detonate } from "../api/_lib/detonate.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const step = (supplier, customer, supplies, date) => ({
@@ -396,4 +396,108 @@ test("Detonate timing comes from observed disclosure lags in saved cascades", ()
     assert.ok(r.at >= "2026-12-01");
   }
   assert.ok(Object.keys(lags.summary).length >= 1);
+});
+
+test("Port (#6596) and contracts (#7116) normalisers and Port of Melbourne Detonate", async () => {
+  const port = readPort({
+    port: "Melbourne",
+    locode: "AUMEL",
+    state: "VIC",
+    stevedores: ["DP World Australia", "Patrick Terminals"],
+    exposed_industries: ["Retail & Supermarkets", "Cold-Chain & Agriculture"],
+    wait_hours: 3,
+    wait_hours_basis: "marine_weather_estimate",
+    congestion_level: "low",
+    vessels_waiting_measured: false,
+    sources: ["Open-Meteo Marine API"],
+    caveats: ["Baltic ports use Digitraffic AIS; non-Baltic ports use marine weather estimate."],
+    as_of: "2026-12-27T00:00:00Z",
+    answer: "Port of Melbourne (AUMEL): low congestion, 3h wait.",
+  });
+  assert.equal(port.locode, "AUMEL");
+  assert.equal(port.stevedores.length, 2);
+
+  const contracts = readContracts(
+    {
+      organisation: "Port of Melbourne",
+      disclosed: {
+        relies_on_it: [
+          {
+            dated: "as at 2024-08-31",
+            list: [
+              {
+                counterpart: "Louis Dreyfus Company",
+                detail: "F Appleton Dock grain export terminal",
+                relation: "berth tenant",
+                source_url: "https://www.portofmelbourne.com/semp-2024.pdf",
+              },
+              {
+                counterpart: "Mobil Refining Australia Pty Ltd",
+                detail: "Holden Dock liquid bulk berth",
+                relation: "berth tenant",
+                source_url: "https://www.portofmelbourne.com/semp-2024.pdf",
+              },
+            ],
+          },
+        ],
+      },
+      customers: {
+        top: [
+          {
+            counterpart: "Services Australia",
+            contracts: 5,
+            total_aud: 182089745.6,
+            largest: { notice: "CN4219128", for: "Postal Services", published: "2026-02-11", source_url: "https://api.tenders.gov.au/ocds/findById/CN4219128" },
+          },
+        ],
+      },
+    },
+    "org:australia post",
+  );
+  assert.equal(contracts.known, true);
+  assert.equal(contracts.links.length, 3);
+
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.host === "countersign.ink") {
+      return json({
+        port: "Melbourne",
+        locode: "AUMEL",
+        state: "VIC",
+        stevedores: ["DP World Australia", "Patrick Terminals"],
+        exposed_industries: ["Retail & Supermarkets", "Cold-Chain & Agriculture"],
+        wait_hours: 3,
+        congestion_level: "low",
+        caveats: ["Marine weather estimate for non-Baltic ports."],
+        as_of: "2026-12-27T00:00:00Z",
+        answer: "Port of Melbourne low congestion.",
+      });
+    }
+    if (u.host === "moneyowed.38-49-216-59.sslip.io") {
+      return json({
+        organisation: "Port of Melbourne",
+        disclosed: {
+          relies_on_it: [
+            {
+              dated: "2024-08-31",
+              list: [
+                { counterpart: "Louis Dreyfus Company", detail: "Grain terminal", source_url: "https://www.portofmelbourne.com/semp.pdf" },
+                { counterpart: "Cement Australia Pty Ltd", detail: "Cement berth", source_url: "https://www.portofmelbourne.com/semp.pdf" },
+              ],
+            },
+          ],
+        },
+      });
+    }
+    return realFetch(url);
+  };
+  try {
+    const best24 = await detonate({ target: "infra:port-of-melbourne", durationHours: 24, scenario: "best", env: {} });
+    const worst720 = await detonate({ target: "infra:port-of-melbourne", durationHours: 720, scenario: "worst", env: {} });
+    assert.ok(worst720.stats.exposed > best24.stats.exposed, `30D worst (${worst720.stats.exposed}) exposes more than 24H best (${best24.stats.exposed})`);
+    assert.ok(worst720.portConditions && worst720.portConditions.locode === "AUMEL");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

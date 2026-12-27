@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ask } from "./telegraph.js";
-import { MINERS, readDependencies, readOutage, readObligations, keyOf } from "./capabilities.js";
+import { MINERS, readContracts, readDependencies, readOutage, readObligations, readPort, keyOf } from "./capabilities.js";
 import { placeOf } from "./places.js";
 import { stateOf } from "./cascade.js";
 
@@ -93,7 +93,7 @@ export function targets(cascades = loadCascades()) {
     ...(aws ? [{ ...aws, id: "provider:aws-sydney", name: "AWS Sydney (ap-southeast-2)", provider: aws.name, region: "ap-southeast-2" }] : []),
     ...list.filter((p) => p !== aws || true).slice(0, 8),
     ...["Telstra", "Australia Post", "Microsoft", "Google Cloud", "Woolworths Group", "Bunnings"].map((name) => ({ id: keyOf(name), name, kind: "organisation" })),
-    { id: "infra:port-of-melbourne", name: "Port of Melbourne", kind: "infrastructure", evidence: false },
+    { id: "infra:port-of-melbourne", name: "Port of Melbourne", kind: "infrastructure", port: "Melbourne", region: "VIC", evidence: true },
   ];
 }
 
@@ -132,12 +132,8 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   };
   graph.nodes.push({ id: graph.origin, name: t.name, kind: t.kind, status: "origin", depth: 0, simulated: true });
 
-  if (t.kind === "infrastructure" && t.evidence === false) {
-    graph.openQuestions.push(
-      `No Telegraph miner documents who depends on ${t.name}. Cascade does not draw dependants without evidence.`,
-      "Builder request: port and freight dependency intelligence for Australian terminals (LIVE_PORT_CONGESTION_GENERAL or SHIPMENT_DELAY_RISK_GENERAL).",
-    );
-  } else if (t.kind === "provider") await providerOutage(graph, t, { horizon, sc, durationHours, cascades, env });
+  if (t.kind === "infrastructure") await portOutage(graph, t, { horizon, sc, lags, env });
+  else if (t.kind === "provider") await providerOutage(graph, t, { horizon, sc, durationHours, cascades, env });
   else await organisationOutage(graph, t, { horizon, sc, lags, env });
 
   if (contract && typeof contract === "string") {
@@ -162,6 +158,9 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   }
   const origin = graph.nodes[0];
   if (t.region === "ap-southeast-2") origin.place = { city: "Sydney", country: "Australia", lat: -33.8688, lon: 151.2093, region: "NSW", basis: "AWS names ap-southeast-2 Asia Pacific (Sydney)" };
+  if (t.id === "infra:port-of-melbourne" && !origin.place) {
+    origin.place = { city: "Melbourne", country: "Australia", lat: -37.8328, lon: 144.9183, region: "VIC", basis: "Port of Melbourne (AUMEL)" };
+  }
   graph.stats = {
     nodes: graph.nodes.length,
     exposed: graph.nodes.filter((n) => n.status === "simulated").length,
@@ -175,13 +174,51 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
 async function organisationOutage(graph, t, { horizon, sc, lags, env }) {
   const r = await ask(MINERS.dependencies, { organisation: t.name, depth: 3 }, { question: `Who relies on ${t.name}, step by step?`, env });
   graph.calls.push(r.provenance);
-  if (!r.ok) {
-    graph.openQuestions.push(`The dependency miner did not answer (${r.provenance.error}).`);
-    return;
-  }
-  const d = readDependencies(r.data, graph.origin);
-  if (!d.known) {
-    graph.openQuestions.push(`${t.name} is not in the documented dependency dataset, so Cascade does not draw dependants.`);
+  const d = r.ok ? readDependencies(r.data, graph.origin) : { known: false, nodes: [], links: [] };
+  if (!r.ok || !d.known) {
+    const rc = await ask(MINERS.contracts, { organisation: t.name }, { question: `Which customers and federal agencies buy from ${t.name}?`, env });
+    graph.calls.push(rc.provenance);
+    const c = rc.ok ? readContracts(rc.data, graph.origin) : null;
+    const downstream = (c?.links || []).filter((l) => l.direction === "downstream");
+    if (c && c.known && downstream.length) {
+      const refLag = Math.max(1, Math.round((lags.summary["relies on it"]?.median ?? 7) * sc.speed));
+      const limit = sc.speed > 1 ? 8 : sc.maxOrder >= 3 ? 24 : 14;
+      const seen = new Set();
+      for (const l of downstream.slice(0, limit)) {
+        const id = l.to;
+        if (id === graph.origin || seen.has(id)) continue;
+        seen.add(id);
+        const node = c.nodes.find((n) => n.id === id);
+        graph.nodes.push({
+          id,
+          name: node?.name || id.replace(/^org:/, ""),
+          kind: "organisation",
+          depth: 1,
+          status: status(refLag, horizon),
+          exposedFromDay: refLag,
+          simulated: true,
+          relation: l.relation,
+        });
+        graph.links.push({
+          id: `sl_${graph.links.length}`,
+          from: graph.origin,
+          to: id,
+          kind: "dependency",
+          status: status(refLag, horizon),
+          relation: l.relation,
+          evidence: l.evidence,
+          documented: true,
+          exposedFromDay: refLag,
+        });
+      }
+      graph.assumptions.push(
+        `Federal buyers and disclosed partners from AusTender / MONEY OWED (#${MINERS.contracts.id}); a supply link does not show every buyer stops at once.`,
+      );
+      return;
+    }
+    graph.openQuestions.push(
+      r.ok ? `${t.name} is not in the documented dependency dataset, so Cascade does not draw dependants.` : `The dependency miner did not answer (${r.provenance.error}).`,
+    );
     return;
   }
   const ref = (role) => lags.summary[role] || lags.summary["relies on it"] || { median: 7, min: 7, max: 7, n: 0, cases: [] };
@@ -317,4 +354,127 @@ function scenarioPick(sc, { wholly, any, affected }) {
   if (sc.speed > 1) return wholly;
   if (sc.unknownExposed && affected === "unknown") return [{ service: "unknown reliance", hostname: "", effect: "Treated as exposed in the worst case." }];
   return any;
+}
+
+async function portOutage(graph, t, { horizon, sc, lags, env }) {
+  const [portRes, contractsRes] = await Promise.all([
+    ask(MINERS.port, { port: t.port || "Melbourne" }, { question: `What are current congestion, wait hours and stevedores at ${t.name}?`, env }),
+    ask(MINERS.contracts, { organisation: t.name }, { question: `Which published tenants and users rely on ${t.name}?`, env }),
+  ]);
+  graph.calls.push(portRes.provenance, contractsRes.provenance);
+
+  const port = portRes.ok ? readPort(portRes.data) : null;
+  if (port) {
+    graph.portConditions = port;
+    graph.assumptions.push(
+      `${port.port} (${port.locode || "AU"}) baseline before simulated shock: ${port.congestionLevel || "unknown"} congestion, ~${port.waitHours ?? "?"}h wait (${port.waitHoursBasis || "reported"}).`,
+      ...port.caveats,
+    );
+    graph.wouldChange.push("Shift in container traffic to Port Botany or Port of Brisbane, or manual berth allocation.");
+  }
+
+  const contracts = contractsRes.ok ? readContracts(contractsRes.data, graph.origin) : null;
+  const maxTenants = sc.speed > 1 ? 8 : sc.maxOrder >= 3 ? 34 : 18;
+  const lagBase = lags.summary["relies on it"]?.median ?? 4;
+  const stepLag = Math.max(1, Math.round(lagBase * sc.speed));
+  const seen = new Set();
+
+  if (contracts && contracts.links.length) {
+    for (const l of contracts.links.slice(0, maxTenants)) {
+      const targetNode = contracts.nodes.find((n) => n.id === l.to || n.id === l.from);
+      const id = targetNode?.id || l.to;
+      if (id === graph.origin || seen.has(id)) continue;
+      seen.add(id);
+      graph.nodes.push({
+        id,
+        name: targetNode?.name || id.replace(/^org:/, ""),
+        kind: "organisation",
+        depth: 1,
+        status: status(stepLag, horizon),
+        exposedFromDay: stepLag,
+        simulated: true,
+        relation: l.relation,
+      });
+      graph.links.push({
+        id: `sl_${graph.links.length}`,
+        from: graph.origin,
+        to: id,
+        kind: "dependency",
+        status: status(stepLag, horizon),
+        relation: l.relation,
+        evidence: l.evidence,
+        documented: true,
+        exposedFromDay: stepLag,
+      });
+    }
+    graph.assumptions.push(
+      `Berth tenants, licensees and users named in ${t.name} SEMP 2024 (#7116); a documented port link does not prove every tenant halts simultaneously.`,
+    );
+  }
+
+  if (port?.stevedores?.length) {
+    for (const sName of port.stevedores) {
+      const sid = keyOf(sName);
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      const stLag = Math.max(1, Math.round(sc.speed));
+      graph.nodes.push({
+        id: sid,
+        name: sName,
+        kind: "organisation",
+        depth: 1,
+        status: status(stLag, horizon),
+        exposedFromDay: stLag,
+        simulated: true,
+        relation: "container terminal stevedore",
+      });
+      graph.links.push({
+        id: `sl_${graph.links.length}`,
+        from: graph.origin,
+        to: sid,
+        kind: "dependency",
+        status: status(stLag, horizon),
+        relation: `${sName} operates container berths at ${t.name}`,
+        evidence: [{ url: "https://countersign.ink/miners/countersign-maritime.yaml", publisher: "Countersign Maritime (#6596)", publishedAt: port.asOf }],
+        documented: true,
+        exposedFromDay: stLag,
+      });
+    }
+  }
+
+  if (sc.maxOrder >= 2 && port?.exposedIndustries?.length) {
+    const order2Lag = stepLag * 2;
+    for (const ind of port.exposedIndustries) {
+      const sid = `sector:port:${ind.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      const st = sc.unknownExposed ? status(order2Lag, horizon) : "unknown";
+      graph.nodes.push({
+        id: sid,
+        name: ind,
+        kind: "sector",
+        depth: 2,
+        status: st,
+        exposedFromDay: order2Lag,
+        simulated: true,
+      });
+      graph.links.push({
+        id: `sl_${graph.links.length}`,
+        from: graph.origin,
+        to: sid,
+        kind: "dependency",
+        status: st,
+        relation: `${ind} downstream exposure if ${t.name} closes`,
+        evidence: [{ publisher: "Countersign Maritime (#6596)", publishedAt: port.asOf }],
+        documented: true,
+        exposedFromDay: order2Lag,
+      });
+    }
+  }
+
+  if (!seen.size) {
+    graph.openQuestions.push(
+      `Neither ${MINERS.port.slug} (#${MINERS.port.id}) nor ${MINERS.contracts.slug} (#${MINERS.contracts.id}) returned dependants for ${t.name}.`,
+    );
+  }
 }

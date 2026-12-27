@@ -26,6 +26,7 @@ const state = {
   selected: null,
   scenario: "baseline",
   asOf: null,
+  maxDepth: null,
   playing: null,
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "" },
   footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null },
@@ -204,9 +205,26 @@ function mapUi() {
   exposure.setAttribute("aria-pressed", String(allShown));
   // Phones hide the words, so the button keeps its name here.
   exposure.setAttribute("aria-label", `Show possible exposure (${possible.length})`);
+  const depthBtns = [
+    { val: null, text: "All", aria: "All hops" },
+    { val: 1, text: "H1", aria: "H1 hops only" },
+    { val: 2, text: "H2", aria: "H2 max hops" },
+    { val: 3, text: "H3", aria: "H3 max hops" },
+  ].map((d) => {
+    const b = btn("tool depth-btn", d.aria, () => {
+      state.maxDepth = d.val;
+      const g = current();
+      if (g) applyDim(g);
+      mapUi();
+    }, span("", d.text));
+    b.setAttribute("aria-pressed", String(state.maxDepth === d.val));
+    b.setAttribute("aria-label", d.aria);
+    return b;
+  });
   ui.replaceChildren(
     div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
     div("tool-group", layout, layerBtn("infrastructure", "Providers", "cloud"), ...(possible.length ? [exposure] : [])),
+    div("tool-group depth-group", ...depthBtns),
     legend(),
   );
 }
@@ -298,10 +316,39 @@ function scenarioKeep(g, scenario = state.scenario) {
   const keep = new Set(g.nodes.filter((n) => n.standing === "possible" || n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
   return keep;
 }
+function depthAllowed(g, keep) {
+  if (state.maxDepth == null) return keep;
+  const maxD = state.maxDepth;
+  const allow = new Set();
+  for (const n of g.nodes) {
+    if (keep && !keep.has(n.id)) continue;
+    if (n.depth === 0) {
+      allow.add(n.id);
+    } else if (n.standing === "possible") {
+      if ((n.linkSteps ?? 1) <= maxD) allow.add(n.id);
+    } else if (n.depth != null) {
+      if (n.depth <= maxD) allow.add(n.id);
+    }
+  }
+  for (const n of g.nodes) {
+    if (keep && !keep.has(n.id)) continue;
+    if (n.kind === "market" || n.kind === "provider") {
+      const linked = g.links.some((l) => (l.to === n.id && allow.has(l.from)) || (l.from === n.id && allow.has(l.to)));
+      if (linked) allow.add(n.id);
+    }
+  }
+  return allow;
+}
 function applyDim(g) {
-  if (state.route === "money") return stage.dim(new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "market" || (n.money || []).length || (n.tags || []).includes("possible beneficiary")).map((n) => n.id)));
-  if (state.route === "detonate" && state.detonate.day != null) return stage.dim(new Set(g.nodes.filter((n) => n.depth === 0 || (n.exposedFromDay ?? 0) <= state.detonate.day).map((n) => n.id)));
-  stage.dim(scenarioKeep(g));
+  let keep = null;
+  if (state.route === "money") {
+    keep = new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "market" || (n.money || []).length || (n.tags || []).includes("possible beneficiary")).map((n) => n.id));
+  } else if (state.route === "detonate" && state.detonate.day != null) {
+    keep = new Set(g.nodes.filter((n) => n.depth === 0 || (n.exposedFromDay ?? 0) <= state.detonate.day).map((n) => n.id));
+  } else {
+    keep = scenarioKeep(g);
+  }
+  stage.dim(depthAllowed(g, keep));
 }
 
 function select(id, { focus = true } = {}) {

@@ -10,6 +10,7 @@ import {
   MINERS,
   GAPS,
   keyOf,
+  readContracts,
   readDependencies,
   readAftermath,
   readInfrastructure,
@@ -426,7 +427,28 @@ class Investigation {
     const r = await this.call("dependencies", q.payload, q);
     if (r.skipped) return { status: "deferred", answer: "Call limit reached" };
     if (!r.ok) return { status: "failed", answer: r.provenance.error };
-    const d = readDependencies(r.data, q.about);
+    let d = readDependencies(r.data, q.about);
+    let sourceMiner = MINERS.dependencies.slug;
+    let sourceCallId = r.provenance.id;
+    let sourceMethod = "Quoted public document";
+    // When Osuwon has no dataset record for an agency or company, query MONEY OWED (#7116) for AusTender/published links.
+    if (!d.known || !d.links.length) {
+      const rc = await this.call("contracts", { organisation: q.payload.organisation }, q);
+      const c = rc.ok ? readContracts(rc.data, q.about) : null;
+      if (c && c.known && c.links.length) {
+        d = {
+          ...d,
+          nodes: c.nodes,
+          links: c.links,
+          frontier: [],
+          known: true,
+          reason: c.answer || d.reason,
+        };
+        sourceMiner = MINERS.contracts.slug;
+        sourceCallId = rc.provenance.id;
+        sourceMethod = "AusTender / published link register (#7116)";
+      }
+    }
     if (!d.known || !d.links.length) {
       const n = this.nodes.get(q.about);
       if (n) this.node({ id: n.id, open: [`No documented supplier or customer links for ${n.name} yet.`] });
@@ -453,9 +475,10 @@ class Investigation {
         effect: l.effect,
         openQuestion: l.openQuestion,
         questionId: q.id,
-        callId: r.provenance.id,
+        callId: sourceCallId,
         verification: {
-          method: "Quoted public document",
+          method: sourceMethod,
+          by: sourceMiner,
           result: `Quote from a ${l.evidence[0]?.sourceType || "document"} dated ${l.evidence[0]?.publishedAt || "unknown"}`,
         },
       });
