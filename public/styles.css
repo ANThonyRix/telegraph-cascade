@@ -1303,6 +1303,10 @@ blockquote {
   border-radius: 9px;
   border: 1px dashed var(--line);
 }
+/* The line saying how a call went drops below a long source name instead of being cut off. */
+.call > .row {
+  flex-wrap: wrap;
+}
 .call .q {
   font-size: 12.5px;
   color: var(--muted);
