@@ -399,7 +399,8 @@ class Investigation {
   async revenuePass() {
     const { nodes } = applyStanding({ nodes: [...this.nodes.values()], links: [...this.links.values()], findings: this.findings });
     const hit = nodes.filter((n) => n.ticker && n.kind === "organisation" && n.standing === "consequence" && !(n.tags || []).includes("possible beneficiary"));
-    for (const n of hit) {
+    // Together: a daily run has little time left by now, and one after another would reach only the first.
+    await Promise.all(hit.map(async (n) => {
       const q = this.question({
         capability: "fundamentals",
         text: `What annual revenue did ${n.ticker} report for the last financial year that ended before ${this.seed.start}?`,
@@ -409,10 +410,10 @@ class Investigation {
         depth: n.depth ?? 0,
         reason: `Size what is at stake for ${n.name} per day of disruption, from its own reported revenue.`,
       });
-      if (!q) continue;
+      if (!q) return;
       this.queue.splice(this.queue.indexOf(q), 1);
       await this.handle(q);
-    }
+    }));
   }
 
   marketQuestions(id, code, name, depth, reason) {
