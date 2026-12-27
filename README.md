@@ -23,7 +23,7 @@ Follow an Australian cyber incident through every organisation, industry, region
 
 Cascade starts from one incident and keeps asking questions. Every answer that names a new organisation, figure or relationship becomes the next question.
 
-1. **Discover.** The monitor reads Australian cyber headlines through Telegraph. A company becomes a candidate incident only when its own ASX announcement confirms a cyber incident.
+1. **Discover.** The monitor reads Australian cyber headlines (through Telegraph when a Telegraph key is set, otherwise asked at the miner's own endpoint). A company becomes a candidate incident only when its own ASX announcement confirms a cyber incident.
 2. **Establish.** The organisation's dated notices and its ASX announcements, read in full by an extraction miner, give confirmed facts, figures and the affected areas.
 3. **Expand.** Documented supplier and customer links, displaced demand, investor reaction and shared infrastructure are requested from specialist miners.
 4. **Follow.** Every organisation shown to be affected becomes a new starting point. Companies named in coverage are checked against their own disclosures before they appear on the map.

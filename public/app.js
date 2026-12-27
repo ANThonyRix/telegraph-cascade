@@ -166,7 +166,12 @@ function netStatus(feed) {
   );
   n.title = viaTelegraph
     ? "Intelligence requests go through Telegraph's direct miner request mechanism."
-    : "No Telegraph key is configured on this server, so miners are asked at their registered endpoints. Each finding is labelled.";
+    : "No Telegraph key is configured on this server, so each miner is asked at the miner's own endpoint. Each finding is labelled.";
+}
+
+// Say "through Telegraph" only when this server's calls go through it.
+function throughTelegraph() {
+  return !!state.index?.transport?.startsWith("telegraph");
 }
 
 // ---------- map controls, legend ----------
@@ -345,7 +350,7 @@ function incidentList() {
             div("case discovered", span("org-ico", icon("spark", 16)), span("case-copy", el("strong", "", c.organisation), span("muted", c.title), span("case-meta", chip("ASX notice"), el("time", "mono", date(c.start)))), c.notice?.url ? link(c.notice.url, icon("external", 13)) : null),
           ),
         )
-      : div("discover-note", icon("spark", 15), el("small", "", "The monitor reads Australian cyber headlines through Telegraph and adds an incident when the company's own ASX notice confirms it.")),
+      : div("discover-note", icon("spark", 15), el("small", "", `The monitor reads Australian cyber headlines, ${throughTelegraph() ? "through Telegraph" : "asked at the miner's own endpoint"}, and adds an incident when the company's own ASX notice confirms it.`)),
     ].filter(Boolean),
   );
 }
@@ -540,11 +545,11 @@ function liveControls(g) {
   const calls = g.calls || [];
   const via = calls.filter((c) => c.routedThroughTelegraph).length;
   const running = state.live.running;
-  const b = btn("btn primary", running ? "Investigating" : "Investigate now", runLive, icon(running ? "refresh" : "radio", 16), running ? "Investigating…" : "Investigate now through Telegraph", icon("arrow", 15));
+  const b = btn("btn primary", running ? "Investigating" : "Investigate now", runLive, icon(running ? "refresh" : "radio", 16), running ? "Investigating…" : throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", icon("arrow", 15));
   b.disabled = running || !meta;
   return section(
     "Autonomous investigation",
-    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${calls.length} calls (${via} through Telegraph). Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
+    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${calls.length} calls (${via ? `${via} through Telegraph` : "each asked at the miner's own endpoint"}). Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
     state.live.notice && state.live.noticeFor === g.incidentId ? el("p", "notice run-notice", state.live.notice) : null,
     b,
     state.live.events.length ? streamFeed() : null,
@@ -1100,7 +1105,7 @@ function palette() {
     const acts = [
       ...Object.entries(ROUTES).map(([k, r]) => ({ label: `Go to ${r.title}`, hint: "View", run: () => go(k) })),
       { label: stage.layout === "geo" ? "Arrange by order (rings)" : "Arrange by location (map)", hint: "Layout", run: () => (stage.setLayout(stage.layout === "geo" ? "rings" : "geo"), mapUi()) },
-      { label: "Investigate now through Telegraph", hint: "Action", run: () => (state.route === "live" ? runLive() : go("live")) },
+      { label: throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", hint: "Action", run: () => (state.route === "live" ? runLive() : go("live")) },
     ];
     const nodes = (g?.nodes || []).map((n) => ({ label: n.name, hint: `${KINDS[n.kind] || n.kind} · ${n.depth === 0 ? "origin" : n.depth != null ? "order " + n.depth : "provider"} · ${n.status}`, run: () => select(n.id) }));
     const incs = (state.index?.incidents || []).map((i) => ({ label: i.organisation, hint: `Incident · ${i.title}`, run: () => go("live", { id: i.id }) }));
