@@ -182,7 +182,7 @@ class Investigation {
           ...prev,
           status: strongest(prev.status, l.status),
           firstSeen: [prev.firstSeen, l.firstSeen].filter(Boolean).sort()[0] || null,
-          evidence: dedupeBy([...(prev.evidence || []), ...(l.evidence || [])], (e) => (e.url || "") + (e.quote || "")),
+          evidence: dedupeBy([...(prev.evidence || []), ...(l.evidence || [])], (e) => (e.url || "") + (e.quote || e.record || "")),
           findingIds: [...new Set([...(prev.findingIds || []), ...(l.findingIds || [])])],
           money: l.money || prev.money || null,
           relation: prev.relation || l.relation,
@@ -479,7 +479,7 @@ class Investigation {
         verification: {
           method: sourceMethod,
           by: sourceMiner,
-          result: `Quote from a ${l.evidence[0]?.sourceType || "document"} dated ${l.evidence[0]?.publishedAt || "unknown"}`,
+          result: `${l.evidence[0]?.record ? "Register record, not a quote, from a" : "Quote from a"} ${l.evidence[0]?.sourceType || "document"} ${l.evidence[0]?.publishedAt ? `dated ${l.evidence[0].publishedAt}` : "with no publication date"}`,
         },
       });
       this.link({

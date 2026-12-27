@@ -26,6 +26,7 @@ export function evidenceItem(e, { verification } = {}) {
   return div(
     "evidence",
     e.quote ? el("blockquote", "", `“${e.quote}”`) : null,
+    e.record ? el("p", "record", `Register record, not a quote. ${e.record}`) : null,
     div(
       "row ev-meta",
       url ? link(url, icon("external", 13), e.publisher || host(url)) : span("muted", e.publisher || "Source"),

@@ -209,6 +209,8 @@ const host = (u) => {
 };
 const evidence = (o) => ({
   quote: o.quote ? norm(o.quote).slice(0, 600) : null,
+  // Text put together from a register's fields. It is nobody's words, so it is never shown as a quote.
+  ...(o.record ? { record: norm(o.record).slice(0, 600) } : {}),
   url: /^https:\/\//.test(o.url || "") ? o.url : null,
   publisher: o.publisher || host(o.url),
   publishedAt: day(o.publishedAt),
@@ -583,11 +585,11 @@ export function readContracts(data, origin) {
         totalAud: item.total_aud ?? null,
         evidence: [
           evidence({
-            quote: `${cname}: ${item.contracts || 1} AusTender contract notice(s) totaling ${aud}${noticeId ? ` (${noticeId}: ${service})` : ""}.`,
-            url: notice.source_url || "https://www.tenders.gov.au/",
+            record: `${cname} and ${orgName}: ${item.contracts || 1} AusTender contract notice(s), ${aud} in total.${noticeId ? ` Largest: ${noticeId}, ${service}.` : ""}`,
+            url: notice.source_url,
             publisher: "AusTender (Department of Finance)",
-            publishedAt: day(notice.published || data.coverage?.to),
-            sourceType: "contract register",
+            publishedAt: notice.published,
+            sourceType: "contract register record",
           }),
         ],
         openQuestion: `If ${orgName || "this organisation"} is disrupted, how much of ${cname}'s ${aud} contract work stops?`,
@@ -600,13 +602,10 @@ export function readContracts(data, origin) {
     [data.disclosed?.it_relies_on || [], "upstream"],
   ]) {
     for (const block of group) {
-      const fallbackDate = day((block.dated || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] || data.coverage?.to);
       for (const item of block.list || []) {
         const cname = norm(item.counterpart);
         const cid = addNode(cname);
         if (!cid) continue;
-        const pub = day(item.published) || fallbackDate;
-        const quote = norm([item.relation, item.detail].filter(Boolean).join(" - ") || cname);
         links.push({
           from: dir === "downstream" ? orgId : cid,
           to: dir === "downstream" ? cid : orgId,
@@ -617,10 +616,11 @@ export function readContracts(data, origin) {
           direction: dir,
           evidence: [
             evidence({
-              quote: `${cname}: ${quote}`,
+              // The list's "as at" date is stated as such. It is not a publication date and does not stand in for one.
+              record: `${block.source || "Published list"}: ${[cname, item.relation, item.detail].filter(Boolean).join("; ")}${item.page ? ` (page ${item.page})` : ""}${block.dated ? `, ${block.dated}` : ""}.`,
               url: item.source_url,
-              publishedAt: pub,
-              sourceType: "published register",
+              publishedAt: item.published,
+              sourceType: "published list record",
             }),
           ],
           openQuestion: `Does disruption at ${orgName || "the source"} interrupt operations for ${cname}?`,
