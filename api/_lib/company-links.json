@@ -1,0 +1,143 @@
+{
+ "note": "Suppliers and customers that the organisation itself names in its own published documents. Each quote was copied from the document and checked against it word for word on checkedAt. They show a relationship, never an effect.",
+ "checkedAt": "2026-12-28",
+ "maps": {
+  "au-pps-2026-12-24": {
+   "links": [
+    {
+     "name": "Amazon Web Services",
+     "role": "supplier",
+     "relation": "Amazon Web Services hosts the Powerwrap data that was accessed",
+     "note": "This is where the data was hosted. No source says Amazon Web Services itself was hacked.",
+     "quote": "a secondary data environment hosted by Amazon Web Services (AWS) for our Powerwrap solution",
+     "url": "https://announcements.asx.com.au/asxpdf/20261224/pdf/07874wzcxy61sx.pdf",
+     "page": 1,
+     "publishedAt": "2026-12-24",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "Bell Potter",
+     "role": "customer",
+     "relation": "Bell Potter uses Praemium (Scope+), not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "The onboarding of Bell Potter onto Scope+ progressed during the year",
+     "url": "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf",
+     "page": 10,
+     "publishedAt": "2026-08-31",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "Morgan Stanley Wealth Management",
+     "role": "customer",
+     "relation": "Morgan Stanley Wealth Management uses Praemium, not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "multiyear renewals of its non-custodial enterprise agreements with Morgan Stanley Wealth Management and JBWere",
+     "url": "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf",
+     "page": 10,
+     "publishedAt": "2026-08-31",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "JBWere",
+     "role": "customer",
+     "relation": "JBWere uses Praemium, not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "multiyear renewals of its non-custodial enterprise agreements with Morgan Stanley Wealth Management and JBWere",
+     "url": "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf",
+     "page": 10,
+     "publishedAt": "2026-08-31",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "Diversa Trustees",
+     "role": "customer",
+     "relation": "Diversa Trustees uses Praemium investment platforms, not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "OneVue and Praemium provide investment platforms to Diversa Trustees",
+     "url": "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf",
+     "page": 8,
+     "publishedAt": "2026-08-31",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "Euroz Hartleys",
+     "role": "customer",
+     "relation": "Euroz Hartleys uses Praemium (Spectrum), not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "Euroz Hartley, a major broker adviser, is a key new client that has chosen Spectrum as their strategic product",
+     "url": "https://announcements.asx.com.au/asxpdf/20250825/pdf/06n85pgg4kw2nq.pdf",
+     "page": 10,
+     "publishedAt": "2025-08-25",
+     "publisher": "Praemium"
+    },
+    {
+     "name": "Morgans",
+     "role": "customer",
+     "relation": "Morgans uses Praemium (Morgans SMA), not known to use Powerwrap",
+     "note": "Praemium says the environment that was accessed is separate from its main platform. No source says this incident reached it.",
+     "quote": "has exclusively launched the Morgans SMA with Praemium",
+     "url": "https://announcements.asx.com.au/asxpdf/20250825/pdf/06n85pgg4kw2nq.pdf",
+     "page": 10,
+     "publishedAt": "2025-08-25",
+     "publisher": "Praemium"
+    }
+   ]
+  },
+  "au-afg-2026-12-23": {
+   "links": [
+    {
+     "name": "Brokers outside AFG",
+     "kind": "sector",
+     "role": "customer",
+     "relation": "Brokers outside AFG use BrokerEngine, the platform AFG took offline",
+     "note": "No source says how it affected them.",
+     "quote": "Nearly 20% are brokers from other aggregators",
+     "url": "https://announcements.asx.com.au/asxpdf/20261016/pdf/075d30txwr97cp.pdf",
+     "page": 21,
+     "publishedAt": "2026-10-16",
+     "publisher": "AFG"
+    },
+    {
+     "name": "Bendigo and Adelaide Bank",
+     "role": "supplier",
+     "relation": "Bendigo and Adelaide Bank provides the AFG Home Loans Alpha loans",
+     "note": "No source says this incident reached it.",
+     "quote": "AFG Home Loans Alpha products are provided by Bendigo and Adelaide Bank Limited",
+     "url": "https://afghomeloans.com.au/home-loans/alpha-home-loan/",
+     "publishedAt": "2026-11-12",
+     "publisher": "AFG Home Loans"
+    },
+    {
+     "name": "Pepper Money",
+     "role": "supplier",
+     "relation": "Pepper Money funds AFG Home Loans",
+     "note": "No source says this incident reached it.",
+     "quote": "is funded by some well-known Australian companies, including Bendigo Bank and Pepper Money",
+     "url": "https://afghomeloans.com.au/home-loans/alpha-home-loan/",
+     "publishedAt": "2026-11-12",
+     "publisher": "AFG Home Loans"
+    },
+    {
+     "name": "Bridgit",
+     "role": "supplier",
+     "relation": "Bridgit funds AFG Home Loans Bridge",
+     "note": "No source says this incident reached it.",
+     "quote": "has expanded its AFG Home Loans offering with the launch of AFG Home Loans Bridge, a white-label bridging finance product funded by fintech Bridgit",
+     "url": "https://afgonline.com.au/afg-launches-afg-home-loans-bridge-in-partnership-with-bridgit/",
+     "publishedAt": "2026-08-18",
+     "publisher": "AFG"
+    },
+    {
+     "name": "RAC Finance",
+     "role": "supplier",
+     "relation": "RAC Finance is on AFG's commercial lending panel",
+     "note": "No source says this incident reached it.",
+     "quote": "has appointed RAC Finance Limited ( RAC Finance ) to its commercial lending panel",
+     "url": "https://afgonline.com.au/afg-adds-rac-finance-to-commercial-lending-panel/",
+     "publishedAt": "2026-11-27",
+     "publisher": "AFG"
+    }
+   ]
+  }
+ }
+}

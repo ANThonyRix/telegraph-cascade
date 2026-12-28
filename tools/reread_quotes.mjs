@@ -5,6 +5,7 @@
 // A quote the first reader also found is marked as read again by the same reader, not as matched.
 //   node tools/reread_quotes.mjs               every quote
 //   node tools/reread_quotes.mjs --unreadable  only those still marked not readable
+//   node tools/reread_quotes.mjs --new         only those with no mark yet
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { SOURCES } from "../api/_lib/sources.js";
 import { judge, quoteKey, foundBy, MATCHED, NOT_FOUND, UNREADABLE, SAME_READER } from "../api/_lib/quotes.js";
@@ -72,10 +73,16 @@ async function readWithFirst(url) {
 if (process.argv[1]?.endsWith("reread_quotes.mjs")) await run();
 
 async function run() {
-  const quotes = supplierQuotes();
+  let quotes = supplierQuotes();
   let saved;
   if (process.argv.includes("--unreadable")) saved = JSON.parse(readFileSync(FILE, "utf8"));
-  else {
+  else if (process.argv.includes("--new")) {
+    saved = JSON.parse(readFileSync(FILE, "utf8"));
+    quotes = quotes.filter((q) => !saved.checks[quoteKey(q.url, q.quote)]);
+    const urls = [...new Set(quotes.map((q) => q.url))];
+    const pages = new Map(await Promise.all(urls.map(async (url) => [url, await readPage(url)])));
+    for (const q of quotes) saved.checks[quoteKey(q.url, q.quote)] = { ...judge(pages.get(q.url), q.quote), at: new Date().toISOString() };
+  } else {
     const pages = new Map();
     for (const url of new Set(quotes.map((q) => q.url))) pages.set(url, await readPage(url));
     const checks = Object.fromEntries(quotes.map((q) => [quoteKey(q.url, q.quote), judge(pages.get(q.url), q.quote)]).sort());

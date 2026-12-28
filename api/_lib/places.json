@@ -43,6 +43,21 @@
   "resolvedAt": "2026-12-24",
   "confidence": "reviewed"
  },
+ "amazon web services": {
+  "name": "Amazon Web Services",
+  "qid": "Q456157",
+  "label": "Amazon Web Services",
+  "description": "subsidiary of Amazon that provides on-demand cloud computing platforms on a metered pay-as-you-go basis",
+  "city": "Seattle",
+  "country": "United States",
+  "countryId": "Q30",
+  "lat": 47.605,
+  "lon": -122.33,
+  "website": "https://aws.amazon.com/",
+  "source": "https://www.wikidata.org/wiki/Q456157",
+  "resolvedAt": "2026-12-28",
+  "confidence": "reviewed"
+ },
  "australia post": {
   "name": "Australia Post",
   "qid": "Q1142936",

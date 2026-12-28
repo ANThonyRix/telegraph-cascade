@@ -86,6 +86,7 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | Capability | Miner | Builder | Used for |
 |---|---|---|---|
 | Documented links, shared DNS providers, outage simulation, replay records | #7039 `osuwon-footing` | ace-coderr | Supply chain expansion, infrastructure layer, Detonate, Footprint |
+| Independent name server check | #6769 `skyclaim-dns-ip-v1` | kellycryptos (SkyClaim) | Checking Footing's name server records; a disagreement is shown, not resolved |
 | Where spending moved | #7083 `spillway` | Spillway | Displaced demand and beneficiaries |
 | ASX continuous disclosure | #7054 `asx-announcements` | AdversarialEval | Confirming effects, discovery |
 | Reported annual revenue | #7055 `asx-company-facts` | AdversarialEval | Revenue at stake per outage length in Follow the money |
@@ -163,7 +164,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Countersign (ANThonyRix) | Miners #6762 `countersign-intel`, #6763 `countersign-enrich` and #6596 `countersign-maritime` |
 | defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
 | Sireadell | Miner #6121 `txlens` |
-| Kelly (kellycryptos) | Suggested `truvian-asx-price` (#7052) as the share price source; the map controls for maritime and money owed links |
+| Kelly (kellycryptos) | Miner #6769 `skyclaim-dns-ip-v1` (SkyClaim DNS Lookup) and the name server cross-check that uses it; suggested `truvian-asx-price` (#7052) as the share price source; the map controls for maritime and money owed links |
 | NFT KING (nftkingiii) | The guided five-step design, the whole-world map, head office places and the phone menu names. Miner #7082 Hindcast, which settles the share price forecasts |
 | onchaindc | Miner #6272 `nightshift-netmonitor`; found that the job's flat price can exceed what is left of a limit, and rechecked the shared spending limit |
 | MONEY OWED | Miner #7116 `moneyowed-supplier-links`, asked for public contracts |
