@@ -82,7 +82,9 @@ function routeFromPath() {
   const p = location.pathname.replace(/^\/+|\/+$/g, "") || "live";
   return ROUTES[p] ? p : "live";
 }
+// The first step is the list of hacks, so its links name none: a /live link that does name one was made to open that hack.
 function href(route, id = state.incidentId) {
+  if (route === "live") return "/live";
   return `/${route}${id ? `?id=${encodeURIComponent(id)}` : ""}`;
 }
 function routeLink(route, ...kids) {
@@ -1425,6 +1427,10 @@ async function boot({ keepCascade = false } = {}) {
   const ids = state.index.incidents.map((i) => i.id);
   const id = ids.includes(params.get("id")) ? params.get("id") : state.incidentId || ids[0];
   if (params.has("id") && !ids.includes(params.get("id"))) toast("Incident not found. Showing the first one.");
+  else if (params.has("id") && state.route === "live") {
+    state.route = "affected";
+    history.replaceState(null, "", `/affected${location.search}`);
+  }
   if (state.route !== "replay") state.asOf = null;
   if (stepOf(state.route) >= 0) state.step = state.route;
   updateRail();

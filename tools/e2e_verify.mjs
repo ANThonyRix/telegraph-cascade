@@ -48,15 +48,24 @@ async function liveRun(page) {
 }
 // The one button at the foot of the panel leads through all five steps, and each step says where you are.
 async function walk(page) {
-  await page.goto(`${base}/live?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  // A /live link that names a hack opens that hack.
+  await page.goto(`${base}/live?id=au-yotpo-retail`, { waitUntil: "domcontentloaded" });
   await settle(page);
+  assert.match(page.url(), /\/affected\?id=au-yotpo-retail$/);
+  assert.match(await page.locator(".panel.right h1").innerText(), /Yotpo/);
+  await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  await page.locator("#rail .rail-steps a").first().click();
+  await page.waitForFunction(() => location.pathname === "/live" && !location.search);
   for (const [i, path] of ["/affected", "/money", "/providers", "/detonate", "/live"].entries()) {
     await page.locator(".next").click();
     await page.waitForFunction((p) => location.pathname === p, path);
     await page.waitForSelector(`.step-dots[aria-label="Step ${((i + 1) % 5) + 1} of 5"]`);
     assert.equal(await page.locator("#rail .rail-steps [aria-current]").getAttribute("href").then((h) => h.split("?")[0]), path);
     assert.ok((await page.locator(".scroll h1:visible").first().innerText()).length > 10, `${path} has a headline`);
-    assert.match(page.url(), /au-woolworths-dc/, "the chosen incident is kept");
+    // The list names no hack in its address; every other step keeps the chosen one.
+    if (path === "/live") assert.equal(new URL(page.url()).search, "");
+    else assert.match(page.url(), /au-woolworths-dc/, "the chosen incident is kept");
   }
 }
 // Pairs of node names that cover each other.
