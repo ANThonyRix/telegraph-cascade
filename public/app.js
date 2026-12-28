@@ -1546,7 +1546,7 @@ function watchCard(r) {
     const w = watchWords(now);
     body.replaceChildren(...[
       w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
-      w.price ? el("p", "", w.price.text, el("small", "muted", ` ${readAt(w.price)}`)) : null,
+      w.price ? el("p", "", w.price.text, el("small", "muted", ` ${w.price.read}`)) : null,
       w.note ? el("p", "muted", w.note) : null,
       now?.calls?.length ? details(`Calls · ${now.calls.length}`, ...now.calls.map(callCard)) : null,
     ].filter(Boolean));
