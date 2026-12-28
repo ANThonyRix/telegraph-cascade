@@ -400,8 +400,8 @@ try {
         await page.getByRole("button", { name: "Back to the incident map" }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden]), .stage .node[data-id^='mine:']:not(.leaving)").count(), 0, "the real map comes back");
         await page.locator(".brief.about .route.action", { hasText: "National Australia Bank" }).first().click();
-        await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
-        assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
+        await page.locator('.stage .node[data-id="you"]:not(.leaving)').waitFor({ state: "attached", timeout: 20000 });
+        assert.match(await page.locator('.stage .node[data-id="you"]:not(.leaving)').getAttribute("aria-label"), /Possible exposure/);
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
         await page.locator("details.known summary").click();
         await page.locator('input[aria-label="Suppliers and providers"]').fill("Inghams");
@@ -478,7 +478,7 @@ try {
     await box.fill("Inghams");
     await box.dispatchEvent("change");
     await page.getByRole("button", { name: "Find my exposure" }).click();
-    const you = page.locator('.stage .node[data-id="you"]');
+    const you = page.locator('.stage .node[data-id="you"]:not(.leaving)');
     await you.waitFor({ state: "attached", timeout: 45000 });
     assert.match(await you.getAttribute("aria-label"), /Possible exposure/);
     assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);
