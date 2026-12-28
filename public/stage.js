@@ -3,6 +3,7 @@
 // The cascade map. One persistent SVG stage: basemap, evidence-backed region shading, consequence links with
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";
+import { world as elsewhere } from "./data/world.js";
 import { svg, el, icon } from "./ui.js";
 import { geoLayout, ringLayout, arc, hash, CENTER, RING } from "./layout.js";
 import { pathTo } from "./core.js";
@@ -12,17 +13,22 @@ const STATE_LABELS = { WA: [193, 322], NT: [411, 217], SA: [391, 398], QLD: [562
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// The drawn world, from Africa round to Greenland and just short of the South Pole.
+const WORLD = { x: -2300, y: -1640, width: 6260, height: 3010 };
+
 export function createStage(host, { onSelect = () => {}, onHover = () => {}, onBackground = () => {}, insets = () => ({ top: 0, right: 0, bottom: 0, left: 0 }) } = {}) {
   const root = el("div", "stage");
   const canvas = svg("svg", { class: "stage-svg", viewBox: "0 0 860 740", role: "application", "aria-label": "Cascade map. Use Tab to move between organisations." });
   const defs = svg("defs", {});
   const marker = svg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "5", markerHeight: "5", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: "arrowhead" }));
-  defs.append(marker);
+  const edge = svg("clipPath", { id: "world-edge" }, svg("rect", WORLD));
+  defs.append(marker, edge);
   const world = svg("g", { class: "world" });
   const base = svg(
     "g",
     { class: "basemap", "aria-hidden": "true" },
     svg("image", { href: "/data/relief.webp", width: 810, height: 720, preserveAspectRatio: "none" }),
+    svg("path", { d: elsewhere, class: "elsewhere", "clip-path": "url(#world-edge)" }),
     svg("path", { d: coast, class: "land" }),
   );
   const regionLayer = svg("g", { class: "regions", "aria-hidden": "true" });
@@ -93,10 +99,29 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       sy = (clientY - r.top - oy) / s;
     return [(sx - view.x) / view.k, (sy - view.y) / view.k, sx, sy];
   }
+  // The part of the screen that panels leave uncovered, in viewBox units.
+  function clear() {
+    const { s, r, ox, oy } = viewBoxSize();
+    const inset = insets();
+    return { x: (inset.left - ox) / s, y: (inset.top - oy) / s, w: Math.max(120, (r.width - inset.left - inset.right) / s), h: Math.max(120, (r.height - inset.top - inset.bottom) / s) };
+  }
+  // The whole world in that space. Nothing zooms out further than this.
+  function worldView() {
+    const c = clear();
+    const k = Math.min(0.3, c.w / WORLD.width, c.h / WORLD.height);
+    return { k, x: c.x + c.w / 2 - (WORLD.x + WORLD.width / 2) * k, y: c.y + c.h / 2 - (WORLD.y + WORLD.height / 2) * k };
+  }
   function zoomAt(clientX, clientY, factor, animate = false) {
     const [wx, wy, sx, sy] = toWorld(clientX, clientY);
-    const k = Math.max(0.35, Math.min(6, view.k * factor));
+    const far = worldView();
+    const k = Math.max(far.k, Math.min(6, view.k * factor));
     const to = { k, x: sx - wx * k, y: sy - wy * k };
+    // Zooming out past the cascade drifts to the middle of the world, so no continent ends up behind the panel.
+    if (factor < 1 && k < 0.35) {
+      const t = (0.35 - k) / (0.35 - far.k);
+      to.x += (far.x - to.x) * t;
+      to.y += (far.y - to.y) * t;
+    }
     animate ? animateView(to, 280) : ((view = to), apply());
   }
   /** Fit the given node ids (or everything) into the part of the screen that panels leave uncovered. */
@@ -110,13 +135,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const minSpan = 220;
     if (x1 - x0 < minSpan) [x0, x1] = [(x0 + x1) / 2 - minSpan / 2, (x0 + x1) / 2 + minSpan / 2];
     if (y1 - y0 < minSpan * 0.8) [y0, y1] = [(y0 + y1) / 2 - minSpan * 0.4, (y0 + y1) / 2 + minSpan * 0.4];
-    const { s, r, ox, oy } = viewBoxSize();
-    const inset = insets();
-    // Visible rectangle in viewBox units.
-    const vx0 = (inset.left - ox) / s,
-      vy0 = (inset.top - oy) / s;
-    const vw = Math.max(120, (r.width - inset.left - inset.right) / s),
-      vh = Math.max(120, (r.height - inset.top - inset.bottom) / s);
+    const { x: vx0, y: vy0, w: vw, h: vh } = clear();
     const k = Math.max(0.35, Math.min(maxK, (vw - pad * 2) / (x1 - x0 + 30), (vh - pad * 2) / (y1 - y0 + 40)));
     const cx = (x0 + x1) / 2,
       cy = (y0 + y1) / 2 - 8;
@@ -154,7 +173,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       for (const id of pointers.keys()) if (!canvas.hasPointerCapture(id)) canvas.setPointerCapture(id);
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      const k = Math.max(0.35, Math.min(6, (drag.k * d) / drag.pinch));
+      const k = Math.max(worldView().k, Math.min(6, (drag.k * d) / drag.pinch));
       const [wx, wy, sx, sy] = (() => {
         view = { ...view, x: drag.vx, y: drag.vy, k: drag.k };
         return toWorld(drag.mid[0], drag.mid[1]);

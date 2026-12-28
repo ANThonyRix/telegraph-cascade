@@ -15,7 +15,7 @@ npm audit --audit-level=low
 if grep -rnIE "PRIVATE_KEY=0x|anjoman_[A-Za-z0-9]{20}|whsec_live|/home/[^ /]+/" README.md SECURITY.md docs/*.md vercel.json package.json public/ api/ --exclude-dir=data; then
   echo "FAIL: secret or private path in public files"; exit 1
 fi
-if grep -rn "—" README.md SECURITY.md DATA-SOURCES.md docs/*.md public/index.html public/*.js public/styles.css api/*.js api/_lib/*.js; then
+if grep -rn "—" README.md SECURITY.md DATA-SOURCES.md docs/*.md public/index.html public/*.js public/*.css api/*.js api/_lib/*.js; then
   echo "FAIL: em-dash in copy"; exit 1
 fi
 

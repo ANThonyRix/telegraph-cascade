@@ -7,7 +7,7 @@ export function createSheet(sheet, handle, { onSnap = () => {} } = {}) {
   const mq = matchMedia("(max-width: 899px)");
   const snaps = () => {
     const h = innerHeight;
-    return { peek: Math.min(196, h * 0.3), half: h * 0.52, full: h - 72 };
+    return { peek: Math.min(300, h * 0.44), half: h * 0.62, full: h - 56 };
   };
   let current = "peek",
     height = 0,

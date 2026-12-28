@@ -21,7 +21,7 @@ Cascade does not hold its own intelligence. Each finding comes from a Telegraph 
 
 [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) states: "All versions of Natural Earth raster + vector map data found on this website are in the public domain."
 
-`tools/atlas.py` projects the [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_land.geojson) and [state](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_1_states_provinces.geojson) layers to the same grid as the [shaded relief](https://naturalearth.s3.amazonaws.com/50m_raster/SR_50M.zip). Offshore lines are decorative contours.
+`tools/atlas.py` projects the [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_land.geojson) and [state](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_1_states_provinces.geojson) layers to the same grid as the [shaded relief](https://naturalearth.s3.amazonaws.com/50m_raster/SR_50M.zip). Offshore lines are decorative contours. `tools/world.mjs` draws the other continents from the 1:110m [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson) layer, for orientation only.
 
 ## Type
 
