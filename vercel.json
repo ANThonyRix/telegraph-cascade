@@ -80,6 +80,10 @@
       "destination": "/api/footprint.js"
     },
     {
+      "source": "/api/situation",
+      "destination": "/api/situation.js"
+    },
+    {
       "source": "/api/market",
       "destination": "/api/market.js"
     },

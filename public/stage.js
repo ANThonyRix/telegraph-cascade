@@ -14,6 +14,7 @@ const STATE_LABELS = { WA: [193, 322], NT: [411, 217], SA: [391, 398], QLD: [562
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const lerp = (a, b, t) => a + (b - a) * t;
 
+const NO_PLACE = " Location not known: drawn near the organisation that links it.";
 export function createStage(host, { onSelect = () => {}, onHover = () => {}, onBackground = () => {}, insets = () => ({ top: 0, right: 0, bottom: 0, left: 0 }) } = {}) {
   const root = el("div", "stage");
   const canvas = svg("svg", { class: "stage-svg", viewBox: "0 0 860 740", role: "application", "aria-label": "Cascade map. Use Tab to move between organisations." });
@@ -267,6 +268,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     else if (n.kind === "sector") glyph.append(svg("rect", { x: -r, y: -r, width: r * 2, height: r * 2, rx: r * 0.9, class: "dot" }));
     else glyph.append(svg("circle", { r, class: "dot" }));
     if (n.depth === 0) glyph.append(svg("circle", { r: 3.4, class: "core" }));
+    // No recorded place: a question mark, shown on the map view only (see .unplaced).
+    if (n.kind !== "market" && n.kind !== "sector") glyph.append(svg("text", { class: "no-place", y: 4, "text-anchor": "middle", "aria-hidden": "true" }, "?"));
     if (n.status === "confirmed" || n.status === "stated") glyph.append(svg("circle", { r: r + 3.2, class: "ring" }));
     const text = label(n);
     text.setAttribute("y", -(r + 9));
@@ -357,7 +360,10 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       }
       const [x, y] = pos.get(n.id).xy;
       e.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
-      e.classList.toggle("unplaced", !pos.get(n.id).placed);
+      const lost = !pos.get(n.id).placed;
+      e.classList.toggle("unplaced", lost);
+      const said = e.getAttribute("aria-label").replace(NO_PLACE, "");
+      e.setAttribute("aria-label", lost && n.kind !== "market" && n.kind !== "sector" ? said + NO_PLACE : said);
       e.classList.toggle("overseas", !!pos.get(n.id).overseas);
       nodeEls.set(n.id, e);
     }

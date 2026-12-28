@@ -13,6 +13,7 @@ import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { detonate, asksNoMiner, targets, SCENARIOS } from "./_lib/detonate.js";
+import { addConditions } from "./_lib/conditions.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { pathTo, revenueCounts, conditional } from "../public/core.js";
@@ -145,7 +146,9 @@ async function call(name, a, req) {
     }
     case "cascade_detonate": {
       const run = () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 });
-      return asksNoMiner(a) ? run() : budgeted(COST.detonate, run, process.env, MCP);
+      if (asksNoMiner(a)) return addConditions(await run(), process.env, MCP);
+      const result = await budgeted(COST.detonate, run, process.env, MCP);
+      return result.nodes ? addConditions(result, process.env, MCP) : result;
     }
     case "cascade_detonate_targets":
       return { targets: targets().map((t) => ({ id: t.id, name: t.name, kind: t.kind, evidence: t.evidence !== false })), scenarios: SCENARIOS };

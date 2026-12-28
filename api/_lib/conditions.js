@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+// How a power grid region stands now: its wholesale price (#6895) and the storm risk in its capital (#7066). Shown beside
+// a simulated loss of supply and never used to decide who is exposed: neither says that supply will fail.
+// The simulation itself is free. These two are paid for, so each answer is kept in private storage and shared by every
+// server until it is old, with the time it was read. When today's paid calls are used up they are left out, and the
+// result says so. A storm forecast only looks ahead, so it never goes into a saved map or Replay.
+import { ask } from "./telegraph.js";
+import { MINERS, readGridPrice, readStorm } from "./capabilities.js";
+import { GRID_NAMES, GRID_REGIONS, capitalOf } from "./grid.js";
+import { readState, updateShared } from "./blob.js";
+import { COST, withBudget } from "./budget.js";
+
+const HOURS = 48;
+const HOUR = 3_600_000;
+// How long an answer is used before it is asked for again, and how old it may be when it cannot be asked for.
+const FRESH = { price: HOUR, storm: 3 * HOUR };
+const OLDEST = 6 * HOUR;
+
+const memory = new Map();
+const file = (region) => `cascade/conditions/${region}.json`;
+async function load(region, env) {
+  if (!env.BLOB_READ_WRITE_TOKEN) return memory.get(region) || {};
+  return (await readState(file(region)).catch(() => null)) || {};
+}
+async function keep(region, found, env) {
+  if (!Object.keys(found).length) return;
+  if (!env.BLOB_READ_WRITE_TOKEN) return void memory.set(region, { ...memory.get(region), ...found });
+  await updateShared(file(region), (state) => void Object.assign(state, found) ?? null, () => ({}), 3).catch(() => {});
+}
+export const forget = () => memory.clear();
+
+// Only what a place has: every place has a storm risk, and those on the national grid also have a wholesale price.
+function questions({ city, state, region }) {
+  return {
+    ...(region && { price: [MINERS.gridPrice, { node_or_zone: region }, `What is the wholesale electricity price in ${GRID_NAMES[region]} now?`, (data) => readGridPrice(data, region)] }),
+    storm: [MINERS.storm, { location: `${city}, ${state}`, window_hours: HOURS }, `What is the storm risk in ${city} over the next ${HOURS} hours?`, readStorm],
+  };
+}
+
+/** Both answers for one place, kept or asked for. `key` names the file they are kept in. */
+async function look(place, key, env, options, now) {
+  const asks = questions(place);
+  const saved = await load(key, env);
+  const age = (k) => now - Date.parse(saved[k]?.readAt || 0);
+  const due = Object.keys(asks).filter((k) => !(age(k) < FRESH[k]));
+  const found = {};
+  const calls = [];
+  let limited = null;
+  if (due.length) {
+    const done = await withBudget(COST.conditions, () =>
+      Promise.all(due.map(async (k) => {
+        const [miner, payload, question, read] = asks[k];
+        const r = await ask(miner, payload, { question, env, timeout: 20_000, useCache: false });
+        const value = r.ok ? read(r.data) : null;
+        calls.push(r.provenance);
+        if (value) found[k] = { value, readAt: new Date().toISOString(), call: r.provenance };
+      })), env, options).catch(() => ({ ran: false, message: "The check could not be made." }));
+    if (!done.ran) limited = done.message;
+    await keep(key, found, env);
+  }
+  const shown = (k) => {
+    if (found[k]) return { ...found[k].value, readAt: found[k].readAt };
+    if (!asks[k] || !(age(k) < OLDEST)) return null;
+    if (saved[k].call) calls.push({ ...saved[k].call, cached: true });
+    return { ...saved[k].value, readAt: saved[k].readAt };
+  };
+  return { price: shown("price"), storm: shown("storm"), calls, limited };
+}
+
+/** Adds `now` to a simulated grid loss. Never throws and never holds the simulation back. */
+export async function addConditions(graph, env = process.env, options = {}, now = Date.now()) {
+  const region = /^grid:(\w+)$/.exec(graph.target?.id || "")?.[1].toUpperCase();
+  if (!GRID_NAMES[region]) return graph;
+  const { city, state } = capitalOf(region);
+  const { price, storm, calls, limited } = await look({ city, state, region }, region, env, options, now);
+  graph.calls.push(...calls);
+  graph.stats.calls = graph.calls.length;
+  graph.now = { city, hours: HOURS, price, storm, note: "These describe the region at the time each was read. They do not change the simulation." };
+  if (limited && !price && !storm) graph.openQuestions.push("The electricity price and storm risk now: not checked, because today's paid calls are used up or paused. The simulation does not need them.");
+  else {
+    if (!price) graph.openQuestions.push(`The electricity price in ${GRID_NAMES[region]} now: no usable answer, so none is shown.`);
+    if (!storm) graph.openQuestions.push(`Storm risk in ${city}: no usable answer, so it is unknown, not low.`);
+  }
+  return graph;
+}
+
+// The places a person can be shown the risk for: a town they named, or else their state's capital. The list is fixed, so
+// the number of paid calls is too.
+const TOWNS = { NSW: ["Sydney", "Newcastle", "Wollongong", "Dubbo"], VIC: ["Melbourne", "Geelong", "Ballarat", "Bendigo"], QLD: ["Brisbane", "Cairns", "Townsville", "Gold Coast", "Toowoomba"], WA: ["Perth", "Bunbury", "Albany", "Kalgoorlie"], SA: ["Adelaide", "Mount Gambier"], TAS: ["Hobart", "Launceston"], ACT: ["Canberra"], NT: ["Darwin", "Alice Springs"] };
+/** The storm risk, and the grid price where there is one, for a person in `state`. `text` is what they wrote. */
+export async function nearby(state, text = "", env = process.env, options = {}, now = Date.now()) {
+  if (!Object.hasOwn(TOWNS, state)) return null;
+  const named = TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
+  const city = named || TOWNS[state][0];
+  const region = GRID_REGIONS[state] || null;
+  // A capital shares the answers kept for its grid region, so a simulation and a visitor do not both pay.
+  const key = region && capitalOf(region).city === city ? region : `${state}-${city.replace(/\W+/g, "-")}`;
+  const { price, storm, calls, limited } = await look({ city, state, region }, key, env, options, now);
+  return { state, city, named: !!named, region: region && GRID_NAMES[region], hours: HOURS, price, storm, limited: !!limited && !price && !storm, calls };
+}

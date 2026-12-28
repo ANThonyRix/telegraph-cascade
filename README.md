@@ -54,10 +54,10 @@ An organisation is counted as **affected** only when a source says it was affect
 | 1. Current hacks `/live` | Pick the incident to follow. One button at the foot of the panel leads through the five steps. |
 | 2. Affected companies `/affected` | Who was affected and who might be. Select any name for its chain, money, quotes, verification and the calls behind it. |
 | 3. Loss so far `/money` | Losses, displaced demand and investor reaction across the cascade, each with its basis and source. |
-| 4. Providers and further loss `/providers` | What another week would cost, where a named source gives a figure; what could happen next, with how earlier forecasts did; where two providers agree, and what only one of them covers; services the companies share. Run the investigation now and watch the map grow as answers stream in. |
+| 4. Providers and further loss `/providers` | What another week would cost, where a named source gives a figure; what could happen next, with how earlier forecasts did; where two providers agree, and what only one of them covers; what each provider was asked, what it said, the evidence behind it and how Telegraph's own test of it went; services the companies share. Run the investigation now and watch the map grow as answers stream in. |
 | 5. Simulate `/detonate` | Best, baseline and worst case change which unconfirmed consequences count; confirmed facts stay fixed. Or simulate a 24-hour, 7-day or 30-day disruption of a shared provider (AWS Sydney, Akamai, Microsoft...) or an organisation (Telstra, Australia Post...). Dependants come from evidence; timing comes from how real cascades unfolded (for example Endeavour disclosed 6 days after Woolworths, Inghams 11). Paste contract terms to compute what is owed at each length. Power grid targets cover the five AEMO regions: enter the states where you operate and your hours of backup power to see when your sites would be exposed. Port of Melbourne shows that no evidence exists yet instead of drawing guesses. |
 | Replay `/replay` | Drag or play the timeline. Nodes, statuses, money, investor reaction and shaded regions change to what was published by that day only. |
-| My company `/footprint` | Name your suppliers, customers, domain, regions and industries. Cascade finds every route a cascade could take to reach you, including through shared providers you never chose together, and draws it on the map. For the states where you operate it also lists the grid events AEMO reported on a chosen day, with AEMO's words and notice links; WA and the NT are outside that market and show as not covered. |
+| My company `/footprint` | Say what you do in your own words. Two miners from different builders are asked, through Telegraph, what that relies on, what lies behind each thing, and who relies on you. Their answers are shown as unchecked suggestions with who said what; organisations they name are looked up in the saved incident maps, and incidents on record are kept apart from what could happen. No situations or answers are stored in advance. Then ask what happens if one of those things fails: best, baseline and worst case, with days, cover and takings you can change, and a map that redraws. It is a simulation worked out in your browser from the miners' words and your own figures, and it asks no miner. Or name your suppliers, customers, domain, regions and industries. Cascade finds every route a cascade could take to reach you, including through shared providers you never chose together, and draws it on the map. For the states where you operate it also lists the grid events AEMO reported on a chosen day, with AEMO's words and notice links; WA and the NT are outside that market and show as not covered. |
 | Forecast scores `/calibration` | Opens with the hack you came from, in plain words. Then Brier scores for resolved forecasts, each beside the simple baseline "same as last time": Woolworths state bulletins, and dated share price forecasts on five listed companies settled by Hindcast. Unresolved forecasts stay open. |
 | Developers `/developers` | REST, streaming, MCP and webhook examples, the miners in use and the capabilities still missing. |
 
@@ -97,6 +97,8 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | Article search | #6762 `countersign-intel` | Countersign | Leads to check |
 | Shared SaaS, CDN and cloud providers | #6763 `countersign-enrich` | Countersign | Footprint shared provider check across all saved cascades |
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
+| Electricity price in a grid region | #6895 `chrysolite-aemo-nem-price` | Chrysolite (investor567768) | Detonate power grid targets, and what to watch for your own situation, as context. Each answer is kept for an hour and shown with the time it was read |
+| Storm risk forecast | #7066 `chrysolite-storm-fire-grid` | Chrysolite (investor567768) | Detonate power grid targets, and what to watch for your own situation, as context. Kept for three hours and shown with the time it was read. Never in Replay: it only looks ahead |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
 The service status sample asks `nightshift-netmonitor` (#6272, by onchaindc), which is sent the host name only, and checks it against `server-uptime` on TxLens (#6121). A refusal such as 403 reads as "restricted", not "down". If only one answers, the result says it is one check. To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
@@ -121,7 +123,7 @@ curl -s "$base/api/mcp" -H 'content-type: application/json' -d '{"jsonrpc":"2.0"
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/cascade` | Index, `?id=` cascade, `&as_of=` replay, `&trace=` chain, `&history=1` versions, `&version=` an earlier version, `&live=1` streamed run |
-| `GET/POST /api/detonate` | Targets, scenarios and observed lags; run a labelled simulation |
+| `GET/POST /api/detonate` | Targets, scenarios and observed lags; run a labelled simulation. `?recovery=<target>` gives Backcast's chances of an online service being fixed within 1, 4 and 24 hours |
 | `POST /api/footprint` | Routes from cascades to your organisation |
 | `POST /api/mcp` | 16 tools, including `cascade_get_cascade`, `cascade_trace`, `cascade_run_investigation`, `cascade_detonate`, `cascade_footprint`, `cascade_history` |
 | `GET /api/signals?run=1` | Scheduled cycle (cron secret): discovery, re-investigation, versions, signed webhooks |
@@ -138,7 +140,7 @@ node tools/bake_cascades.mjs # re-run every investigation and save the snapshots
 bash verify.sh               # unit, contract, evidence ledger and browser gates (CASCADE_OFFLINE=1 skips live calls)
 ```
 
-`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map.
+`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map · `public/cases.js` the cases for your own situation · `public/answers.js` who answered what · `public/simulate.js` a simulation in plain words · `api/_lib/recovery.js` how long an outage might last, from Backcast.
 
 ## Limits
 

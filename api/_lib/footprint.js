@@ -31,7 +31,7 @@ export function gridWindow(date, now = Date.now()) {
   return { start: new Date(start).toISOString().replace(".000Z", "Z"), hours: 24, date: valid ? date : null };
 }
 
-async function gridExposure({ states, gridDate, env }) {
+export async function gridExposure({ states, gridDate, env }) {
   const wanted = [...new Set(states.map((s) => String(s).toUpperCase()))];
   const regions = [...new Set(wanted.map((s) => GRID_REGIONS[s]).filter(Boolean))];
   const notCovered = wanted.filter((s) => s === "WA" || s === "NT");

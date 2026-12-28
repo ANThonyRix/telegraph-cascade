@@ -192,6 +192,34 @@ export const MINERS = {
     role: "Independent DNS-over-HTTPS record lookup (NS, MX, TXT, A) to cross-check Osuwon Footing (#7039) provider records",
     ttl: 3600,
   },
+  // Two general models from different builders, asked the same thing so that their answers can be compared. What they
+  // say is general knowledge without a source: it is shown as unchecked and never becomes a fact on an incident map.
+  general: {
+    id: "6274",
+    slug: "openai",
+    name: "Telegraph general model",
+    builder: "Telegraph",
+    docs: null,
+    intent: "CHAT_COMPLETION_GENERAL",
+    endpoint: "/chat",
+    method: "POST",
+    direct: "https://omni-chat.13.237.89.59.sslip.io/openai-miner/v1/chat/completions",
+    role: "What a person or business in a described situation relies on, and who relies on them",
+    ttl: 3600,
+  },
+  secondOpinion: {
+    id: "6861",
+    slug: "asuraproof-chat-engine",
+    name: "AsuraProof Chat Engine",
+    builder: "zkasuran",
+    docs: "https://github.com/zkasuran/telegraph-s2-part2",
+    intent: "CHAT_COMPLETION_GENERAL",
+    endpoint: "/chat-engine",
+    method: "GET",
+    direct: "https://asuraproof.vercel.app/chat-engine",
+    role: "A second, separate answer to the same question, to show where the two agree and differ",
+    ttl: 3600,
+  },
   // Not registered on Telegraph yet, so it has no miner id and is asked at its public endpoint, labelled as such.
   // When it is registered, set id, slug and intent here and remove `registered`; nothing else changes.
   grid: {
@@ -207,6 +235,33 @@ export const MINERS = {
     direct: "https://telegraph-provider.vercel.app/api/aemo-events",
     role: "Loss of supply that AEMO reported in a grid region and day, with its notices",
     ttl: 300,
+  },
+  gridPrice: {
+    id: "6895",
+    slug: "chrysolite-aemo-nem-price",
+    name: "Australian Grid Power Price",
+    builder: "Chrysolite (investor567768)",
+    docs: "https://github.com/investor567768/telegraph-provider/blob/main/docs/cascade-grid.md",
+    intent: "GRID_POWER_PRICE_GENERAL",
+    endpoint: "/aemo-price",
+    method: "GET",
+    direct: "https://telegraph-provider.vercel.app/api/power-price",
+    role: "AEMO's wholesale electricity price for a grid region",
+    ttl: 300,
+  },
+  // A forecast from the moment it is asked, so it never belongs in Replay or in a saved map.
+  storm: {
+    id: "7066",
+    slug: "chrysolite-storm-fire-grid",
+    name: "Storm, Fire and Grid",
+    builder: "Chrysolite (investor567768)",
+    docs: "https://github.com/investor567768/telegraph-provider/blob/main/docs/cascade-grid.md",
+    intent: "STORM_ALERT_GENERAL",
+    endpoint: "/storm-grid",
+    method: "GET",
+    direct: "https://telegraph-provider.vercel.app/api/storm-alert",
+    role: "Storm risk forecast for a place over the hours ahead",
+    ttl: 1800,
   },
 };
 
@@ -558,6 +613,22 @@ function readGridRegion(r) {
     siteNote: norm(r.site_note),
     scope: norm(r.scope),
   };
+}
+
+// A region's wholesale price for one five-minute interval. Prices can be zero or below. Null when the answer is for
+// another region or its Australian-dollar figure or time is missing.
+export function readGridPrice(data, region) {
+  const m = /^(-?\d+(?:\.\d+)?) AUD\/MWh$/.exec(String(data?.original_price ?? ""));
+  const at = Date.parse(data?.interval_start);
+  if (!m || !Number.isFinite(at) || data.node_or_zone !== region) return null;
+  return { region, audPerMwh: Number(m[1]), at: new Date(at).toISOString(), url: /^https:\/\//.test(data.source_url || "") ? data.source_url : null };
+}
+
+// Storm risk for the hours ahead. Null unless the level, the gust and the window are all there.
+export function readStorm(data) {
+  const level = ["LOW", "MODERATE", "HIGH", "SEVERE"].find((x) => x === data?.risk_level);
+  if (!level || !Number.isFinite(data.peak_gust_kmh) || !data.window) return null;
+  return { place: norm(data.location), level, gustKmh: Math.round(data.peak_gust_kmh), estimated: /\(estimated\)/.test(data.answer || ""), window: norm(data.window), url: /^https:\/\//.test(data.full_answer || "") ? data.full_answer : null };
 }
 
 export function readPrice(data) {

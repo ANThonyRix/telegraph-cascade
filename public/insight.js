@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What could happen next in a hack, how such forecasts have done, and where two providers can be compared.
 // Everything is counted from the saved map and the forecast ledger. Nothing here asks a provider again.
+import { onceEach } from "./answers.js";
 import { el, div, span, date, details } from "./ui.js";
 import { quoteCounts } from "./core.js";
 import { chip, section } from "./panels.js";
@@ -122,7 +123,7 @@ export function compareProviders(g) {
   const both = a && b ? [...a].filter((t) => b.has(t)).length : 0;
 
   const table = new Map();
-  for (const c of g.calls || []) {
+  for (const c of onceEach(g.calls)) {
     if (!c.miner?.slug) continue;
     const row = table.get(c.miner.slug) || { slug: c.miner.slug, id: c.miner.id, asked: 0, ok: 0, facts: 0, times: [] };
     row.asked += 1;

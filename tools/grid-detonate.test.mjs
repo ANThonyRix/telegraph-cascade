@@ -49,7 +49,7 @@ test("New South Wales and the ACT share one region, each drawn only if you opera
 
 test("The wording never says that a site lost power, and the real event keeps its notices", async () => {
   for (const scenario of ["best", "baseline", "worst"])
-    for (const n of you(await run({ states: ["SA"], scenario, backupHours: 5 }))) assert.match(n.relation, /^If your sites here lose supply|unknown/);
+    for (const n of you(await run({ states: ["SA"], scenario, backupHours: 5 }))) assert.match(n.relation, /^If your sites here lose power|Nobody can say whether your sites/);
   const r = await run({});
   assert.deepEqual(r.observed.evidence.map((e) => e.noticeId), [146290, 146292]);
 });

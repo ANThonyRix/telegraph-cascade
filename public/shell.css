@@ -18,9 +18,9 @@
   --rail-open: rgb(7 23 40 / 0.82);
   --edge: rgb(216 245 243 / 0.2);
 }
-/* Thirteen rows: they shrink together on a short screen, and the menu scrolls when even that is not enough. */
+/* Fourteen rows: they shrink together on a short screen, and the menu scrolls when even that is not enough. */
 .rail {
-  --item: clamp(32px, calc((100dvh - 154px) / 13), 43px);
+  --item: clamp(32px, calc((100dvh - 158px) / 14), 43px);
 }
 #app {
   position: fixed;
@@ -207,17 +207,18 @@ button.rail-item:hover {
   display: none;
 }
 @media (min-width: 900px) {
-  .rail:hover,
-  .rail:has(:focus-visible) {
-    width: 262px;
-    background: var(--rail-open);
-    backdrop-filter: blur(22px) saturate(1.4);
-    -webkit-backdrop-filter: blur(22px) saturate(1.4);
-    border-right: 1px solid var(--edge);
+  :root.rail-open {
+    --rail-w: 236px;
+    --sheet-w: calc(var(--sheet-closed) + 168px);
   }
-  .rail:hover .rail-word,
-  .rail:has(:focus-visible) .rail-word {
+  .rail-open .rail {
+    background: var(--rail-open);
+  }
+  .rail-open .rail-word {
     opacity: 1;
+  }
+  .rail-open .doc-mode .sheet {
+    width: min(1028px, calc(100vw - var(--gap) * 2));
   }
 }
 
@@ -412,7 +413,7 @@ button.company:hover {
 @media (min-width: 1680px) {
   :root {
     --gap: 18px;
-    --sheet-w: 540px;
+    --sheet-closed: 540px;
   }
   body {
     font-size: 14.5px;
@@ -500,6 +501,7 @@ button.company:hover {
     -webkit-backdrop-filter: none;
   }
   .rail-item.brand,
+  .rail-pin,
   .rail-gap {
     display: none;
   }
@@ -736,4 +738,39 @@ button.company:hover {
 .left-out q {
   font-size: 13px;
   line-height: 1.5;
+}
+.answers > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.answers > summary::-webkit-details-marker {
+  display: none;
+}
+.answers > summary:hover,
+.answers[open] > summary {
+  background: var(--soft);
+}
+.answer-test,
+.answer {
+  display: grid;
+  gap: 6px;
+  margin: 0 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.answer .q {
+  font-weight: 600;
+}
+.answer .fact {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+}
+.sim .finding .row {
+  flex-wrap: wrap;
+}
+.sim .finding .row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

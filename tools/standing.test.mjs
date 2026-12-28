@@ -154,7 +154,7 @@ test("Outage length changes what a published agreement owes, and nothing where n
     assert.ok((await run("provider:microsoft", 24)).terms[0].owed.startsWith("50%"));
     const none = await run("provider:akamai", 720);
     assert.deepEqual(none.terms, []);
-    assert.ok(none.assumptions.some((a) => a.startsWith("Duration makes no difference here") && /Akamai customer portal/.test(a)));
+    assert.ok(none.assumptions.some((a) => a.startsWith("How long it lasts makes no difference here") && /Akamai customer portal/.test(a)));
   } finally {
     globalThis.fetch = real;
   }
@@ -170,7 +170,7 @@ test("Detonate compares the three scenarios from one set of answers", async () =
     assert.equal(g.compare[1].exposed, g.stats.exposed);
     const p = await detonate({ target: "provider:microsoft", durationHours: 24, env: {} });
     assert.ok(p.assumptions.includes(PROVIDER_RULES.baseline));
-    assert.ok(!p.assumptions.some((a) => a.startsWith("Observed lags")), "a provider outage applies no lag");
+    assert.ok(!p.assumptions.some((a) => /past case/.test(a)), "a provider outage applies no lag");
     assert.equal(p.compare[0].rule, PROVIDER_RULES.best);
     // Three scenarios, but the three batches of domains were each asked once.
     assert.equal(p.calls.length, 3);

@@ -3,6 +3,8 @@
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
+import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { loadCascades } from "../api/_lib/detonate.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
@@ -14,6 +16,15 @@ const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}
 if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => r.text()).catch(() => {});
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
+// What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
+function situationReply({ text, answers }) {
+  const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
+  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
+  const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
+  const states = answers.map((a) => a.a);
+  const lines = combine(heard, loadCascades());
+  return { ok: true, about: text, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], calls: [], note: "" };
+}
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
   [360, 640, true],
@@ -83,6 +94,14 @@ async function walk(page) {
   const rows = await page.locator(".company.provider").allInnerTexts();
   assert.ok(rows.length > 3 && !rows.some((t) => /yahoo/i.test(t)), "public data is not a provider row");
   assert.match(await page.locator(".public-data").innerText(), /not from a provider: Yahoo Finance daily closes/);
+  // Opening a provider shows what it was asked, what stands behind the answer, and Telegraph's own test of it.
+  await page.route("https://devnode.telegraphprotocol.com/api/miners/*", (r) => r.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { miner: { validation: [{ intent_id: "RESEARCH_SYNTHESIS_GENERAL", state: "approved", graded: 5, passed: 4 }] } } }));
+  const spill = page.locator(".answers", { hasText: "spillway" });
+  await spill.locator("summary").first().click();
+  await spill.getByText("Telegraph tested it with 5 questions of this kind and it passed 4.").waitFor({ timeout: 10000 });
+  assert.match(await spill.innerText(), /Where did customer spending go after the Woolworths Group cyber incident\?/);
+  await spill.locator(".answer details summary").first().click();
+  assert.ok(await spill.locator(".fact a[href^='https://']").count(), "facts link to their source");
   await page.locator("#rail .rail-steps a").first().click();
   await page.waitForFunction(() => location.pathname === "/live" && !location.search);
   assert.equal(await page.locator(".case .case-age").count(), await page.locator("a.case").count(), "every map in the list says when it was updated");
@@ -159,7 +178,22 @@ try {
         await page.waitForSelector(".brief .companies");
         // Scenarios change which unconfirmed consequences count, never the confirmed facts.
         await page.locator("#rail").getByRole("link", { name: "Simulate" }).click();
-        await page.mouse.move(1100, 300); // the menu closes when the pointer leaves it
+        // The menu stays as it was left, wherever the pointer goes, and after a reload.
+        const rail = page.locator("#rail");
+        const railWidth = () => rail.evaluate((e) => e.offsetWidth);
+        await page.waitForTimeout(400);
+        const start = await railWidth();
+        await rail.hover();
+        await page.waitForTimeout(400);
+        assert.equal(await railWidth(), start, "hovering does not open the menu");
+        await page.locator("#rail-pin").click();
+        await page.mouse.move(1100, 300);
+        await page.waitForTimeout(500);
+        assert.notEqual(await railWidth(), start, "the button changes the menu, and it stays that way");
+        assert.equal(await page.locator("#rail-pin").getAttribute("aria-expanded"), String(start < 100));
+        assert.equal(await page.evaluate(() => localStorage.getItem("cascade-menu")), start < 100 ? "open" : "closed");
+        await page.locator("#rail-pin").click();
+        await page.waitForTimeout(800);
         const confirmed = ["org:inghams", "org:endeavour group"].map((id) => `.stage .node.dim[data-id="${id}"]`).join(", ");
         await page.getByRole("button", { name: "Best case" }).click();
         assert.equal(await page.locator(confirmed).count(), 0, "a confirmed company is never dimmed");
@@ -226,6 +260,15 @@ try {
         await page.waitForFunction(() => document.querySelector(".stage").dataset.layout === "geo");
         // Search palette.
         await page.keyboard.press("Control+k");
+        // An example fills the box; its first answer opens the page that holds it.
+        await page.locator(".pal-item", { hasText: "cost?" }).click();
+        assert.match(await page.locator("#palette input").inputValue(), /cost\?$/);
+        assert.match(await page.locator(".pal-item").first().innerText(), /has cost so far/);
+        // A company in a hack that is not open is found as well.
+        await page.locator("#palette input").fill("kmart");
+        await page.locator(".pal-item", { hasText: "Yotpo incident" }).first().waitFor();
+        await page.locator("#palette input").fill("zzyzx");
+        await page.locator(".pal-none").waitFor();
         await page.locator("#palette input").fill("Coles");
         await page.keyboard.press("Enter");
         await page.waitForSelector(".insp-head h1");
@@ -247,6 +290,9 @@ try {
         await page.getByRole("button", { name: "Best", exact: true }).click();
         await page.getByRole("button", { name: "Run simulation" }).click();
         await page.waitForFunction(() => /24 hours · Best case/.test(document.querySelector(".brief.sim .sim-setup")?.textContent || ""), null, { timeout: 30000 });
+        assert.match(await page.locator(".brief.sim .lead").first().innerText(), /would feel it|Nobody Cascade knows of/);
+        assert.doesNotMatch(await page.locator(".brief.sim").innerText(), /\b(horizon|dependants?|deepest order|exposed)\b/i, "the result is in plain words");
+        assert.match(await page.locator(".case-meaning").innerText(), /rely on it directly/);
         const short = Number(await page.locator(".brief.sim .stat .value").first().innerText());
         await page.getByRole("button", { name: "30 days" }).click();
         await page.getByRole("button", { name: "Worst", exact: true }).click();
@@ -254,10 +300,72 @@ try {
         const long = Number(await page.locator(".brief.sim .stat .value").first().innerText());
         assert.ok(long > short, `30 days worst (${long}) exposes more than 24 hours best (${short})`);
         assert.ok(await page.locator(".sim-banner:not([hidden])").count());
+        // An online service also shows how long it might last, from Backcast, and says so when it cannot be read.
+        let up = false;
+        await page.route(/\/api\/detonate\?recovery=/, (r) =>
+          up
+            ? r.fulfill({ json: { ok: true, recovery: { service: "Cloudflare", chances: [[1, 0.389, 6], [4, 0.667, 11], [24, 0.944, 16]].map(([hours, chance, fixed]) => ({ hours, chance, fixed, outages: 16, own: true })), companies: [{ name: "BHP Group Limited", use: "answers its name lookups" }], test: { outages: 87, score: 0.1803, baseline: 0.2163 }, liveScored: 0, source: { name: "Backcast", by: "JDollar", url: "https://backcast-two.vercel.app" } } } })
+            : r.fulfill({ status: 502, json: { ok: false } }),
+        );
+        assert.equal(await page.locator(".recovery").count(), 0, "a company has no such figures");
+        await page.locator(".panel.left select").selectOption("provider:cloudflare");
+        await page.getByRole("button", { name: "Run simulation" }).click();
+        await page.locator(".recovery").getByText("could not be read just now").waitFor({ timeout: 30000 });
+        up = true;
+        await page.getByRole("button", { name: "7 days" }).click();
+        await page.locator(".recovery").getByText("94%", { exact: true }).waitFor({ timeout: 30000 });
+        assert.match(await page.locator(".recovery").innerText(), /not hacks[\s\S]*From Backcast by JDollar/);
         await page.getByRole("button", { name: /Back to the .* map/ }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0, "the real map comes back without the simulation label");
         // Footprint: a named supplier traces a route through a cascade.
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+        // Your own situation: plain words in, follow-up answered, and suggestions kept apart from what is on record.
+        const sent = [];
+        await page.route("**/api/situation", async (route) => {
+          sent.push(route.request().postDataJSON());
+          await route.fulfill({ json: situationReply(sent.at(-1)) });
+        });
+        await page.getByLabel("What you do").fill("I repair wedding dresses from home");
+        await page.getByRole("button", { name: "Show what I depend on" }).click();
+        await page.waitForSelector(".brief.about", { timeout: 20000 });
+        await page.waitForFunction(() => {
+          const top = document.querySelector(".brief.about h2").getBoundingClientRect().top;
+          return top >= 0 && top < innerHeight * 0.8;
+        }, null, { timeout: 5000 });
+        assert.match(await page.locator(".panel.right").innerText(), /I repair wedding dresses from home/);
+        assert.match(await page.locator(".panel.right").innerText(), /with no source/);
+        await page.getByRole("button", { name: "VIC", exact: true }).last().click();
+        await page.getByRole("button", { name: "Update with my answers" }).click();
+        await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
+        assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
+        // One thing fails: three cases, assumptions that change the answer, and a map that follows.
+        await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
+        await page.locator('.stage .node[data-id="mine:power"]').waitFor({ state: "attached", timeout: 10000 });
+        assert.ok(await page.locator(".sim-banner:not([hidden])").count(), "a case is marked as a simulation");
+        const failing = () => page.locator(".stage .node.s-simulated:not(.leaving)").count();
+        const middle = await failing();
+        await page.locator(".mine").getByRole("button", { name: "Best case" }).click();
+        await page.waitForTimeout(600);
+        assert.ok((await failing()) < middle, "the best case reaches less of the map");
+        assert.doesNotMatch(await page.locator(".mine").innerText(), /A\$\d/, "no amount without the person's own figure");
+        await page.locator(".mine").getByRole("button", { name: "Worst case" }).click();
+        await page.getByLabel("What you take on a normal day").fill("200");
+        assert.match(await page.locator(".case-out").innerText(), /stops for 14 days[\s\S]*A\$2,800/);
+        await page.getByLabel("Days you could carry on without it").fill("30");
+        assert.match(await page.locator(".case-out").innerText(), /You carry on/);
+        await page.getByLabel("What fails").selectOption("fuel");
+        await page.locator('.stage .node[data-id="mine:fuel"]').waitFor({ state: "attached", timeout: 10000 });
+        await page.locator('.stage .node[data-id="mine:power"]').dispatchEvent("click");
+        assert.ok(await page.locator(".mine").count(), "pressing the map keeps the case open");
+        await page.evaluate(axe);
+        assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], "the case form is accessible");
+        await page.getByRole("button", { name: "Back to the incident map" }).click();
+        assert.equal(await page.locator(".sim-banner:not([hidden]), .stage .node[data-id^='mine:']:not(.leaving)").count(), 0, "the real map comes back");
+        await page.locator(".brief.about .route.action", { hasText: "National Australia Bank" }).first().click();
+        await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
+        assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
+        await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+        await page.locator("details.known summary").click();
         await page.locator('input[aria-label="Suppliers and providers"]').fill("Inghams");
         await page.locator('input[aria-label="Suppliers and providers"]').dispatchEvent("change");
         await page.getByRole("button", { name: "Find my exposure" }).click();
@@ -327,6 +435,7 @@ try {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto(base + "/footprint", { waitUntil: "domcontentloaded" });
+    await page.locator("details.known summary").click();
     const box = page.locator('input[aria-label="Suppliers and providers"]');
     await box.fill("Inghams");
     await box.dispatchEvent("change");
