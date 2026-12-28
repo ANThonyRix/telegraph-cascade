@@ -257,7 +257,7 @@ export class Investigation {
       ...(opts.timeout ? { timeout: opts.timeout } : {}),
     });
     // An extra: a run that could not read it is no less complete, so it never counts against saving the map.
-    if (capability === "fundamentals" || capability === "dnsCheck") r.provenance.optional = true;
+    if (capability === "fundamentals" || capability === "dnsCheck" || capability === "obligations") r.provenance.optional = true;
     this.calls.push(r.provenance);
     question.callIds = [...(question.callIds || []), r.provenance.id];
     this.emit("call", { call: r.provenance, questionId: question.id });
@@ -398,6 +398,15 @@ export class Investigation {
       about: this.origin,
       depth: 0,
       reason: "Media coverage can name affected organisations before they disclose.",
+    });
+    this.question({
+      capability: "obligations",
+      text: `Which Australian regulator reports may ${s.display || s.name} owe for this incident?`,
+      payload: { question: `${s.name} reported a cyber incident on ${s.start}. Which regulator reports may be due?` },
+      about: this.origin,
+      depth: 0,
+      reason: "Reporting duties follow from who was hit and what happened. Each one names the fact still needed to confirm it.",
+      optional: true, // a miner that does not answer here never holds back the map
     });
 
     const running = new Set();
@@ -1383,6 +1392,8 @@ export class Investigation {
     for (const d of o.deadlines) {
       const reg = REGULATORS.find(([re]) => re.test(`${d.reportTo} ${d.rule}`));
       if (!reg) continue;
+      // A regulator is drawn only where the miner found a link to it: "is it regulated by APRA?" would put APRA on every map.
+      if (d.applies !== true && d.needs.some((x) => /^whether it is regulated by/i.test(x))) continue;
       const [, name, id] = reg;
       const f = this.finding({
         kind: "obligation",
