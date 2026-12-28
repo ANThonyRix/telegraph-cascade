@@ -83,6 +83,8 @@ Each miner Cascade asks listed 0.01 test USDC a call on 27 December 2026. Before
 | Notice checks on the tracked cases | up to about 40 | up to about 0.40 |
 | Share price forecasts | 1 each, none listed yet | 0 |
 
+Each map also asks which regulator reports may be due. That answer is kept for 30 days, so it adds 0.01 to a map once a month. In a rehearsal with stand-in miners on 28 December 2026, the day with the two largest maps spent 0.91, finished in about three minutes and made 7 notice checks; the other days made 8.
+
 A full day of the job can reach 1.00, and never more, so the rest of the daily limit stays for visitors. It runs the maps first and shortens the notice checks to fit.
 
 A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05; your own situation 0.06 (0.08 with a domain), price and storm reading included.

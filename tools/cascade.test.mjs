@@ -138,12 +138,12 @@ const SEED = {
 };
 // The companies here are made up, so ASX's directory is stood in for.
 const directory = () => true;
-export async function run(limits = {}, seed = SEED) {
+export async function run(limits = {}, seed = SEED, previous = null) {
   const log = [];
   const original = globalThis.fetch;
   globalThis.fetch = network(log);
   try {
-    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory });
+    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory, previous });
     return { g, log };
   } finally {
     globalThis.fetch = original;
@@ -622,4 +622,22 @@ test("Revenue is asked only of the listed companies the incident reached, and on
     const v = readRevenue({ asx_code: "BTL", revenue_aud: 1e9, revenue_currency: "AUD", revenue_year_end: "2026-06-30", ...bad });
     assert.ok(!v || v.code !== "BTL" || v.yearEnd >= "2026-11-30", JSON.stringify(bad));
   }
+});
+
+test("the regulator answer is kept for 30 days, and asked for again after that", async () => {
+  // Its own date, so that no earlier test has put this question in the in-memory cache.
+  const seed = { ...SEED, start: "2026-12-02" };
+  const call = (g) => g.calls.find((c) => c.miner?.id === "7040");
+  const duties = (g) => g.findings.filter((f) => f.kind === "obligation").map((f) => f.statement).sort();
+  const first = await run({}, seed);
+  assert.deepEqual([call(first.g).ok, !!call(first.g).reused], [true, false]);
+  const second = await run({}, seed, first.g);
+  assert.ok(!second.log.some((x) => x.startsWith("34-153-169-35.sslip.io")), "not asked again");
+  assert.equal(call(second.g).reused, true, "shown as read earlier, with its call");
+  assert.ok(duties(first.g).length > 0);
+  assert.deepEqual(duties(second.g), duties(first.g));
+  // The date of the first reading is what counts, not the date it was last carried over.
+  const old = structuredClone(second.g);
+  call(old).readOn = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  assert.ok(!call((await run({}, seed, old)).g).reused);
 });

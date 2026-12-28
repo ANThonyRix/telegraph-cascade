@@ -27,7 +27,7 @@ import {
 } from "./capabilities.js";
 import { eventStudy } from "./markets.js";
 import { listed, inDirectory, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
-import { datedNotice, priorRead, priorQuote } from "./reuse.js";
+import { datedNotice, priorRead, priorQuote, priorReports } from "./reuse.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
@@ -1386,9 +1386,18 @@ export class Investigation {
 
   // 7. Regulator reports that may be due (Sensei).
   async obligations(q) {
-    const r = await this.call("obligations", q.payload, q);
-    if (!r.ok) return { status: "failed", answer: r.provenance.error };
-    const o = readObligations(r.data);
+    const kept = priorReports(this.previous, q.payload);
+    let o, asked;
+    if (kept) {
+      o = kept.said;
+      asked = this.reuse(kept.call, kept.readOn, q);
+    } else {
+      const r = await this.call("obligations", q.payload, q);
+      if (!r.ok) return { status: "failed", answer: r.provenance.error };
+      o = readObligations(r.data);
+      asked = r.provenance;
+    }
+    q.said = o;
     for (const d of o.deadlines) {
       const reg = REGULATORS.find(([re]) => re.test(`${d.reportTo} ${d.rule}`));
       if (!reg) continue;
@@ -1404,8 +1413,8 @@ export class Investigation {
         publishedAt: this.seed.start,
         needs: d.needs,
         questionId: q.id,
-        callId: r.provenance.id,
-        verification: { method: "Rules computed in code by the obligations miner", result: d.applies === true ? "Applies" : "Depends on facts not yet known" },
+        callId: asked.id,
+        verification: { method: "Rules computed in code by the obligations miner", result: d.applies === true ? "Applies" : "Depends on facts not yet known", ...(kept ? { readOn: kept.readOn } : {}) },
       });
       this.node({
         id,
