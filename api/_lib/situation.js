@@ -11,7 +11,7 @@
 import { ask } from "./telegraph.js";
 import { MINERS, readPort } from "./capabilities.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
-import { statePlace } from "./grid.js";
+import { townPlace } from "./grid.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
 import { townIn } from "./conditions.js";
@@ -236,10 +236,28 @@ export function gridDelays(grid) {
   return {};
 }
 
-async function portDelays({ states, needs, env }) {
+// Words that say goods reach or leave the person by sea. Without them a port wait does not measure their delay.
+const BY_SEA = /\b(ports?|ship(s|ping|ped|ment|ments)?|import(s|ed|er|ers|ing)?|export(s|ed|er|ers|ing)?|overseas|container(s)?|customs|freight|sea|vessel(s)?|wharf|cargo|abroad)\b/i;
+/** True when what the person wrote says their goods pass through a port. */
+export const goesBySea = (said = "") => BY_SEA.test(said);
+
+async function portDelays({ states, needs, env, said = "" }) {
   const relevant = needs.filter((n) => n.kind === "transport" || n.kind === "supplies").map((n) => n.kind);
   const portName = states.length ? STATE_PORTS[states[0]] : null;
   if (!relevant.length || !portName) return { delays: {}, call: null };
+  // A bakery's flour or a farm's milk tanker does not wait at a port: say so, and do not pay to ask.
+  if (!goesBySea(said)) {
+    const entry = {
+      status: "not-checked",
+      miner: `${MINERS.port.name} (#${MINERS.port.id})`,
+      minerId: MINERS.port.id,
+      source: null,
+      url: null,
+      asOf: null,
+      reason: `you did not say your goods come or go by sea, so the wait at ${portName}'s port would not measure your delay`,
+    };
+    return { delays: Object.fromEntries(relevant.map((k) => [k, entry])), call: null };
+  }
   const r = await ask(
     MINERS.port,
     { port: portName },
@@ -309,7 +327,8 @@ export async function situation({ text, answers = [], domain = "", env = process
   ]);
   const heard = [one, two].map((r) => ({ miner: r.provenance.miner.name, id: r.provenance.miner.id, read: r.ok ? readAnswer(r.data) : null, ok: r.ok }));
   const { needs, serves } = combine(heard, cascades);
-  const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env }) : { delays: {}, call: null };
+  const town = townIn(states[0], [about, ...added.map((a) => a.a)].join(" "));
+  const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env, said: [about, ...added.map((a) => a.a)].join(". ") }) : { delays: {}, call: null };
   const delays = { ...gridDelays(power.grid), ...portRes.delays };
   return {
     ok: heard.some((h) => h.read),
@@ -318,9 +337,9 @@ export async function situation({ text, answers = [], domain = "", env = process
     answers: added,
     states,
     // Inside the state they gave, when there is one. Their address is never asked for.
-    place: states.length === 1 ? statePlace(states[0]) : null,
-    // The one listed town they named, for the storm risk near them. Their words are not sent on for that.
-    town: townIn(states[0], [about, ...added.map((a) => a.a)].join(" ")),
+    // The one listed town they named, for the storm risk near them and the pin. Their words are not sent on for that.
+    place: states.length === 1 ? townPlace(states[0], town) : null,
+    town,
     needs,
     serves,
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,

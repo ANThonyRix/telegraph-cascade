@@ -19,6 +19,22 @@ export const capitalOf = (region) => ({ city: CAPITALS[region][0], state: CAPITA
 const INSIDE = { NSW: [-32.2, 147.6], ACT: [-35.45, 149.0], VIC: [-36.9, 143.6], QLD: [-23.8, 148.2], SA: [-32.6, 138.9], TAS: [-41.9, 146.6], WA: [-29.5, 119.5], NT: [-19.5, 133.6] };
 export const statePlace = (state) => ({ city: null, country: "Australia", lat: INSIDE[state][0], lon: INSIDE[state][1], region: state, basis: "Drawn inside the state you selected. Your sites' actual locations are not known." });
 
+// The towns a person can name (the list in conditions.js), at their town centres. A pin there is the town, not an address.
+const TOWN_AT = {
+  Sydney: [-33.8688, 151.2093], Newcastle: [-32.9283, 151.7817], Wollongong: [-34.4278, 150.8931], Dubbo: [-32.2569, 148.6011],
+  Melbourne: [-37.8136, 144.9631], Geelong: [-38.1499, 144.3617], Ballarat: [-37.5622, 143.8503], Bendigo: [-36.757, 144.2794],
+  Brisbane: [-27.4698, 153.0251], Cairns: [-16.9186, 145.7781], Townsville: [-19.259, 146.8169], "Gold Coast": [-28.0167, 153.4], Toowoomba: [-27.5598, 151.9507],
+  Perth: [-31.9505, 115.8605], Bunbury: [-33.3271, 115.6414], Albany: [-35.0228, 117.8814], Kalgoorlie: [-30.7489, 121.466],
+  Adelaide: [-34.9285, 138.6007], "Mount Gambier": [-37.8284, 140.7804], Hobart: [-42.8821, 147.3272], Launceston: [-41.4332, 147.1441],
+  Canberra: [-35.2809, 149.13], Darwin: [-12.4634, 130.8456], "Alice Springs": [-23.698, 133.8807],
+};
+/** Where to draw "you": at the town the person named, or else inside their state, saying which it is. */
+export const townPlace = (state, town) =>
+  town && TOWN_AT[town]
+    ? { city: town, country: "Australia", lat: TOWN_AT[town][0], lon: TOWN_AT[town][1], region: state, basis: `Drawn at ${town}, the town you named. Your exact address is not known.` }
+    : statePlace(state);
+export const TOWN_COORDS = TOWN_AT;
+
 // A real, partial loss of supply, kept beside the simulation so that its scale can be compared.
 export const OBSERVED_LOSS = {
   region: "SA1",

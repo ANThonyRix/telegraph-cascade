@@ -145,7 +145,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
       }
       return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
     },
-    () => situation({ text: "I sell wool blankets online in Melbourne", domain: "https://myshop.example.com.au/shop", env: {} }),
+    () => situation({ text: "I import wool blankets and sell them online in Melbourne", domain: "https://myshop.example.com.au/shop", env: {} }),
   );
   assert.equal(checked.r.ok, true);
   assert.equal(checked.r.domain, "myshop.example.com.au");
@@ -173,7 +173,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
       if (u.includes("countersign.ink") && u.includes("/port")) return new Response("Bad gateway", { status: 502 });
       return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
     },
-    () => situation({ text: "I sell wool blankets online in Perth", domain: "down.example.com.au", env: {} }),
+    () => situation({ text: "I import wool blankets and sell them online in Perth", domain: "down.example.com.au", env: {} }),
   );
   assert.equal(partial.r.ok, true);
   assert.equal(partial.r.dns.status, "not-checked");
@@ -267,4 +267,56 @@ test("the general model's text is read under either name it is declared by", asy
   const { readAnswer } = await import("../api/_lib/situation.js");
   const text = JSON.stringify({ needs: [need("power", "electricity")], serves: [] });
   for (const data of [{ choices: [{ message: { content: text } }] }, { response_text: text, model: "x" }, { answer: text }]) assert.equal(readAnswer(data).needs[0].what, "electricity");
+});
+
+test("you are drawn at the town you named, and inside your state only when you named none", async () => {
+  const { townPlace, TOWN_COORDS } = await import("../api/_lib/grid.js");
+  const { onLand, ashore } = await import("../public/land.js");
+  const { project } = await import("../public/layout.js");
+  const perth = townPlace("WA", "Perth");
+  assert.deepEqual([perth.city, perth.lat, perth.lon, perth.region], ["Perth", -31.9505, 115.8605, "WA"]);
+  assert.match(perth.basis, /Drawn at Perth, the town you named\. Your exact address is not known\./);
+  const wa = townPlace("WA", null);
+  assert.equal(wa.city, null);
+  assert.match(wa.basis, /Drawn inside the state/);
+  // Every town a person can name (conditions.js) has a place, and it is on land.
+  const { readFileSync } = await import("node:fs");
+  const listed = [...readFileSync("api/_lib/conditions.js", "utf8").match(/const TOWNS = (\{[^\n]*\});/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(listed.length >= 20);
+  for (const t of listed) {
+    assert.ok(TOWN_COORDS[t], `${t} has a place`);
+    const [lat, lon] = TOWN_COORDS[t];
+    // Coastal towns sit on the map's coarse coast, so the drawn point is brought ashore, as every node is: it stays close.
+    const p = project(lon, lat), drawn = ashore(p);
+    assert.ok(onLand(drawn), `${t} is drawn on land`);
+    assert.ok(Math.hypot(drawn[0] - p[0], drawn[1] - p[1]) < 30, `${t} is drawn near the town`);
+  }
+});
+
+test("a situation names its town on the pin, and asks a port wait only for goods that go by sea", async () => {
+  const body = { needs: [need("supplies", "flour"), need("transport", "delivery van")], serves: [need("customers", "walk-in buyers")] };
+  const reply = (u) => {
+    if (u.includes("countersign.ink") && u.includes("/port")) return { port: "Fremantle", wait_hours: 30, sources: ["Fremantle Ports"], as_of: "2026-12-28" };
+    return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+  };
+  const bakery = await withFetch(reply, () => situation({ text: "I run a small bakery in Perth and take card payments", env: {} }));
+  assert.equal(bakery.r.place.city, "Perth");
+  assert.equal(bakery.r.town, "Perth");
+  assert.ok(!bakery.asked.some((x) => x.u.includes("/port")), "no port question for a bakery");
+  assert.equal(bakery.r.delays.supplies.status, "not-checked");
+  assert.match(bakery.r.delays.supplies.reason, /did not say your goods come or go by sea/);
+
+  const importer = await withFetch(reply, () => situation({ text: "I import coffee beans by container into Perth", env: {} }));
+  assert.ok(importer.asked.some((x) => x.u.includes("/port")), "a port question for an importer");
+  assert.equal(importer.r.delays.supplies.status, "checked");
+
+  const farm = await withFetch(reply, () => situation({ text: "I run a dairy farm in Gippsland, Victoria", env: {} }));
+  assert.equal(farm.r.place.city, null, "no listed town: drawn inside the state, and it says so");
+  assert.match(farm.r.place.basis, /Drawn inside the state/);
+});
+
+test("words that say goods go by sea", async () => {
+  const { goesBySea } = await import("../api/_lib/situation.js");
+  for (const s of ["I import wine", "we export beef to Japan", "containers through the port", "I ship goods from Darwin", "my stock comes from overseas", "freight forwarder"]) assert.ok(goesBySea(s), s);
+  for (const s of ["I run a bakery in Perth", "dairy farm selling to a local processor", "I use FedEx for deliveries", "truck driver between Sydney and Melbourne", "my store is hosted on GoDaddy", "I sell seafood at a market"]) assert.ok(!goesBySea(s), s);
 });
