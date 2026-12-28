@@ -99,6 +99,19 @@ try {
         const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, theme: document.documentElement.dataset.theme }));
         assert.ok(dims.sw <= dims.iw, `horizontal overflow on ${rt} at ${w}x${h}`);
         assert.equal(dims.theme, theme, "theme applied before first paint");
+        // The credit is on screen on every page, not covered by anything, and leads to the README credits.
+        const credit = await page.evaluate(() => {
+          const a = document.querySelector(".credit a");
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent,
+            href: a.href,
+            seen: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("a") === a,
+          };
+        });
+        assert.equal(credit.text, "Created by Asuran (zkasuran). Continued by the community.");
+        assert.match(credit.href, /github\.com\/ace-coderr\/telegraph-cascade#who-built-what$/);
+        assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>

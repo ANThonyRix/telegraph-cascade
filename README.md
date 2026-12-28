@@ -159,10 +159,13 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Spillway | Miner #7083 `spillway` |
 | AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money |
 | Truvian (mrnetwork0001) | Miners #7052 `truvian-asx-price` and #7065 `truvian-news-headlines` |
-| Countersign (ANThonyRix) | Miner #6762 `countersign-intel` |
+| Countersign (ANThonyRix) | Miners #6762 `countersign-intel`, #6763 `countersign-enrich` and #6596 `countersign-maritime` |
 | defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
 | Sireadell | Miner #6121 `txlens` |
-| Kelly | Suggested `truvian-asx-price` (#7052) as the share price source |
+| Kelly (kellycryptos) | Suggested `truvian-asx-price` (#7052) as the share price source; the map controls for maritime and money owed links |
+| NFT KING (nftkingiii) | The guided five-step design, the whole-world map, head office places and the phone menu names. Miner #7082 Hindcast, which settles the share price forecasts |
+| onchaindc | Miner #6272 `nightshift-netmonitor`; found that the job's flat price can exceed what is left of a limit, and rechecked the shared spending limit |
+| MONEY OWED | Miner #7116 `moneyowed-supplier-links`, asked for public contracts |
 | AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), currently offline. The share price is now read from Truvian's #7052; agreeing with ASX's quote is not counted as verification, because #7052 reads ASX's feed |
 
 ## What changed
