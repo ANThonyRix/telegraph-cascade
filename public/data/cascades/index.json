@@ -34,7 +34,7 @@
     "affected": 0,
     "possible": 5,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -73,7 +73,7 @@
     "affected": 0,
     "possible": 12,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -108,7 +108,7 @@
     "affected": 4,
     "possible": 0,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -147,7 +147,7 @@
     "affected": 0,
     "possible": 6,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -186,7 +186,7 @@
     "affected": 0,
     "possible": 19,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -224,7 +224,7 @@
     "affected": 0,
     "possible": 7,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -261,7 +261,7 @@
     "affected": 0,
     "possible": 7,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -274,7 +274,7 @@
     "organisations": 13,
     "sectors": 2,
     "providers": 10,
-    "depth": 2,
+    "depth": 1,
     "confirmed": 2,
     "estimated": 6,
     "stated": 2,
@@ -296,10 +296,10 @@
     "openQuestions": 13,
     "deferred": 0,
     "verifiedQuotes": 3,
-    "affected": 5,
-    "possible": 9,
+    "affected": 3,
+    "possible": 11,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   },
   {
@@ -334,7 +334,7 @@
     "affected": 23,
     "possible": 0,
     "priceCrossChecks": 0,
-    "rules": 2
+    "rules": 3
    }
   }
  ]

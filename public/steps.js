@@ -2,7 +2,7 @@
 // The guided walk through one hack: what happened, who it reached, what it cost, who says so and what could follow.
 // Every sentence is built from the saved map. Where the map has no figure, the step says so.
 import { el, div, span, btn, icon, link, date, details } from "./ui.js";
-import { KINDS, audM, range, beneficiary, gained, conditional } from "./core.js";
+import { KINDS, audM, range, beneficiary, gained, conditional, leftOut } from "./core.js";
 import { badge, chip, section } from "./panels.js";
 
 export const STEPS = [
@@ -51,10 +51,25 @@ export function affectedHead(g, meta) {
 export function affectedLists(g, onPick) {
   const row = place(g, onPick);
   const hit = reached(g).sort((a, b) => a.depth - b.depth);
-  const maybe = possible(g).filter((n) => !beneficiary(n));
+  const named = possible(g).map((n) => ({ n, said: leftOut(g, n) })).filter((x) => x.said);
+  const maybe = possible(g).filter((n) => !beneficiary(n) && !named.some((x) => x.n === n));
   const winners = possible(g).filter(beneficiary);
   return [
     hit.length ? section("Who was affected", el("p", "muted", "Select a name to see how it is connected and who said so."), div("companies", ...hit.map(row))) : null,
+    named.length
+      ? section(
+          `${inWords(named.length)} named, but not counted`,
+          el("p", "muted", "Possible exposure. What was said about them does not say that it happened."),
+          ...named.map(({ n, said }) =>
+            div(
+              "left-out",
+              btn("company maybe", `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", said.why)), icon("right", 14)),
+              el("q", "", said.quote),
+              /^https:\/\//.test(said.url || "") ? link(said.url, icon("external", 13), `${said.publisher || "Source"}${said.publishedAt ? `, ${date(said.publishedAt)}` : ""}`) : null,
+            ),
+          ),
+        )
+      : null,
     maybe.length
       ? section(
           `${inWords(maybe.length)} ${hit.length ? "more " : ""}could be exposed`,

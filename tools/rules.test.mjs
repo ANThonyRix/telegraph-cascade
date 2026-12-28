@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { applyStanding, beneficiary, conditional, marketGroups, mergeTwins, settle } from "../public/core.js";
+import { applyStanding, beneficiary, conditional, hedge, hedged, leftOut, marketGroups, mergeTwins, settle } from "../public/core.js";
 import { amounts, furtherAmounts, weeklyLoss } from "../public/steps.js";
 import { latest, snapshot } from "../api/_lib/store.js";
 
@@ -71,4 +71,52 @@ test("Every saved map already follows the rules, and is read under them", async 
     const read = await latest(id);
     assert.equal(read.stats.affected, saved.stats.affected, id);
   }
+});
+
+// The two statements the rule was written for, word for word from Inghams' notice of 15 December 2026.
+const ASSUMED = "The key assumptions supporting this estimate include lower sales volumes into Woolworths, increased levels of wastage and extended weakness in Wholesale channel performance, while there is minimal impact to New Zealand operations.";
+const OPEN = "The full financial impact for FY27 remains uncertain and will depend on the duration and extent of the ongoing disruptions, and their effects on the Company and the broader poultry sector.";
+const quoted = (id, subject, quote, extra = {}) => ({ ...effect(id, subject), evidence: [{ quote, publisher: "INGHAMS GROUP LIMITED (ASX: ING)" }], ...extra });
+
+test("An assumption or an uncertain statement never counts as affected", () => {
+  assert.equal(hedge(ASSUMED), "assumption");
+  assert.equal(hedge(OPEN), "uncertain");
+  for (const s of ["Customers may be affected.", "We are investigating whether orders were delayed.", "Deliveries could be disrupted next week.", "We expect suppliers to feel it."]) assert.equal(hedge(s), "uncertain", s);
+  const plain = ["Some of its systems are impacted as a result of the incident.", "Some systems are impacted and data may have been accessed.", "The disruptions have caused delays.", "Orders stopped on 8 May and resumed."];
+  for (const s of plain) assert.equal(hedge(s), null, s);
+  for (const quote of [ASSUMED, OPEN, "Customers may be affected."]) assert.equal(standing(org("Buyer"), [quoted("f1", "org:buyer", quote)]), "possible", quote);
+  for (const quote of plain) assert.equal(standing(org("Buyer"), [quoted("f1", "org:buyer", quote)]), "consequence", quote);
+  // One plain statement is enough, and so is a published figure that is not itself hedged.
+  assert.equal(standing(org("Buyer"), [quoted("f1", "org:buyer", OPEN), quoted("f2", "org:buyer", plain[0])]), "consequence");
+  assert.equal(hedged(effect("f3", "org:buyer")), null, "a finding with no quote is judged as before");
+  const figure = (quote) => [{ ...quoted("f4", "org:buyer", quote), kind: "demand", amount: { low: 5 } }];
+  assert.equal(standing(org("Buyer"), figure("We estimate $5 million of extra sales.")), "consequence");
+  assert.equal(standing(org("Buyer"), figure("We might see an uplift of $5 million.")), "possible");
+});
+
+test("What is left out is shown with its quote and why, and is not written up as affected", () => {
+  const inghams = org("Inghams", { status: "confirmed" });
+  const sectors = [["Wholesale customers", ASSUMED], ["Poultry sector", OPEN]].map(([name]) => ({ ...org(name), kind: "sector", status: "stated" }));
+  const findings = [
+    effect("f0", inghams.id, "confirmed"),
+    ...sectors.map((n, i) => quoted("f" + (i + 1), n.id, [ASSUMED, OPEN][i], { object: inghams.id, statement: `Inghams names ${n.name.toLowerCase()} among those affected: "${[ASSUMED, OPEN][i]}"` })),
+  ];
+  const g = settle({ origin: origin.id, nodes: [origin, inghams, ...sectors], links: [link("org:shop", inghams.id), ...sectors.map((n) => link(inghams.id, n.id, "effect"))], findings });
+  assert.equal(g.stats.affected, 1);
+  assert.deepEqual(g.nodes.filter((n) => n.standing === "possible").map((n) => leftOut(g, n).why), ["An assumption in Inghams' own estimate", "Inghams says the effect is still uncertain"]);
+  assert.equal(leftOut(g, g.nodes[1]), null);
+  assert.match(g.findings[1].statement, /^Inghams mentions wholesale customers in an assumption: "The key/);
+  assert.match(g.findings[2].statement, /^Inghams mentions poultry sector in an uncertain statement: "The full/);
+  assert.deepEqual(settle(g).findings, g.findings, "settling twice changes nothing");
+});
+
+test("No saved map counts anyone on an assumption or an uncertain statement", () => {
+  for (const file of readdirSync(new URL("../public/data/cascades/", import.meta.url)).filter((f) => f.endsWith(".json") && f !== "index.json")) {
+    const g = snapshot(file.replace(/\.json$/, ""));
+    for (const n of g.nodes.filter((n) => n.standing === "consequence" && n.depth > 0)) {
+      const own = g.findings.filter((f) => f.subject === n.id && (f.kind === "effect" || f.kind === "demand") && f.status !== "unaffected" && !f.verification?.failed);
+      assert.ok(own.some((f) => !hedged(f)), `${g.incidentId}: ${n.name}`);
+    }
+  }
+  assert.equal(snapshot("au-woolworths-dc").stats.affected, 3);
 });

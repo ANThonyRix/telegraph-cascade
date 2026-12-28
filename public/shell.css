@@ -722,3 +722,18 @@ button.company:hover {
     column-gap: 24px;
   }
 }
+
+/* Named in a statement that does not say it happened: the entry, why in one line, and the statement itself. */
+.left-out {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.left-out > .company {
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+}
+.left-out q {
+  font-size: 13px;
+  line-height: 1.5;
+}

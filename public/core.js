@@ -155,6 +155,53 @@ export const gained = (n) => (beneficiary(n) && (n.money || []).find((m) => m.lo
 /** An amount that applies only if something happens ("if the disruption lasts ..."). It is not a loss or gain so far. */
 export const conditional = (m) => /\bif\b/i.test(m.measure || "");
 
+// A statement that is only an assumption, or that says the effect is not known or not yet seen, never counts as affected.
+const ASSUMPTION = /\bassum(?:e|es|ed|ing|ption|ptions)\b/i;
+const UNKNOWN = /\b(?:uncertain(?:ty)?|unclear|not yet known|whether|will depend)\b/i;
+// Lower case only, because "May" is a month. A sentence that also says what did happen is not held back by these.
+const MAYBE = /\b(?:may|might|could|possibly|potentially|likely|expects?|expected|anticipat\w+)\b/;
+const HAPPENED = /\b(?:is|are|was|were|has been|have been)\s+(?:\w+ly\s+)?(?:affected|impacted|disrupted)\b|\b(?:has|have)\s+(?:affected|impacted|disrupted|caused)\b|\bcaused\b/i;
+
+export function hedge(text) {
+  const s = String(text || "");
+  if (ASSUMPTION.test(s)) return "assumption";
+  return UNKNOWN.test(s) || (MAYBE.test(s) && !HAPPENED.test(s)) ? "uncertain" : null;
+}
+// Older saved maps hold some sectors with no quote beside them; their statement repeats the sentence.
+const REPEATED = /(?:among those affected|in an assumption|in an uncertain statement): "([\s\S]+)"$/;
+function quotesOf(f) {
+  const quotes = (f.evidence || []).map((e) => e?.quote).filter(Boolean);
+  const repeated = !quotes.length && REPEATED.exec(f.statement || "")?.[1];
+  return repeated ? [repeated] : quotes;
+}
+/** Why a finding cannot count: every sentence it quotes is an assumption or uncertain. One plain sentence is enough. */
+export function hedged(f) {
+  const said = quotesOf(f).flatMap((q) => q.split(/(?<=[.!?])\s+(?=[A-Z"“])/)).map(hedge);
+  return said.length && said.every(Boolean) ? said[0] : null;
+}
+const owned = (name) => `${name}${name.endsWith("s") ? "'" : "'s"}`;
+
+/** For an entry left out of the count because what was said does not say it happened: the quote, and why in one line. */
+export function leftOut(graph, n) {
+  if (n.standing !== "possible") return null;
+  for (const f of graph.findings) {
+    const kind = f.subject === n.id && f.kind === "effect" && f.status !== "unaffected" && !f.verification?.failed && hedged(f);
+    if (!kind) continue;
+    const e = f.evidence?.find((x) => x?.quote) || {};
+    const speaker = f.object && f.object !== graph.origin ? graph.nodes.find((x) => x.id === f.object)?.name : null;
+    const by = speaker || e.publisher || "The source";
+    return { quote: quotesOf(f)[0], url: e.url, publisher: e.publisher, publishedAt: e.publishedAt, why: kind === "assumption" ? `An assumption in ${owned(by)} own estimate` : `${by} says the effect is still uncertain` };
+  }
+  return null;
+}
+// A notice's sentence that does not say it happened is not written up as naming someone "among those affected".
+const reword = (f) => {
+  const kind = f.kind === "effect" && hedged(f);
+  if (!kind) return f;
+  const statement = f.statement.replace(/ names (.+?) among those affected: /, ` mentions $1 in ${kind === "assumption" ? "an assumption" : "an uncertain statement"}: `);
+  return statement === f.statement ? f : { ...f, statement };
+};
+
 export function applyStanding({ nodes, links, findings = [] }) {
   const origin = nodes.find((n) => n.depth === 0);
   if (!origin) return { nodes, links };
@@ -166,7 +213,7 @@ export function applyStanding({ nodes, links, findings = [] }) {
   // Evidence of an effect: an effect a source states, or a published figure. A failed quote check is neither.
   const ties = new Map();
   for (const f of findings) {
-    if (f.verification?.failed || f.status === "unaffected") continue;
+    if (f.verification?.failed || f.status === "unaffected" || hedged(f)) continue;
     if (onlyNamed.has(f.subject) && f.status !== "confirmed") continue;
     if (f.kind !== "effect" && !(f.kind === "demand" && (f.amount?.low != null || money.has(f.id)))) continue;
     if (!ties.has(f.subject)) ties.set(f.subject, []);
@@ -252,7 +299,8 @@ export function mergeTwins(graph) {
  * Asks no miner. */
 export function settle(graph) {
   if (!graph?.nodes || !graph.findings) return graph;
-  const merged = mergeTwins(graph);
+  const joined = mergeTwins(graph);
+  const merged = { ...joined, findings: joined.findings.map(reword) };
   const seen = applyStanding(merged);
   return { ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } };
 }
@@ -310,7 +358,7 @@ export const quoteCounts = (findings = []) => ({
 });
 
 // Raised when the counting rules change, so that counts saved under older rules are made again.
-export const RULES = 2;
+export const RULES = 3;
 
 export function stats({ nodes, links, findings = [] }) {
   const count = (fn) => nodes.filter(fn).length;

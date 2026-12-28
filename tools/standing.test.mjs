@@ -51,7 +51,7 @@ test("Replay uses only what was published by the chosen day", () => {
 test("Saved maps: affected and possibly exposed counts follow from their findings", () => {
   const expected = {
     "au-yotpo-retail": [23, 0],
-    "au-woolworths-dc": [5, 9],
+    "au-woolworths-dc": [3, 11],
     "au-bazaarvoice-retail": [4, 0],
     "au-home-affairs": [0, 19],
     "au-auspost-edi": [0, 12],

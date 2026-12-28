@@ -24,7 +24,7 @@ export function priorRead(previous, url) {
   const sentences = (main?.evidence || []).map((e) => e.quote).filter(Boolean);
   if (!count || sentences.length !== count) return null;
   // Maps saved before this module could hold a sector with no quote beside it; its statement repeats the sentence.
-  const said = found.flatMap((f) => [...(f.evidence || []).map((e) => e?.quote), /among those affected: "([\s\S]+)"$/.exec(f.statement || "")?.[1]]);
+  const said = found.flatMap((f) => [...(f.evidence || []).map((e) => e?.quote), /(?:among those affected|in an assumption|in an uncertain statement): "([\s\S]+)"$/.exec(f.statement || "")?.[1]]);
   const extra = [...new Set(said.filter((x) => x && !sentences.includes(x)))];
   return { pdf: main.evidence[0].url, sentences, extra, method: main.verification.method, call, readOn };
 }

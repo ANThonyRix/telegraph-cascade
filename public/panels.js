@@ -3,7 +3,7 @@
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
 import { placeFor } from "./places.js";
-import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups } from "./core.js";
+import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups, leftOut } from "./core.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
@@ -200,6 +200,8 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
 }
 
 function whyPossible(graph, n) {
+  const said = leftOut(graph, n);
+  if (said) return `${said.why}, so it is not counted as affected.`;
   if ((n.tags || []).includes("possible beneficiary")) return "Named as a possible beneficiary. No figure has been published, so it is not counted as affected.";
   const link = graph.links.find((l) => (l.from === n.id || l.to === n.id) && l.kind !== "infrastructure");
   return `${link ? link.relation.replace(/\.$/, "") + ". " : ""}${link?.note || "No source says this incident reached it."}`;

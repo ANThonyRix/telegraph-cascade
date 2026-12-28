@@ -27,7 +27,8 @@ const settle = (page) => page.waitForFunction(() => document.querySelectorAll(".
 
 // A recorded live run played back to the page, so no miner is called. The screen must end on the result.
 const saved = JSON.parse(fs.readFileSync("public/data/cascades/au-woolworths-dc.json", "utf8"));
-const drawn = saved.nodes.filter((n) => n.kind !== "provider").length;
+// Possible exposure more than one link out is hidden until it is asked for, as are the providers.
+const drawn = saved.nodes.filter((n) => n.kind !== "provider" && !(n.standing === "possible" && (n.linkSteps ?? 1) > 1)).length;
 const sse = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 const recording = [
   sse("hello", { transport: "direct-endpoint" }),
@@ -168,7 +169,10 @@ try {
         assert.ok(best > worst, `best case dims more (${best}) than worst (${worst})`);
         assert.equal(await page.locator(confirmed).count(), 0, "a confirmed company is never dimmed");
         // Order depth filter: H1 dims deeper consequences; All restores.
+        // Possible exposure reaches further than one link, so it is shown first to give the filter something to dim.
         await page.getByText("Map options").click();
+        const exposure = page.getByRole("button", { name: /^Show possible exposure/ });
+        if ((await exposure.getAttribute("aria-pressed")) !== "true") await exposure.click();
         await page.getByRole("button", { name: "H1 hops only" }).click();
         const ord1Dim = await page.locator(".stage .node.dim").count();
         assert.ok(ord1Dim > worst, `1st-order filter dims deeper nodes (${ord1Dim} > ${worst})`);
