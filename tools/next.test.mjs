@@ -39,8 +39,9 @@ test("something on record comes before everything else, and a link that nobody c
   assert.equal(s[0].kind, "payments");
   assert.match(s[0].why, /National Australia Bank was where an incident on record began, and you may rely on it/);
 });
-test("the people to tell are the ones the miners named", () => {
-  assert.match(tell(stall), /passing drivers\.$/);
+test("who to tell is people, whatever words the miners used", () => {
+  assert.equal(tell(stall), "Decide how you would reach your customers if you had to stop.");
+  assert.equal(tell(result("cafe", [], said([], [need("customers", "Coffee and food"), need("community", "Meeting place")]))), "Decide how you would reach your customers and the people who depend on you if you had to stop.");
   assert.equal(tell(result("x", [], said([need("power", "Fridge")]))), null);
 });
 test("official pages fit the list, and are official addresses", () => {
@@ -67,6 +68,15 @@ test("Western Australia and the Northern Territory get the storm risk and no gri
   }
   assert.equal((await nearby("ACT", "", {})).city, "Canberra");
   assert.equal(await nearby("toString", "", {}), null);
+});
+test("the readings are in local time and in the unit on a bill", () => {
+  const at = (state, audPerMwh, readAt = "2026-12-28T19:24:00Z") => watchWords({ state, city: "X", named: true, region: "Y", hours: 48, price: { audPerMwh, readAt }, storm: { level: "MODERATE", gustKmh: 70, readAt } });
+  assert.equal(at("SA", 41.773).storm.text, "Storm risk in X: moderate, with gusts up to 70 km/h, for the 48 hours from 5:54 am on 29 Dec, local time.");
+  assert.match(at("SA", 41.773).price.text, /^Wholesale electricity in Y: about 4\.2 cents per kilowatt hour \(kWh\)\./);
+  assert.equal(at("QLD", 1).price.read, "Read at 5:24 am on 29 Dec, local time.");
+  assert.match(at("SA", 41, "2026-07-01T00:00:00Z").price.read, /9:30 am on 1 Jul/, "no daylight saving in winter");
+  assert.match(at("NSW", -30).price.text, /about minus 3 cents/);
+  assert.match(at("NSW", 17500).price.text, /about A\$17\.50 per/);
 });
 test("a high risk asks for action, and no answer is unknown, never low", async () => {
   storm = "HIGH";
