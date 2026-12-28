@@ -158,7 +158,8 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Builder | Contribution |
 |---|---|
 | zkasuran | Telegraph Cascade: the idea, design, investigation engine and interface. Miner #5230 `zk-docgraph` |
-| investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint |
+| investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint; plain next steps that name people, a price per kWh and local time |
+| Quincybob (thisyearnofear) | Miners #6309 `fourcast-sports-intelligence` and #6898 `cognivern-task-quality`; impact paths and the switching what-if on My situation, checking a reported effect, following chains past six steps, and the fix for a part counted as a group total |
 | ace-coderr | The Bazaarvoice incident, six fixes, this restoration. Miner #7039 `osuwon-footing` |
 | Spillway | Miner #7083 `spillway` |
 | AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money |
