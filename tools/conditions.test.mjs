@@ -81,19 +81,50 @@ test("With the day's limit used up, the simulation still runs and says the two w
 });
 
 test("Missing, broken or wrong-region answers are unknown, never low or zero, and are not kept", async () => {
+  let later = Date.now();
   for (const [p, s] of [[undefined, undefined], [() => null, null], [() => ({}), {}], [() => PRICE("NSW1"), { ...STORM, risk_level: "none" }], [() => ({ ...PRICE("SA1"), original_price: null }), { ...STORM, peak_gust_kmh: null }]]) {
     [price, storm, asked] = [p, s, []];
-    const r = await addConditions(await loss(), {});
+    later += 11 * MIN;
+    const r = await addConditions(await loss(), {}, {}, later);
     assert.deepEqual([r.now.price, r.now.storm], [null, null]);
     assert.ok(r.openQuestions.some((q) => /unknown, not low/.test(q)));
-    assert.ok(asked.length >= 2, "asked again, because nothing was kept");
+    assert.ok(asked.length >= 2, "asked again after ten minutes, because no answer was kept");
   }
   price = (x) => ({ ...PRICE(x), original_price: "-35.2 AUD/MWh" });
-  assert.equal((await addConditions(await loss(), {})).now.price.audPerMwh, -35.2);
+  assert.equal((await addConditions(await loss(), {}, {}, later + 11 * MIN)).now.price.audPerMwh, -35.2);
 });
 
 test("Only power grid targets are checked", async () => {
   const port = await detonate({ target: "infra:port-of-melbourne", durationHours: 24, scenario: "best", env: {} });
   assert.equal((await addConditions(port, {})).now, undefined);
   assert.deepEqual(asked, []);
+});
+
+test("A failed answer is not asked for again for ten minutes, so repeated presses do not pay twice", async () => {
+  for (const env of [{}, { BLOB_READ_WRITE_TOKEN: "local-test-only" }]) {
+    files.clear();
+    forget();
+    price = () => undefined;
+    const at = Date.now();
+    const again = async (minutes) => {
+      asked = [];
+      const r = await addConditions(await loss(), env, {}, at + minutes * MIN);
+      return [asked.sort(), r];
+    };
+    assert.deepEqual((await again(0))[0], ["Adelaide, SA", "SA1"]);
+    for (const minutes of [0, 1, 9]) {
+      const [calls, r] = await again(minutes);
+      assert.deepEqual(calls, [], `${minutes} minutes`);
+      assert.equal(r.now.price, null);
+      assert.ok(r.openQuestions.some((q) => /electricity price .* no usable answer/.test(q)));
+    }
+    price = PRICE;
+    assert.deepEqual((await again(11))[0], ["SA1"]);
+  }
+});
+
+test("Two requests for one place at the same moment share one reading", async () => {
+  const both = await Promise.all([addConditions(await loss(), {}), addConditions(await loss(), {})]);
+  assert.deepEqual(asked.sort(), ["Adelaide, SA", "SA1"]);
+  assert.equal(both[1].now.price.audPerMwh, 101.96);
 });
