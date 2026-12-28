@@ -1,9 +1,6 @@
 # Cascade release check: 28 December 2026
 
-This is a release review, not a pass certificate. The observations below come from
-the [community application](https://telegraph-cascade-community.vercel.app/),
-not a local fixture. The proposed changes build on [PR 26](https://github.com/ace-coderr/telegraph-cascade/pull/26)
-(`409bbb9`), not the production branch. Verify the deployed revision before repeating the checks.
+This is a release review, not a pass certificate. The initial production observations refer to the [community application](https://telegraph-cascade-community.vercel.app/). The separate local trial and replay identify their revisions. The integration branch now includes upstream through 146631a, including #19, #22, #23 and #26. Verify the deployed revision before repeating the checks.
 
 ## Live testnet trial, 28 December
 
@@ -13,6 +10,11 @@ functions at `a16ca46` used Telegraph escrow once per provider: 0.01 test USDC
 each, 0.04 total. No direct fallback, refresh, local conditions or paid retry.
 Each returned miner, intent and amount matched. At capture, epoch 296 had no
 published block. A receipt is not proof of settlement or of the answer's truth.
+
+[Follow-up at 19:55 UTC](cascade-deliveries-296.json): in epoch 297, all four
+public epoch 296 delivery records returned HTTP 200. Each matched the original
+hash, miner, intent and amount. The initial 404s remain in the capture. This
+checks published delivery, not a separate payout or independent corroboration.
 
 - **Check a report.** Fourcast 6309 found a [secondary article](https://www.pk-sharma.com/briefing/endeavour-group-asx-woolworths-third-party-cyber-impact)
   quoting [Endeavour's disclosure](https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf).
@@ -77,7 +79,7 @@ apply to every row.
 | 4.10 My Footprint | Production still opened with a company and supplier form. The proposed stack accepts a plain description. | Try a new activity without naming a provider. Check that a proposed supplier stays a suggestion and that the user can reject a bad assumption. Test a government service too. |
 | 4.11 Human and agent access | REST returned versioned graphs. The repository defines agent tools; the [webhook endpoint](https://telegraph-cascade-community.vercel.app/api/webhooks) returns sample deliveries. | Compare one version across UI, REST and an authorised agent client. Verify an actual signed delivery to an authorised receiver. A sample is not delivery. Check coverage of the new personal flows separately. |
 | 5 Complete lifecycle | A saved investigation connects evidence, follow-up questions, providers and receipts. | Run discovery, reassessment and delivery end to end on the merged release. Compare what changed and what stayed unknown. |
-| 6 Telegraph | Two of nine published maps had successful `telegraph-key` calls with receipts. The remaining seven contained direct or public data, not evidence of Telegraph execution. | The branch trial above is separate. Check the published delivery records and repeat on the merged build only with approval. Never relabel a direct fallback as a Telegraph answer. |
+| 6 Telegraph | Two of nine published maps had successful `telegraph-key` calls with receipts. The remaining seven contained direct or public data, not evidence of Telegraph execution. | The branch trial above is separate. All four matched public delivery records. Repeat on a deployed build only with approval. Never relabel a direct fallback as a Telegraph answer. |
 
 ## A reproducible production trace
 
@@ -128,17 +130,14 @@ add the totals together.
   persistence across reload. The isolated browser suite later passed across four sizes and two themes.
   This is not a participant test or verification of the deployed build.
 
-This branch depends on the changes in #26, including #12 and #20. Reconcile
-the shared situation and budget code with #22 before release. Keep the
-separate off-map provider lookup (#6762) with its existing contributor; it
-is not part of this change. Automatic industry comparisons here cover banking,
+The upstream situation and budget changes are now included. The optional domain check is separate from the general questions. Automatic industry comparisons here cover banking,
 postal/logistics and food supply, not all industries. Manually modelling a
 switch never establishes a real alternative, a loss or a probability.
 
 After maintainer preview approval, run the repository gates on the integrated
 revision. With a separately approved site budget, try one new, non-private
-description through `POST /api/situation` (up to 0.03 test USDC on this
-revision). Loading nearby conditions can add up to 0.02. Do not trigger an
+description through `POST /api/situation` (up to 0.06 test USDC including local conditions, or 0.08 with a website, on this
+revision). Do not trigger an
 incident refresh under this allowance: it has its own variable reservation.
 Record the deployed revision, actual costs, dated answers, transport and
 receipts. A direct response or cache hit is not a new Telegraph delivery.

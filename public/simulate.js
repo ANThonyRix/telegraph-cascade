@@ -22,12 +22,16 @@ export function groups(g) {
   return { hit, listed, unclear, later, unsure: rest.filter((n) => !later.includes(n)) };
 }
 
+/** A power cut with none of the visitor's own sites in it: there is nothing to show until they say where they are. */
+export const needsSites = (g) => String(g.target?.id || "").startsWith("grid:") && !g.nodes.some((n) => n.userStated);
+
 /** The answer first, in one to three sentences. */
 export function answer(g) {
   const { hit, listed, later, unsure } = groups(g);
   const name = g.target.name;
   const mine = [...hit, ...unsure].filter((n) => n.userStated);
   if (mine.length) return mine.map((n) => `${n.name}: ${n.relation}`);
+  if (needsSites(g)) return ["Choose where you operate to see your own sites.", `No published list says which organisations have sites on the ${name}, so no others are shown.`];
   const out = [];
   const first = (xs) => Math.min(...xs.map((n) => n.exposedFromDay));
   if (hit.length) {

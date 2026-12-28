@@ -8,13 +8,15 @@ import { ask } from "./telegraph.js";
 import { MINERS, readGridPrice, readStorm } from "./capabilities.js";
 import { GRID_NAMES, GRID_REGIONS, capitalOf } from "./grid.js";
 import { readState, updateShared } from "./blob.js";
-import { COST, withBudget } from "./budget.js";
+import { COST, WRITES, withBudget } from "./budget.js";
 
 const HOURS = 48;
 const HOUR = 3_600_000;
 // How long an answer is used before it is asked for again, and how old it may be when it cannot be asked for.
 const FRESH = { price: HOUR, storm: 3 * HOUR };
 const OLDEST = 6 * HOUR;
+// A failed answer is remembered this long, so pressing again does not pay for the same failure.
+const RETRY = 10 * 60_000;
 
 const memory = new Map();
 const file = (region) => `cascade/conditions/${region}.json`;
@@ -22,10 +24,15 @@ async function load(region, env) {
   if (!env.BLOB_READ_WRITE_TOKEN) return memory.get(region) || {};
   return (await readState(file(region)).catch(() => null)) || {};
 }
-async function keep(region, found, env) {
-  if (!Object.keys(found).length) return;
-  if (!env.BLOB_READ_WRITE_TOKEN) return void memory.set(region, { ...memory.get(region), ...found });
-  await updateShared(file(region), (state) => void Object.assign(state, found) ?? null, () => ({}), 3).catch(() => {});
+async function keep(region, found, failed, env) {
+  if (!Object.keys(found).length && !Object.keys(failed).length) return;
+  const add = (state) => {
+    Object.assign(state, found);
+    if (Object.keys(failed).length) state.failed = { ...state.failed, ...failed };
+    return state;
+  };
+  if (!env.BLOB_READ_WRITE_TOKEN) return void memory.set(region, add({ ...memory.get(region) }));
+  await updateShared(file(region), (state) => void add(state) ?? null, () => ({}), 3).catch(() => {});
 }
 export const forget = () => memory.clear();
 
@@ -37,26 +44,39 @@ function questions({ city, state, region }) {
   };
 }
 
+// Two people asking about one place at the same moment share one reading.
+const reading = new Map();
+function look(place, key, env, options, now) {
+  if (!reading.has(key)) reading.set(key, read(place, key, env, options, now).finally(() => reading.delete(key)));
+  return reading.get(key);
+}
+
 /** Both answers for one place, kept or asked for. `key` names the file they are kept in. */
-async function look(place, key, env, options, now) {
+async function read(place, key, env, options, now) {
   const asks = questions(place);
   const saved = await load(key, env);
   const age = (k) => now - Date.parse(saved[k]?.readAt || 0);
-  const due = Object.keys(asks).filter((k) => !(age(k) < FRESH[k]));
+  const failedLately = (k) => now - Date.parse(saved.failed?.[k] || 0) < RETRY;
+  const due = Object.keys(asks).filter((k) => !(age(k) < FRESH[k]) && !failedLately(k));
   const found = {};
+  const failed = {};
   const calls = [];
   let limited = null;
   if (due.length) {
-    const done = await withBudget(COST.conditions, () =>
+    const askThem = () =>
       Promise.all(due.map(async (k) => {
-        const [miner, payload, question, read] = asks[k];
+        const [miner, payload, question, readAnswer] = asks[k];
         const r = await ask(miner, payload, { question, env, timeout: 20_000, useCache: false });
-        const value = r.ok ? read(r.data) : null;
+        const value = r.ok ? readAnswer(r.data) : null;
         calls.push(r.provenance);
         if (value) found[k] = { value, readAt: new Date().toISOString(), call: r.provenance };
-      })), env, options).catch(() => ({ ran: false, message: "The check could not be made." }));
+        else failed[k] = new Date(now).toISOString();
+      }));
+    // Inside a request that has already set money aside for this, no second run is counted.
+    const done = await (options.within ? askThem().then(() => ({ ran: true })) : withBudget(COST.conditions, askThem, env, { ...options, writes: WRITES.conditions }))
+      .catch(() => ({ ran: false, message: "The check could not be made." }));
     if (!done.ran) limited = done.message;
-    await keep(key, found, env);
+    await keep(key, found, failed, env);
   }
   const shown = (k) => {
     if (found[k]) return { ...found[k].value, readAt: found[k].readAt };
@@ -87,15 +107,17 @@ export async function addConditions(graph, env = process.env, options = {}, now 
 // The places a person can be shown the risk for: a town they named, or else their state's capital. The list is fixed, so
 // the number of paid calls is too.
 const TOWNS = { NSW: ["Sydney", "Newcastle", "Wollongong", "Dubbo"], VIC: ["Melbourne", "Geelong", "Ballarat", "Bendigo"], QLD: ["Brisbane", "Cairns", "Townsville", "Gold Coast", "Toowoomba"], WA: ["Perth", "Bunbury", "Albany", "Kalgoorlie"], SA: ["Adelaide", "Mount Gambier"], TAS: ["Hobart", "Launceston"], ACT: ["Canberra"], NT: ["Darwin", "Alice Springs"] };
-/** The town a person named, if it is one of the fixed places conditions are kept for. */
+// Quincybob's approach, from pull request #27: the town is picked out of what a person wrote where their words already
+// are, so only the state and a town from this list ever go into a web address.
+/** The town from the list above that `text` names, or null. */
 export function townIn(state, text = "") {
   if (!Object.hasOwn(TOWNS, state)) return null;
   return TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text)) || null;
 }
-/** The storm risk, and the grid price where there is one, for a person in `state`. `text` is what they wrote. */
-export async function nearby(state, text = "", env = process.env, options = {}, now = Date.now()) {
+/** The storm risk, and the grid price where there is one, for a person in `state` and, if they named one, `town`. */
+export async function nearby(state, town = "", env = process.env, options = {}, now = Date.now()) {
   if (!Object.hasOwn(TOWNS, state)) return null;
-  const named = townIn(state, text);
+  const named = townIn(state, town);
   const city = named || TOWNS[state][0];
   const region = GRID_REGIONS[state] || null;
   // A capital shares the answers kept for its grid region, so a simulation and a visitor do not both pay.

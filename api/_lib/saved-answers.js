@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+// Added in the community continuation, December 2026. See CHANGES.md.
+// The same question, asked again within a few hours, gets the answer already paid for. Nothing a person wrote is
+// stored: the file is named by a keyed fingerprint of the question, and holds the answer encrypted with a key made
+// from the question, with their words, answers and domain taken out first.
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+import { put } from "@vercel/blob";
+import { readState } from "./blob.js";
+
+export const KEPT_FOR = 3 * 3_600_000;
+// With one miner silent, the answer is half of what was asked for, so it is asked again sooner.
+export const PARTIAL_FOR = 10 * 60_000;
+
+const memory = new Map();
+export const forget = () => memory.clear();
+
+const plain = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").replace(/[.!?\s]+$/, "").trim();
+const secretOf = (env) => env.CRON_SECRET || env.BLOB_READ_WRITE_TOKEN || "cascade";
+const keyed = (env, label, question) => createHmac("sha256", secretOf(env)).update(`${label}|${question}`).digest();
+
+/** What makes two questions the same: the words, the answers given and the domain, ignoring case and spacing. */
+function fingerprint({ text, answers = [], domain = "" }, env) {
+  const question = JSON.stringify([plain(text), answers.map((a) => [plain(a.q), plain(a.a)]), plain(domain)]);
+  return { id: keyed(env, "name", question).toString("hex").slice(0, 32), key: keyed(env, "key", question) };
+}
+export const idOf = (asked, env = process.env) => fingerprint(asked, env).id;
+const file = (id) => `cascade/answers/${id}.json`;
+
+/** The saved answer for this question, or null. */
+export async function recall(asked, env = process.env, now = Date.now()) {
+  const { id, key } = fingerprint(asked, env);
+  try {
+    const kept = env.BLOB_READ_WRITE_TOKEN ? await readState(file(id)) : memory.get(file(id));
+    if (!kept || !(now < kept.until)) return null;
+    const open = createDecipheriv("aes-256-gcm", key, Buffer.from(kept.iv, "base64"));
+    open.setAuthTag(Buffer.from(kept.tag, "base64"));
+    const result = JSON.parse(Buffer.concat([open.update(Buffer.from(kept.data, "base64")), open.final()]).toString());
+    return {
+      ...result,
+      about: asked.text,
+      answers: asked.answers || [],
+      domain: asked.domain || "",
+      dns: result.dns && { ...result.dns, domain: asked.domain },
+      calls: result.calls.map((c) => ({ ...c, cached: true })),
+      reusedAt: kept.at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this question was answered in the last day, however long its answer is shown for. */
+export async function answeredBefore(asked, env = process.env, now = Date.now()) {
+  const { id } = fingerprint(asked, env);
+  try {
+    const kept = env.BLOB_READ_WRITE_TOKEN ? await readState(file(id)) : memory.get(file(id));
+    return !!kept && now - Date.parse(kept.at) < 24 * 3_600_000;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps an answer for its question. Never throws: an answer that cannot be kept is simply asked for again. */
+export async function remember(asked, result, env = process.env, now = Date.now()) {
+  const { id, key } = fingerprint(asked, env);
+  const { about, answers, domain, ok, ...rest } = result;
+  const stored = {
+    ...rest,
+    dns: rest.dns && { ...rest.dns, domain: undefined },
+    // A call record repeats the question it was sent, so that is left out.
+    calls: (rest.calls || []).map(({ question, request, ...c }) => c),
+  };
+  try {
+    const iv = randomBytes(12);
+    const seal = createCipheriv("aes-256-gcm", key, iv);
+    const data = Buffer.concat([seal.update(JSON.stringify(stored)), seal.final()]);
+    const full = (rest.heard || []).every((h) => h.usable);
+    const kept = { at: new Date(now).toISOString(), until: now + (full ? KEPT_FOR : PARTIAL_FOR), iv: iv.toString("base64"), tag: seal.getAuthTag().toString("base64"), data: data.toString("base64") };
+    if (!env.BLOB_READ_WRITE_TOKEN) {
+      if (memory.size > 200) memory.clear();
+      return void memory.set(file(id), kept);
+    }
+    await put(file(id), JSON.stringify(kept), { access: "private", contentType: "application/json", allowOverwrite: true, abortSignal: AbortSignal.timeout(8000) });
+  } catch {}
+}

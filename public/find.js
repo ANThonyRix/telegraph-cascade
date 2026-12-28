@@ -62,8 +62,12 @@ const SAYS = {
 const ANY = new Set(["detonate", "footprint", "calibration", "live"]);
 const where = (n) => (n.depth === 0 ? "Where it began" : n.standing === "possible" ? "Possible exposure" : n.depth != null ? "Affected" : "Provider");
 
+// Affected means a map records a consequence for it. Possible exposure is never that.
+const wasHit = (n) => n.standing === "consequence";
+
 /**
- * What a question leads to, best first: [{ label, hint, route, id, node }].
+ * What a question leads to, best first: [{ label, hint, route, id, node }]. The list carries a `note` when the
+ * question asks who in an industry was affected and the maps record nobody.
  * `maps` are the saved maps read so far, `incidents` the full list of hacks, `openId` the hack on screen.
  */
 export function find(text, { maps = [], incidents = [], openId = null, limit = 10 } = {}) {
@@ -88,20 +92,33 @@ export function find(text, { maps = [], incidents = [], openId = null, limit = 1
     }
   // An industry, in everyday words: "which banks were affected".
   const kinds = asked.map((w) => ALSO[w] || w).filter((w) => w.length > 3);
+  const matched = new Set(); // the question's own words that named an industry
+  let anyHit = false,
+    anyListed = false;
   if (kinds.length)
     for (const g of maps)
       for (const n of g.nodes || [])
-        if (n.industry && n.kind === "organisation" && !out.some((x) => x.node === n.id && x.id === g.incidentId) && words(n.industry).some((w) => kinds.includes(w)))
-          add(1, { label: n.name, hint: `${n.industry} · ${where(n).toLowerCase()} · ${g.seed.name} incident`, route: "affected", id: g.incidentId, node: n.id });
+        if (n.industry && n.kind === "organisation" && words(n.industry).some((w) => kinds.includes(w))) {
+          for (const w of asked) if (words(n.industry).includes(ALSO[w] || w)) matched.add(w);
+          anyListed = true;
+          anyHit ||= wasHit(n);
+          // Those recorded as affected come first, ahead even of possible exposure on the hack on screen.
+          if (!out.some((x) => x.node === n.id && x.id === g.incidentId))
+            add(wasHit(n) ? 1.5 : 1, { label: n.name, hint: `${n.industry} · ${where(n).toLowerCase()} · ${g.seed.name} incident`, route: "affected", id: g.incidentId, node: n.id });
+        }
   // A first-person description of a business is a personal check, not a lookup.
   if (description(text))
     add(10, { label: "Check how this could affect me", hint: "Review your words before sending", route: "footprint", id: openId, description: String(text).trim().slice(0, 300) });
+  // The page itself, when the question does not name a hack.
   else if (topic && !about.size) {
     const open = incidents.find((i) => i.id === openId);
     if (ANY.has(topic)) add(3.5, { label: SAYS[topic](), hint: "Page", route: topic, id: openId });
     else if (!asked.length && open) add(3.5, { label: SAYS[topic](open.organisation), hint: "The incident on screen", route: topic, id: open.id });
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, limit);
+  const list = out.sort((a, b) => b.score - a.score).slice(0, limit);
+  if (anyListed && !anyHit && !about.size && /\b(affected|hit|hacked|breached|impacted)\b/i.test(text))
+    list.note = `Nothing on the saved maps says any company matching “${[...matched].join(" ")}” was affected. Below is possible exposure only.`;
+  return list;
 }
 
 /** Questions to press, written from the hacks that are on the list now. */

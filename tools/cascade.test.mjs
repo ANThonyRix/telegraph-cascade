@@ -104,6 +104,19 @@ function network(log) {
         unknown: ["Which competitors could take the demand: no source published by this date names one."],
       });
     }
+    if (u.host === "34-153-169-35.sslip.io")
+      return json({
+        verdict: "Unclear",
+        summary: "No report is confirmed as due on the facts given.",
+        reporting: {
+          answer: "No report is confirmed as due on the facts given.",
+          deadlines: [
+            { rule: "Security of Critical Infrastructure Act 2018, Part 2B", report_to: "ASD (Australian Cyber Security Centre)", report: "Other cyber security incident with a relevant impact", applies: true, needs: null },
+            { rule: "APRA Prudential Standard CPS 234, para 35", report_to: "APRA", report: "Information security incident", applies: null, needs: ["whether it is regulated by APRA"] },
+            { rule: "Privacy Act 1988, Part IIIC (s 26WH, 26WK)", report_to: "OAIC and affected people", report: "Finish assessing a suspected eligible data breach", applies: null, needs: ["whether personal information was accessed, disclosed or lost"] },
+          ],
+        },
+      });
     if (u.host === "www.wikidata.org") return json({ search: [] });
     return json({ error: "unexpected " + url }, 404);
   };
@@ -125,12 +138,12 @@ const SEED = {
 };
 // The companies here are made up, so ASX's directory is stood in for.
 const directory = () => true;
-export async function run(limits = {}, seed = SEED) {
+export async function run(limits = {}, seed = SEED, previous = null) {
   const log = [];
   const original = globalThis.fetch;
   globalThis.fetch = network(log);
   try {
-    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory });
+    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory, previous });
     return { g, log };
   } finally {
     globalThis.fetch = original;
@@ -160,6 +173,17 @@ test("One incident grows into a multi-order cascade, each step on evidence", asy
     assert.ok(g.findings.some((f) => f.subject === n.id || f.object === n.id), `${n.name} has no finding`);
   assert.ok(g.findings.some((f) => f.kind === "geography" && f.regions.includes("VIC") && f.regions.includes("SA")));
   assert.equal(g.nodes.find((n) => n.id === g.origin).money[0].low, 12);
+});
+
+test("Every incident asks which regulator reports may be due, from the incident facts alone", async () => {
+  const { g } = await run();
+  const asked = g.questions.filter((q) => q.capability === "obligations");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].status, "answered");
+  const regulators = g.nodes.filter((n) => n.kind === "regulator");
+  assert.deepEqual(regulators.map((n) => n.id).sort(), ["reg:asd", "reg:oaic"], "APRA is left out where nothing links the organisation to it");
+  assert.ok(regulators.every((n) => n.status === "conditional"), "a duty is never shown as confirmed");
+  assert.deepEqual(regulators.find((n) => n.id === "reg:oaic").open, ["Needed to confirm: whether personal information was accessed, disclosed or lost"]);
 });
 
 test("Follow-up questions come from findings, and media leads need a primary source", async () => {
@@ -677,4 +701,22 @@ test("a component whose source failed the check keeps no amount", () => {
   assert.equal(s.findings[0].amount, null);
   assert.equal(s.findings[0].component, true);
   assert.equal(s.nodes[0].money.length, 0);
+});
+
+test("the regulator answer is kept for 30 days, and asked for again after that", async () => {
+  // Its own date, so that no earlier test has put this question in the in-memory cache.
+  const seed = { ...SEED, start: "2026-12-02" };
+  const call = (g) => g.calls.find((c) => c.miner?.id === "7040");
+  const duties = (g) => g.findings.filter((f) => f.kind === "obligation").map((f) => f.statement).sort();
+  const first = await run({}, seed);
+  assert.deepEqual([call(first.g).ok, !!call(first.g).reused], [true, false]);
+  const second = await run({}, seed, first.g);
+  assert.ok(!second.log.some((x) => x.startsWith("34-153-169-35.sslip.io")), "not asked again");
+  assert.equal(call(second.g).reused, true, "shown as read earlier, with its call");
+  assert.ok(duties(first.g).length > 0);
+  assert.deepEqual(duties(second.g), duties(first.g));
+  // The date of the first reading is what counts, not the date it was last carried over.
+  const old = structuredClone(second.g);
+  call(old).readOn = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  assert.ok(!call((await run({}, seed, old)).g).reused);
 });

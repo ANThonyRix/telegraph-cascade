@@ -1899,6 +1899,12 @@ dialog::backdrop {
 .pal-item small {
   text-align: right;
 }
+.pal-note {
+  margin: 2px 10px 8px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .pal-none {
   margin: 0;
   padding: 14px 12px;

@@ -17,7 +17,7 @@ const memory = new Map();
 const refusals = new Map();
 
 // Only a salted hash of the address is kept, and only for the day.
-function visitorOf(req, day, env) {
+export function visitorOf(req, day, env) {
   const h = req?.headers || {};
   const address = String(h["x-real-ip"] || h["x-forwarded-for"] || req?.socket?.remoteAddress || "unknown").split(",")[0].trim();
   return createHash("sha256").update(`${day}|${env.CRON_SECRET || "cascade"}|${address}`).digest("hex").slice(0, 16);

@@ -12,7 +12,8 @@
 //    estimate can never blur into one number.
 // 2. consequenceQueue(graph) turns what the map already knows into the
 //    next questions worth asking. Each branch is a question at status
-//    "unknown" with the miner intents that could answer it and a falsifier:
+//    "unknown" with the real Telegraph intent names from capabilities.js
+//    that could answer it and a falsifier:
 //    the answer that would close it. A branch the map already answers, or
 //    already asks, is not queued again. An abstention (no answer found) is
 //    a result that stays queued, not a failure and not a finding.
@@ -29,7 +30,7 @@ export const BRANCHES = [
     kind: "dependency",
     money: true,
     question: (name) => `Which other organisations rely on the same service as ${name}, and has any of them said it was affected?`,
-    intents: ["DOCUMENTED_DEPENDENCY", "COMPANY_NOTICE_SEARCH"],
+    intents: ["DNS_RECORD_LOOKUP_GENERAL", "PURCHASE_ORDER_VERIFY_GENERAL"],
     falsifier: "A dated statement from each named dependent that it was not affected, or no dependent found in its own documents.",
   },
   {
@@ -37,7 +38,7 @@ export const BRANCHES = [
     kind: "infrastructure",
     money: false,
     question: (name) => `What shared infrastructure sits behind ${name}, and who else runs on it?`,
-    intents: ["DNS_AND_HOSTING_LOOKUP", "DOCUMENTED_DEPENDENCY"],
+    intents: ["DNS_RECORD_LOOKUP_GENERAL", "B2B_IDENTITY_ENRICHMENT_GENERAL"],
     falsifier: "Public records show no shared provider, or every co-tenant is on record as unaffected.",
   },
   {
@@ -45,7 +46,7 @@ export const BRANCHES = [
     kind: "dependency",
     money: true,
     question: (name) => `Which customers of ${name} have said, in their own words, that this reached them?`,
-    intents: ["COMPANY_NOTICE_SEARCH", "NEWS_SEARCH"],
+    intents: ["REGULATORY_FILING_MONITOR_GENERAL", "NEWS_HEADLINES_GENERAL"],
     falsifier: "Customer notices say service continued, or no customer statement exists after a dated search.",
   },
   {
@@ -53,7 +54,7 @@ export const BRANCHES = [
     kind: "dependency",
     money: true,
     question: (name) => `Which suppliers does ${name} name in its own documents, and did any of them cause or share this?`,
-    intents: ["DOCUMENTED_DEPENDENCY", "COMPANY_NOTICE_SEARCH"],
+    intents: ["PURCHASE_ORDER_VERIFY_GENERAL", "DNS_RECORD_LOOKUP_GENERAL"],
     falsifier: "Named suppliers are on record as not involved, or no supplier is named in primary documents.",
   },
   {
@@ -61,7 +62,7 @@ export const BRANCHES = [
     kind: "demand",
     money: true,
     question: (name) => `Did demand move away from ${name}, and is there a dated figure for where it went?`,
-    intents: ["NEWS_SEARCH", "MARKET_DATA"],
+    intents: ["RESEARCH_SYNTHESIS_GENERAL", "STOCK_PRICE_ASX_EQUITY"],
     falsifier: "No dated figure from a named source. A named beneficiary without a figure stays a question, never a gain.",
   },
   {
@@ -69,7 +70,7 @@ export const BRANCHES = [
     kind: "effect",
     money: true,
     question: (name) => `How long did ${name} take to recover, and what did each week of it cost, by a named source?`,
-    intents: ["COMPANY_NOTICE_SEARCH", "NEWS_SEARCH"],
+    intents: ["REGULATORY_FILING_MONITOR_GENERAL", "CONTRACT_OBLIGATION_AUDIT_GENERAL"],
     falsifier: "A dated recovery statement with no cost figure. Duration alone is not a loss figure.",
   },
   {
@@ -77,7 +78,7 @@ export const BRANCHES = [
     kind: "obligation",
     money: false,
     question: (name) => `Which regulator or reporting duty applies to ${name} here, and has anything been filed?`,
-    intents: ["REGULATORY_NOTICE_SEARCH", "COMPANY_NOTICE_SEARCH"],
+    intents: ["REGULATORY_FILING_MONITOR_GENERAL", "CONTRACT_OBLIGATION_AUDIT_GENERAL"],
     falsifier: "The regulator or the organisation states no filing was required, or the filing is on record and closed.",
   },
 ];

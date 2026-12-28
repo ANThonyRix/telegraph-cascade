@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
-// reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
+// reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { answer, groups, lengthOf, recoveryWords } from "./simulate.js";
+import { needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
-import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { nextSteps, tell, follow, watchWords } from "./next.js";
@@ -22,7 +22,7 @@ const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {},
 const ROUTES = {
   ...Object.fromEntries(STEPS.map((s) => [s.route, { title: s.title, icon: s.icon, step: true }])),
   replay: { title: "Replay by date", icon: "replay" },
-  footprint: { title: "My company", icon: "pin" },
+  footprint: { title: "My situation", icon: "pin" },
   calibration: { title: "Forecast scores", icon: "pulse" },
   developers: { title: "For developers", icon: "book" },
 };
@@ -40,7 +40,7 @@ const state = {
   maxDepth: null,
   playing: null,
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "", backup: "" },
-  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null } },
+  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", domain: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null } },
   live: { running: false, events: [], source: null },
   step: "live",
   mapOptions: false,
@@ -115,9 +115,16 @@ addEventListener("popstate", () => boot({ keepCascade: true }));
 
 // ---------- the rail: five steps, then the tools ----------
 const TOOLS = ["replay", "footprint", "calibration", "developers"];
+// One word under each icon of the phone's bar. The full name stays what the link is called.
+const SHORT = { live: "Hacks", affected: "Affected", money: "Loss", providers: "Sources", detonate: "Simulate", footprint: "Me" };
+const short = (word) => {
+  const s = span("rail-short", word);
+  s.setAttribute("aria-hidden", "true");
+  return s;
+};
 function buildRail() {
   const item = (k) => {
-    const a = routeLink(k, icon(ROUTES[k].icon, 20), span("rail-word", ROUTES[k].title));
+    const a = routeLink(k, icon(ROUTES[k].icon, 20), span("rail-word", ROUTES[k].title), SHORT[k] ? short(SHORT[k]) : null);
     a.className = "rail-item";
     return a;
   };
@@ -140,7 +147,7 @@ function buildRail() {
   sync();
   const net = div("rail-item net");
   net.id = "net";
-  const menu = btn("rail-item menu-btn", "More", () => setMenu(!document.body.classList.contains("menu-open")), icon("menu", 20));
+  const menu = btn("rail-item menu-btn", "More", () => setMenu(!document.body.classList.contains("menu-open")), icon("menu", 20), short("More"));
   menu.id = "menu-btn";
   menu.setAttribute("aria-label", "More");
   menu.setAttribute("aria-expanded", "false");
@@ -150,7 +157,9 @@ function buildRail() {
   const home = routeLink("live", icon("layers", 26), span("rail-word", "Cascade"));
   home.className = "rail-item brand";
   home.setAttribute("aria-label", "Telegraph Cascade home");
-  const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)));
+  const mineItem = item("footprint");
+  mineItem.classList.add("rail-mine");
+  const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)), mineItem);
   const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
   const tip = span("rail-tip");
   tip.setAttribute("aria-hidden", "true");
@@ -215,9 +224,25 @@ function updateRail() {
   mark.style.setProperty("--i", String(Math.max(0, i)));
 }
 // The one button that always says what comes next. On a tool page it leads back to the step you came from.
+// On a phone, where the visitor is asking about themselves, the button asks, and it takes over from the one in the form.
+const phone = matchMedia("(max-width: 899px)");
+phone.addEventListener("change", () => renderFoot());
 function renderFoot() {
   const i = stepOf(state.route);
   const foot = $("#step-foot");
+  const asks = (label, inForm) => {
+    const b = btn("next", label, () => $(inForm)?.click(), label);
+    b.disabled = state.footprint.about.busy;
+    return b;
+  };
+  if (phone.matches && state.route === "footprint") {
+    const back = STEPS[stepOf(state.step)];
+    const small = nextLink(back.route, `Back to ${back.title.toLowerCase()}`);
+    small.className = "back-link";
+    return foot.replaceChildren(small, asks("Show what I depend on", ".about-go"));
+  }
+  if (phone.matches && state.route === "live" && !state.selected && $(".ask-home textarea")?.value.trim())
+    return foot.replaceChildren(asks("See what could affect me", ".ask-home .btn"));
   if (i < 0) {
     const back = STEPS[stepOf(state.step)];
     return foot.replaceChildren(nextLink(back.route, `Back to ${back.title.toLowerCase()}`));
@@ -232,17 +257,20 @@ function nextLink(route, text) {
   a.className = "next";
   return a;
 }
-function netStatus(feed) {
+// What the dot says comes from the server. Until it answers, or while the saved copy is on screen, nothing is claimed.
+let feedEpoch = null;
+function netStatus() {
   const n = $("#net");
-  const mode = state.index?.transport;
-  const viaTelegraph = mode?.startsWith("telegraph");
-  n.replaceChildren(
-    span("rail-ico", span(`dot ${viaTelegraph ? "ok" : "warn"}`)),
-    span("rail-word", span("", viaTelegraph ? "Calls go through Telegraph" : "Calls go straight to miners"), feed?.telegraph?.epoch ? el("small", "", `Epoch ${feed.telegraph.epoch}`) : null),
-  );
-  n.title = viaTelegraph
-    ? "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."
-    : "No Telegraph key is configured on this server, so each miner is asked directly, not through Telegraph. Each call says how it went.";
+  const mode = state.index?.transport === "snapshot" ? null : state.index?.transport;
+  const [tone, label, title] = !mode
+    ? ["", "Checking", "Waiting for the server to say how it sends its calls."]
+    : throughTelegraph()
+      ? [" ok", "Calls go through Telegraph", "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."]
+      : mode === "direct-endpoint"
+        ? [" warn", "Calls go straight to miners", "No Telegraph key is configured on this server, so each miner is asked directly, not through Telegraph. Each call says how it went."]
+        : [" warn", "New calls are off", "This server is not set up to make new calls. Saved maps keep how they were made."];
+  n.replaceChildren(span("rail-ico", span(`dot${tone}`)), span("rail-word", span("", label), feedEpoch ? el("small", "", `Epoch ${feedEpoch}`) : null));
+  n.title = title;
 }
 
 // Say "through Telegraph" only when this server's calls go through it.
@@ -343,8 +371,24 @@ async function loadIndex() {
       capabilities: [],
       gaps: [],
     };
+    askAgain();
   }
+  netStatus();
   return state.index;
+}
+// The saved copy is on screen because the server did not answer. Ask again, and take its answer when it comes.
+function askAgain(waits = [3, 10, 30, 60]) {
+  if (!waits.length) return;
+  setTimeout(
+    () =>
+      request("/api/cascade", null, 20000)
+        .then((index) => {
+          state.index = index;
+          netStatus();
+        })
+        .catch(() => askAgain(waits.slice(1))),
+    waits[0] * 1000,
+  );
 }
 const cache = new Map();
 async function loadCascade(id) {
@@ -365,12 +409,15 @@ const incidentMeta = (id) => seed.incidents.find((i) => i.id === id) || state.in
 const simulating = () => state.route === "detonate" && !!state.detonate.result;
 // A case worked out for your own situation, or a modelled switch between providers, takes the map while it is open.
 const mine = () => (state.route === "footprint" && state.footprint.about.result && (state.footprint.about.cases || state.footprint.about.ripple?.model)) || null;
+// On My situation, until there is something of the visitor's own to draw, the map is Australia alone.
+const BLANK = { incidentId: "blank", nodes: [], links: [], findings: [] };
 function current() {
   if (simulating()) return state.detonate.result;
   if (mine()) {
     const a = state.footprint.about;
     return a.cases ? caseMap(a.result, a.cases) : rippleMap(a.result, a.ripple.route, a.ripple.g, a.ripple.inputs, a.ripple.days[a.ripple.case]);
   }
+  if (state.route === "footprint" && !state.footprint.route) return BLANK;
   let g = state.cascade;
   if (!g) return null;
   if (state.asOf) g = projectAsOf(g, state.asOf);
@@ -380,7 +427,7 @@ function current() {
 function withYou(g, r) {
   if (!r.via) return g;
   // A route is exposure: you are drawn faint as possible, with no consequence order.
-  const you = { id: "you", name: r.route === "suggested" ? "You" : state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", standing: "possible", depth: null, linkSteps: 1, tags: ["you"], place: r.place || null };
+  const you = { id: "you", name: r.route === "suggested" || !state.footprint.result ? "You" : state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", standing: "possible", depth: null, linkSteps: 1, tags: ["you"], place: r.place || null };
   return { ...g, nodes: [...g.nodes, you], links: [...g.links, { id: "l_you", from: r.via, to: "you", kind: r.route === "shared provider" ? "infrastructure" : "dependency", status: r.route === "suggested" ? "unknown" : r.route === "shared provider" ? "observed" : "documented", standing: "possible", relation: r.statement }] };
 }
 // Shading only where the organisation's own dated notices name an affected area (projected to the replay date).
@@ -495,7 +542,8 @@ function incidentList() {
   };
   const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated");
   left.replaceChildren(
-    head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start."),
+    askHere(),
+    div("brief-head hacks-head", el("h2", "", "Which hack do you want to follow?"), el("p", "lead", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.")),
     div("case-list", ...(state.index?.incidents || []).map(row)),
     disc.length
       ? section(
@@ -543,6 +591,7 @@ function renderRight() {
   const now = [r, state.incidentId, state.selected].join("|");
   if (now !== shownNow) $("#scroll").scrollTop = 0;
   shownNow = now;
+  renderFoot();
 }
 let shownNow = "";
 
@@ -616,7 +665,7 @@ function affectedBrief(g) {
     "row wrap",
     meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null,
     meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null,
-    g.seed?.start || meta.reportedAt ? chip(`Reported ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
+    g.seed?.start || meta.reportedAt ? chip(`${meta.events?.length > 1 ? "First reported" : "Reported"} ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
     g.generatedAt ? el("small", "muted map-age", updated(g.generatedAt)) : null,
   );
   const intro = affectedHead(g, meta);
@@ -624,8 +673,9 @@ function affectedBrief(g) {
   return div(
     "brief",
     intro,
+    incidentsApart(g, meta),
     btn("btn outline", "How could this affect me?", async () => {
-      // The note lands on the your-situation step with the incident still in view.
+      // The note lands on the your-situation step.
       state.footprint.context = { id: g.incidentId, name: nameOf(g) };
       await go("footprint");
       left.querySelector("textarea")?.focus();
@@ -640,6 +690,7 @@ function affectedBrief(g) {
       checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
       statusBar(g),
       section("Strongest evidence", ...topFindings(g).map(findingCard)),
+      stillUnknown(g),
       openQuestions(g),
       gapsSection(),
     ),
@@ -690,6 +741,11 @@ function findingCard(f) {
     el("p", "", f.statement.length > 220 ? f.statement.slice(0, 218) + "…" : f.statement),
     f.verification ? verificationLine(f.verification) : null,
   );
+}
+// The server works these out from the map. The saved copy used when it cannot be reached has none.
+function stillUnknown(g) {
+  if (!g.stillUnknown?.length) return null;
+  return section("What we still don't know", ...g.stillUnknown.map((q) => div("unknown", icon("question", 14), span("", q))));
 }
 function openQuestions(g) {
   const open = g.questions.filter((q) => q.status === "open");
@@ -944,7 +1000,7 @@ function replayBrief(g) {
     head(state.asOf ? `${nameOf(g)}, as known on ${date(state.asOf, true)}` : `Replay what happened at ${nameOf(g)}`, state.asOf ? "Only what was published by that day is shown. Drag the timeline under the map to move." : "Drag the timeline under the map to see what was known on each day."),
     div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
     noneAffected(s),
-    section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", x.delta), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
+    section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", [incidentOn(incidentMeta(g.incidentId), x.at), x.delta].filter(Boolean).join(": ")), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
     ledger.length
       ? section(
           `Regional forecast at ${date(lastIssue, true)}`,
@@ -1083,13 +1139,13 @@ async function detonateControls() {
     s.style.setProperty("--i", String(items.findIndex(([v]) => v === d[key])));
     return s;
   };
-  // Power grid targets ask where you operate (the same states as My company) and how long backup power lasts.
+  // Power grid targets ask where you operate (the same states as My situation) and how long backup power lasts.
   const f = state.footprint.input;
   const power = div("grid-inputs");
   const cost = el("small", "muted");
   const showPower = () => {
     const codes = t.targets.find((x) => x.id === d.target)?.states;
-    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks miners through Telegraph, which costs test USDC, so it does not start by itself.";
+    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks outside services through Telegraph, which costs test USDC, so it does not start by itself.";
     power.hidden = !codes;
     if (!codes) return power.replaceChildren();
     const chips = div("chips", ...codes.map((s) => {
@@ -1274,7 +1330,7 @@ function detonateBrief(g) {
   return div(
     "brief sim",
     div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is to happen.")),
-    div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
+    needsSites(g) ? btn("btn outline", "Choose where you operate", () => left.querySelector(".grid-inputs")?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }), icon("pin", 15), "Choose where you operate") : div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
     assumed ? section(`What ${g.scenarioLabel} means here`, el("p", "", assumed)) : null,
     d.targets?.targets.find((x) => x.id === g.target.id)?.recovery ? recoveryCard(g.target.id, d.hours) : null,
     hit.length ? section("Who would feel it", ...hit.slice(0, 14).map(person), hit.length > 14 ? details(`${hit.length - 14} more`, ...hit.slice(14).map(person)) : null) : null,
@@ -1285,12 +1341,12 @@ function detonateBrief(g) {
     g.terms?.length ? section("What customers would be owed", ...g.terms.map(termCard)) : null,
     g.contract ? section("What your contract says you are owed", el("p", "", g.contract.summary), ...(g.contract.totals || []).map((t) => div("trow", span("", t.length), span("mono", (t.owed || []).map((o) => `${o.currency || ""} ${o.amount ?? ""}`).join(", ") || "–"), span("muted", (t.can_terminate || []).length ? "you could end the contract" : ""))), g.contract.reporting ? el("small", "muted", g.contract.reporting) : null) : null,
     g.observed ? section("A real loss of power, for scale", el("p", "", g.observed.statement), el("q", "", g.observed.evidence[0].quote), div("row", ...g.observed.evidence.map((v) => link(v.url, icon("external", 13), `AEMO notice ${v.noticeId}`)))) : null,
-    worked.length ? section("How this was worked out", ...worked.map((a) => el("p", "assume", a))) : null,
-    sameCount(g),
     g.now?.price || g.now?.storm ? section("Latest price and storm risk",
       g.now.price ? el("p", "", `Wholesale electricity cost ${g.now.price.audPerMwh < 0 ? "−" : ""}$${Math.abs(g.now.price.audPerMwh).toLocaleString("en-AU", { maximumFractionDigits: 2 })} (AUD) per MWh, in the five minutes from ${g.now.price.at.slice(11, 16)} UTC on ${date(g.now.price.at)}.`, el("small", "muted", ` ${readAt(g.now.price)}`)) : null,
       g.now.storm ? el("p", "", `At ${g.now.storm.readAt.slice(11, 16)} UTC on ${date(g.now.storm.readAt)}, storm risk in ${g.now.city} for the next 48 hours was ${g.now.storm.level.toLowerCase()}, with gusts up to about ${g.now.storm.gustKmh} km/h${g.now.storm.estimated ? " (estimated)" : ""}.`) : null,
       el("small", "muted", g.now.note)) : null,
+    worked.length ? section("How this was worked out", ...worked.map((a) => el("p", "assume", a))) : null,
+    sameCount(g),
     g.wouldChange?.length ? details("What would change this", ...g.wouldChange.map((x) => el("p", "", x))) : null,
     g.openQuestions?.length ? section("What nobody could tell us", ...g.openQuestions.map((x) => div("unknown", icon("question", 14), span("", x)))) : null,
     g.calls.length ? details(`Who was asked · ${g.calls.length}`, ...g.calls.map(callCard)) : null,
@@ -1301,7 +1357,7 @@ function detonateBrief(g) {
 function moneyBrief(g) {
   return div(
     "brief",
-    moneyHead(g),
+    moneyHead(g, incidentMeta(g.incidentId)),
     ...amountCards(g, (id) => select(id)),
     moneyLedger(g, (id) => select(id)),
   );
@@ -1373,6 +1429,52 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
+const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 3 times a day.";
+const EXAMPLES = [
+  "I sell strawberries at a roadside stand in Western Australia",
+  "I run a hair salon in Adelaide and most people pay by card",
+  "I deliver parcels around Geelong in my own van",
+];
+// The box on the home page. Pressing the button opens My situation and asks there.
+function askHere() {
+  const a = state.footprint.about;
+  const box = el("textarea");
+  box.rows = 2;
+  box.maxLength = 300;
+  box.value = a.text;
+  box.placeholder = "For example: I run a small cafe in Hobart";
+  box.setAttribute("aria-label", "Tell us what you do");
+  // On a phone the sheet opens low. Tapping the box raises it, so the button and where the words go are in view.
+  box.onfocus = () => sheet.snap === "peek" && sheet.open("half");
+  box.oninput = () => {
+    a.text = box.value;
+    form.classList.toggle("typed", !!box.value.trim());
+    renderFoot();
+  };
+  const ask = async () => {
+    const text = box.value.trim();
+    if (text.length < 5) return box.focus(), toast("Write a few words about what you do.");
+    if (text !== a.result?.about) a.answers = {};
+    // Nothing the visitor cannot see on this page is sent with their words.
+    Object.assign(a, { text, domain: "" });
+    await go("footprint");
+    runAbout();
+  };
+  box.onkeydown = (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.preventDefault(), ask();
+  };
+  const form = div(
+    "ask-home",
+    head("Tell us what you do and see what could affect you"),
+    el("label", "field", box),
+    btn("btn primary", "See what could affect me", ask, icon("target", 16), "See what could affect me", icon("arrow", 15)),
+    el("small", "muted", PRIVACY),
+  );
+  form.classList.toggle("typed", !!box.value.trim());
+  return form;
+}
+const DOMAIN_RE = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
+const cleanDomainInput = (raw) => String(raw || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
 function aboutForm() {
   const a = state.footprint.about;
   const box = el("textarea");
@@ -1382,8 +1484,17 @@ function aboutForm() {
   box.placeholder = "What you do, where, and who for. A sentence is enough.";
   box.setAttribute("aria-label", "What you do");
   box.oninput = () => (a.text = box.value);
+  const dom = el("input");
+  dom.type = "text";
+  dom.maxLength = 120;
+  dom.value = a.domain;
+  dom.placeholder = "example.com.au (optional)";
+  dom.setAttribute("aria-label", "Your website domain (optional)");
+  dom.oninput = () => (a.domain = dom.value);
   const go = () => {
     if (a.text.trim().length < 5) return box.focus(), toast("Write a few words about what you do.");
+    const rawDom = a.domain.trim();
+    if (rawDom && !DOMAIN_RE.test(cleanDomainInput(rawDom))) return dom.focus(), toast("Enter a website domain like example.com.au, or leave it blank.");
     // New words are a new situation, so earlier answers no longer apply.
     if (a.text.trim() !== a.result?.about) a.answers = {};
     runAbout();
@@ -1391,18 +1502,26 @@ function aboutForm() {
   box.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.preventDefault(), go();
   };
+  dom.onkeydown = (e) => {
+    if (e.key === "Enter") e.preventDefault(), go();
+  };
+  // An example only fills the box. The visitor still presses the button, and it is asked like any other words.
+  const examples = div("examples", el("small", "muted", "Or start from an example:"), ...EXAMPLES.map((x) => btn("chip toggle", x, () => {
+    box.value = a.text = x;
+    box.focus();
+  }, x)));
   return [
     el("label", "field", span("", "What do you do?"), box),
-    div(
-      "chips",
-      ...["I run a pottery studio in Hobart", "I deliver meals to care homes in Perth"].map((x) => btn("chip", x, () => {
-        a.text = x;
-        box.value = x;
-        box.focus();
-      }, `Try: ${x}`)),
+    examples,
+    el("label", "field", span("", "Website domain (optional)"), dom),
+    btn("btn primary about-go", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
+    el("small", "muted", PRIVACY),
+    details(
+      "How this works",
+      el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
+      el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
+      el("p", "muted", "Each run may cost this site up to 0.06 test USDC (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
     ),
-    btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
-    el("small", "muted", "Your words go to two outside services. Only include public business names, not private details. You pay nothing: up to 0.03 test USDC for this check, plus up to 0.02 for local conditions, paid by the site."),
   ];
 }
 async function runAbout() {
@@ -1418,13 +1537,15 @@ async function runAbout() {
   renderRight();
   sheet.open("half");
   try {
-    const r = await request("/api/situation", { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })) }, 45000);
+    const clean = cleanDomainInput(a.domain);
+    const payload = { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })), ...(clean ? { domain: clean } : {}) };
+    const r = await request("/api/situation", payload, 45000);
     if (run !== a.run) return;
     a.result = r;
   } catch (e) {
     if (run !== a.run) return;
     a.result = null;
-    a.error = e.limited || "Neither miner gave an answer that could be read. Try again in a minute.";
+    a.error = e.limited || "No answer could be read. Try again in a minute.";
   }
   a.busy = false;
   if (state.route !== "footprint") return;
@@ -1432,9 +1553,12 @@ async function runAbout() {
   right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
 }
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+// On a result, the two that answered are the first and second AI service. Their names and numbers are under
+// "How this works" and "Calls".
+const aiName = (r, name) => `${r.heard.findIndex((h) => h.miner === name) === 1 ? "Second" : "First"} AI service`;
 function aboutBrief() {
   const a = state.footprint.about;
-  if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two miners what this relies on. It usually takes 5 to 20 seconds."));
+  if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."));
   if (a.error) return el("p", "notice", a.error);
   const r = a.result;
   if (!r) return null;
@@ -1443,12 +1567,22 @@ function aboutBrief() {
     const at = $("#scroll").scrollTop;
     a.cases = null;
     a.ripple = null;
-    state.footprint.route = { incidentId: x.incidentId, via: x.node, viaName: name, route: "suggested", place: r.place, statement: saidBy(name) ? `You named ${name}` : `A miner suggested that you may rely on ${name} for ${need.said[0].what}. Nobody has checked it` };
+    state.footprint.route = { incidentId: x.incidentId, via: x.node, viaName: name, route: "suggested", place: r.place, statement: saidBy(name) ? `You named ${name}` : `An AI service suggested that you may rely on ${name} for ${need.said[0].what}. Nobody has checked it` };
     if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
     paint();
     renderRight();
     $("#scroll").scrollTop = at; // the card just pressed stays where it was
     stage.select("you");
+  };
+  const onDnsMap = async (x) => {
+    const at = $("#scroll").scrollTop;
+    a.cases = null;
+    state.footprint.route = { ...x, place: r.place };
+    if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
+    paint();
+    renderRight();
+    $("#scroll").scrollTop = at;
+    if (x.via) stage.select("you");
   };
   // Incidents on record that involve an organisation the miners named, one card each. An organisation that is only
   // linked to incidents says so once, and stays out of "What has happened".
@@ -1467,7 +1601,7 @@ function aboutBrief() {
       () => onMap(x, need, n.name),
       div("row", chip(n.name), hit.length && x.start ? span("muted mono", date(x.start, true)) : null),
       el("p", "", hit.length ? `${incidentMeta(x.incidentId)?.title || "Incident"} at ${x.origin}. ${x.says}.` : `Linked to the ${n.record.length > 1 ? "incidents" : "incident"} at ${others}. No source says ${n.record.length > 1 ? "any of them" : "it"} reached ${n.name}.`),
-      el("small", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is the miners' suggestion.`}`),
+      el("small", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is the AI services' suggestion.`}`),
     );
     if (state.footprint.route?.via === x.node && state.footprint.route.incidentId === x.incidentId) b.setAttribute("aria-current", "true");
     return b;
@@ -1477,11 +1611,11 @@ function aboutBrief() {
   const strand = (need, down = false) =>
     div(
       "strand",
-      div("row", el("strong", "", need.label), need.agreed == null ? null : chip(need.agreed ? "Both miners" : `Only ${need.said[0].miner}`, need.agreed ? "agreed" : "")),
+      div("row", el("strong", "", need.label), need.agreed == null ? null : chip(need.agreed ? "Both AI services" : "One AI service", need.agreed ? "agreed" : "")),
       ...need.said.map((s) =>
         div(
           "said",
-          need.said.length > 1 ? el("small", "muted", s.miner) : null,
+          need.said.length > 1 ? el("small", "muted", aiName(r, s.miner)) : null,
           el("p", "", s.what),
           s.behind ? el("p", "behind", span("muted", down === true ? "Further on: " : "Behind that: "), s.behind) : null,
           s.ifLost ? el("p", "behind", span("muted", down === true ? "If you stopped: " : "If it stopped: "), s.ifLost) : null,
@@ -1491,20 +1625,22 @@ function aboutBrief() {
       down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
     );
+  const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.answers.length ? el("p", "muted", r.answers.map((x) => x.a).join(" · ")) : null),
+    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     ripplePanel(r, rippleCtx()),
     a.cases ? caseSection(r) : null,
     r.ask.length ? askMore(r) : null,
     section(
       "What has happened",
-      ...(reached.length ? reached : [el("p", "muted", "Cascade has no incident on record that reached an organisation the miners named. It tracks a limited number of incidents, so this is not an all-clear.")]),
+      ...(reached.length ? reached : [el("p", "muted", "Cascade has no incident on record that reached an organisation the AI services named. It tracks a limited number of incidents, so this is not an all-clear.")]),
       ...(r.gridRoutes || []).map(gridRoute),
     ),
+    dnsSection(r.dns, r.dnsRoutes, onDnsMap),
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
-    section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the miners from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
+    section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the AI services from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
     ...r.heard
       .filter((h) => h.partialNeeds?.length)
       .map((h) =>
@@ -1518,9 +1654,15 @@ function aboutBrief() {
     nextSection(r),
     section(
       "How this was asked",
-      el("p", "", heard.length > 1 ? `${listOf(heard.map((h) => h.miner))} were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : `Only ${heard[0]?.miner} gave an answer that could be read, so nothing here has a second opinion.`),
-      ...r.heard.filter((h) => !h.usable).map((h) => el("p", "muted", `${h.miner}: ${h.why.charAt(0).toLowerCase()}${h.why.slice(1)}.`)),
+      r.reusedAt ? el("p", "muted", `This is the answer saved at ${r.reusedAt.slice(11, 16)} UTC for the same question. Nobody was asked or paid again.`) : null,
+      el("p", "", heard.length > 1 ? `Two AI services were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : "Only one AI service gave an answer that could be read, so nothing here has a second opinion."),
+      ...r.heard.filter((h) => !h.usable).map((h) => el("p", "muted", `${aiName(r, h.miner)}: ${h.why.charAt(0).toLowerCase()}${h.why.slice(1)}.`)),
       el("small", "muted", "Agreement means two models think alike. It is not proof, and none of this is medical, safety or financial advice."),
+      details(
+        "How this works",
+        ...r.heard.map((h) => el("p", "muted", `${aiName(r, h.miner)}: ${h.miner}${h.id ? `, miner #${h.id}` : ""} on Telegraph.`)),
+        el("p", "muted", "Each is asked the same question and answers from general knowledge, with no source."),
+      ),
       r.calls.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : null,
     ),
   );
@@ -1530,12 +1672,12 @@ const nearbyNow = new Map();
 function watchCard(r) {
   const state = r.states[0];
   if (!state) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
-  // Only the town (if one was named) goes in the local-conditions request, never the personal description.
-  const said = r.town || "";
-  const key = `${state} ${said}`;
+  // Only the state and the town go into the address. What the person wrote stays out of it.
+  const town = r.town || "";
+  const key = `${state} ${town}`;
   const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
   if (!nearbyNow.has(key))
-    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(said.slice(0, 300))}`, null, 30000).then((d) => d.now).catch(() => {
+    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}`, null, 30000).then((d) => d.now).catch(() => {
       nearbyNow.delete(key);
       return null;
     }));
@@ -1575,7 +1717,14 @@ function openCase(kind) {
   const a = state.footprint.about;
   // Figures already typed stay when another thing is tried.
   a.ripple = null;
-  a.cases = { ...(a.cases || a.lastCases || startCase(kind)), thing: kind };
+  const delay = a.result?.delays?.[kind] || null;
+  const fresh = startCase(kind, delay);
+  const prev = a.cases || a.lastCases;
+  // Personal figures (cover, share, takings) carry over when switching what fails; starting days reflect any sourced delay for the picked item.
+  const keepDays = prev && prev.thing === kind;
+  a.cases = prev
+    ? { ...prev, thing: kind, days: keepDays ? prev.days : fresh.days, sourced: keepDays ? prev.sourced || fresh.sourced : fresh.sourced }
+    : fresh;
   a.lastCases = a.cases;
   state.footprint.route = null;
   state.selected = null;
@@ -1668,12 +1817,38 @@ function caseOutcome(r, c) {
   const t = tidy(c);
   const muddled = t.days.best > t.days.baseline || t.days.baseline > t.days.worst;
   const part = { 0.25: "A quarter of your work", 0.5: "Half of your work" }[x.share] || "Your work";
+  const delay = r.delays?.[c.thing] || null;
+  const sourced = (c.sourced || []).filter((k) => CASES[k]);
+  const delayNote =
+    delay?.status === "checked" && sourced.length
+      ? div(
+          "said",
+          el(
+            "p",
+            "",
+            span("muted", `Starting ${listOf(sourced.map((k) => CASES[k].toLowerCase()))}${delay.kind ? ` (${delay.kind})` : ""} from a live reading: `),
+            delay.summary,
+            delay.source ? ` Source: ${delay.source}${delay.asOf ? ` (${date(delay.asOf, true)})` : ""}.` : "",
+          ),
+          delay.url ? link(delay.url, icon("external", 13), delay.source || "Source") : null,
+          delay.caveat ? el("small", "muted", delay.caveat) : null,
+        )
+      : delay?.status === "not-checked"
+        ? el("p", "muted", `Delay figure: not checked (${delay.reason}). Starting days use Cascade's editable defaults.`)
+        : null;
+  const footnote =
+    delay?.status === "checked" && sourced.length === 3
+      ? "A simulation, not a forecast. Starting days come from the source above, and you can change any of them. What relies on what is read from the AI services' words. On the map only you have a real position, and only when you gave one state."
+      : delay?.status === "checked" && sourced.length
+        ? `A simulation, not a forecast. The ${listOf(sourced.map((k) => CASES[k].toLowerCase()))} day starts from the source above; other days start at Cascade's editable defaults, so put in your own. What relies on what is read from the AI services' words. On the map only you have a real position, and only when you gave one state.`
+        : "A simulation, not a forecast. The days start at figures Cascade picked, with no evidence behind them, so put in your own. What relies on what is read from the AI services' words. On the map only you have a real position, and only when you gave one state.";
   return [
     el("p", "", `${x.says} It lasts ${daysOf(x.lasts)}.`),
     el("p", "case-line", x.stopped ? `${part} stops for ${daysOf(x.stopped)}${x.cover ? `, from day ${x.cover + 1}` : ""}.` : x.lasts ? "You carry on: what you have in hand lasts longer than the stoppage." : "Nothing stops at 0 days."),
     x.lost == null || !x.stopped ? null : el("p", "", `${dollars(x.lost)} in takings at risk, from your own figure and before anything you catch up later.`),
-    ...x.also.map((n) => el("p", "", span("muted", "Also fails: "), `${n.label}. ${n.miner} said it relies on "${n.words}".`)),
-    x.case !== "best" && !x.also.length ? el("p", "muted", "The miners did not name anything else of yours that relies on this, so the chain ends here.") : null,
+    delayNote,
+    ...x.also.map((n) => el("p", "", span("muted", "Also fails: "), `${n.label}. ${aiName(r, n.miner)} said it relies on "${n.words}".`)),
+    x.case !== "best" && !x.also.length ? el("p", "muted", "The AI services did not name anything else of yours that relies on this, so the chain ends here.") : null,
     x.notice.length ? el("p", "", span("muted", "Who would notice: "), `${listOf(x.notice.map((n) => `${n.label.toLowerCase()} (${n.said[0].what})`))}.`) : null,
     div("case-table", ...rows.map((y) => {
       const d = div("", el("strong", "", CASES[y.case]), span("", y.stopped ? `Stopped ${daysOf(y.stopped)}` : "You carry on"), y.lost == null ? null : span("", dollars(y.lost)), span("muted", y.also.length ? `${y.also.length + 1} things fail` : "1 thing fails"));
@@ -1681,7 +1856,7 @@ function caseOutcome(r, c) {
       return d;
     })),
     muddled ? el("p", "notice", "Your best case lasts longer than a worse one. Check the days below.") : null,
-    el("small", "muted", "A simulation, not a forecast. The days start at figures Cascade picked, with no evidence behind them, so put in your own. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state."),
+    el("small", "muted", footnote),
   ].filter(Boolean);
 }
 function askMore(r) {
@@ -1760,9 +1935,68 @@ function footprintBrief(g) {
           })
         : [el("p", "muted", "No route found. Add suppliers, customers or a domain.")]),
     ),
+    dnsCrossCheckSection(r.dnsCheck),
     gridSection(r.grid),
     sociSection(r.soci),
-    section("How this was asked", r.calls?.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : el("small", "muted", "No miner was asked: these routes come from saved maps.")),
+    section("How this was asked", r.calls?.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : el("small", "muted", "No outside service was asked: these routes come from saved maps.")),
+  );
+}
+function dnsSection(dns, routes = [], onPick) {
+  if (!dns) return null;
+  const checked = dns.status === "checked";
+  const matched = (routes || []).slice(0, 12).map((x) => {
+    const b = btn(
+      "route action",
+      `Show ${x.viaName} on the ${x.origin} map`,
+      () => onPick(x),
+      div("row", chip(x.provider || "shared provider"), badge(x.status || "observed"), span("muted mono", x.origin)),
+      el("p", "", x.statement),
+      el("small", "muted", routeDates(x)),
+    );
+    if (state.footprint.route?.via === x.via && state.footprint.route.incidentId === x.incidentId && state.footprint.route.provider === x.provider) b.setAttribute("aria-current", "true");
+    return b;
+  });
+  return section(
+    "Public DNS and web check",
+    div("row wrap", chip(dns.domain, "mono"), badge(checked ? "observed" : "unknown", checked ? "Checked live" : "Not checked"), dns.checkedAt ? span("muted mono", date(dns.checkedAt, true)) : null),
+    checked && dns.providers?.length ? div("row wrap", ...dns.providers.map((p) => chip(p))) : null,
+    checked && dns.hosts?.length ? el("small", "muted mono", `NS: ${dns.hosts.join(", ")}${dns.resolver ? ` · ${dns.resolver}` : ""}`) : null,
+    ...(dns.checks || []).map((c) =>
+      div(
+        "row wrap",
+        badge(c.status === "checked" ? "observed" : "unknown", c.status === "checked" ? "Checked" : "Not checked"),
+        el("small", "muted", c.status === "checked" ? `${c.source}${c.providers?.length ? `: ${c.providers.join(", ")}` : ": no tracked provider matched"}` : `${c.source}: not checked (${c.reason})`),
+      ),
+    ),
+    dns.crossCheck ? el("small", "muted", dns.crossCheck.result) : null,
+    ...(matched.length
+      ? matched
+      : [el("p", "muted", checked && dns.providers?.length ? "None of Cascade's tracked incidents share these providers. Cascade tracks a limited number of incidents, so this is not an all-clear." : dns.note)]),
+    checked && dns.providers?.length ? el("small", "muted", dns.note) : null,
+  );
+}
+function dnsCrossCheckSection(d) {
+  if (!d) return null;
+  const statusBadge =
+    d.status === "agreed"
+      ? badge("confirmed", "Agreed")
+      : d.status === "disagreed"
+        ? badge("reported", "Disagreed, both kept")
+        : badge("unknown", "Not checked");
+  return section(
+    "Independent DNS check",
+    div("row wrap", chip(d.domain, "mono"), statusBadge, d.checkedAt ? span("muted mono", date(d.checkedAt, true)) : null),
+    el("p", "", d.result),
+    d.status === "disagreed"
+      ? div(
+          "said",
+          el("small", "muted", `Osuwon Footing (#7039): ${(d.footing || []).join(", ") || "none"}${d.footingHosts?.length ? ` (${d.footingHosts.slice(0, 3).join(", ")})` : ""}`),
+          el("small", "muted", `SkyClaim DNS (#6769): ${(d.dnsCheck || []).join(", ") || "none"}${d.dnsHosts?.length ? ` (${d.dnsHosts.slice(0, 3).join(", ")})` : ""}`),
+        )
+      : d.dnsHosts?.length
+        ? el("small", "muted mono", `NS: ${d.dnsHosts.slice(0, 4).join(", ")}${d.resolver ? ` · ${d.resolver}` : ""}`)
+        : null,
+    el("small", "muted", "Independent NS check via SkyClaim DNS (#6769) alongside Osuwon Footing (#7039)."),
   );
 }
 function sociSection(s) {
@@ -1899,12 +2133,12 @@ function palette() {
   const g = current();
   const incidents = state.index?.incidents || [];
   // Every saved map is read, so a company in a hack that is not open can be found too.
-  const maps = new Map(g && !mine() ? [[g.incidentId, g]] : []);
+  const maps = new Map(g && g !== BLANK && !mine() ? [[g.incidentId, g]] : []);
   const open = ({ route, id, node, description }) => async () => {
     // A personal description fills the situation form fresh: old answers, results and models would not fit it.
     if (description && description !== state.footprint.about.text) {
       const f = state.footprint, a = f.about;
-      Object.assign(a, { text: description, answers: {}, result: null, busy: false, error: null, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
+      Object.assign(a, { text: description, domain: "", answers: {}, result: null, busy: false, error: null, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
       f.route = null;
       f.result = null;
     }
@@ -1917,7 +2151,9 @@ function palette() {
     input.oninput();
     input.focus();
   };
+  let note = null;
   const items = () => {
+    note = null;
     const q = input.value.toLowerCase().trim();
     if (!q) return examples(incidents, state.incidentId).map((x) => ({ label: x, hint: "Example", stay: true, run: fill(x) }));
     const acts = [
@@ -1928,7 +2164,10 @@ function palette() {
         runLive();
       } },
     ].filter((x) => `${x.label} ${x.hint}`.toLowerCase().includes(q));
-    const found = find(input.value, { maps: [...maps.values()], incidents, openId: state.incidentId }).map((x) => ({ ...x, run: open(x) }));
+    const answers = find(input.value, { maps: [...maps.values()], incidents, openId: state.incidentId });
+    // "Nobody was affected" is said only once every saved map has been read.
+    if (!reading && incidents.every((i) => maps.has(i.id))) note = answers.note || null;
+    const found = answers.map((x) => ({ ...x, run: open(x) }));
     return [...found, ...acts].slice(0, 12);
   };
   let active = 0;
@@ -1938,6 +2177,7 @@ function palette() {
     active = Math.min(active, Math.max(0, xs.length - 1));
     if (!xs.length) return list.replaceChildren(el("p", "pal-none", reading ? "Looking through the saved maps…" : "Nothing in the saved maps matches that. Try a company, an incident or an industry."));
     list.replaceChildren(
+      ...(note ? [el("p", "pal-note", note)] : []),
       ...xs.map((x, i) => {
         const b = btn("pal-item", x.label, () => {
           if (!x.stay) d.close();
@@ -2049,15 +2289,23 @@ async function boot({ keepCascade = false } = {}) {
   renderTimeline();
   paint({ fit: true });
   renderRight();
-  document.title = `${ROUTES[state.route].title} · ${incidentMeta(id)?.organisation || "Cascade"} | Telegraph Cascade`;
+  // My situation is a form over a blank map, so on a phone its sheet starts higher.
+  if (state.route === "footprint" && sheet.snap === "peek") sheet.open("half");
+  // My situation is the visitor's own, so no company is named beside it.
+  const about = state.route === "footprint" ? "" : ` · ${incidentMeta(id)?.organisation || "Cascade"}`;
+  document.title = `${ROUTES[state.route].title}${about} | Telegraph Cascade`;
 }
 
 buildRail();
+netStatus();
 mapUi();
 boot().catch((e) => {
   console.error(e);
   right.replaceChildren(el("h1", "", "Cascade unavailable"), el("p", "notice", "The desk could not start."), btn("btn outline", "Reload", () => location.reload()));
 });
 request("/api/live-feed", null, 12000)
-  .then(netStatus)
-  .catch(() => netStatus(null));
+  .then((feed) => {
+    feedEpoch = feed?.telegraph?.epoch ?? null;
+    netStatus();
+  })
+  .catch(() => {});

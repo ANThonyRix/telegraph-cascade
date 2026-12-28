@@ -4,6 +4,7 @@
 // GET /api/cascade?id=ID[&as_of=DATE]    one cascade; as_of returns only what was published by that date
 // GET /api/cascade?id=ID&history=1       versions with what changed between them
 // GET /api/cascade?id=ID&trace=NODE      the chain of evidence from the origin to a node
+// GET /api/cascade?id=ID&queue=1         claim guard receipt and consequence queue for the saved map
 // GET /api/cascade?id=ID&live=1          run the investigation now and stream every question, call and finding (SSE)
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { latest, save, version, candidates, summarise, summaryOf, sharedHistory } from "./_lib/store.js";
@@ -13,9 +14,11 @@ import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { takeRun, liveLimits } from "./_lib/limits.js";
-import { runEstimate, whyNot, withBudget } from "./_lib/budget.js";
+import { WRITES, runEstimate, whyNot, withBudget } from "./_lib/budget.js";
 import { transport, paced } from "./_lib/telegraph.js";
 import { withRereads } from "./_lib/quotes.js";
+import { guardClaims, consequenceQueue } from "./_lib/claim-guard.js";
+import { stillUnknown } from "./_lib/unknowns.js";
 
 export const config = { maxDuration: 200 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -95,12 +98,13 @@ export default async function handler(req, res) {
     const at = url.searchParams.get("version");
     const g = await getCascade(id, { asOf, at });
     if (!g) return send(res, { ok: false, error: "No cascade for this incident yet" }, 404);
+    if (url.searchParams.has("queue")) return shared(res, { ok: true, id, guard: guardClaims(g), queue: consequenceQueue(g) });
     const trace = url.searchParams.get("trace");
     if (trace) {
       const chain = pathTo(g, trace);
       return send(res, { ok: true, id, node: g.nodes.find((n) => n.id === trace) || null, chain });
     }
-    return shared(res, { ok: true, ...g });
+    return shared(res, { ok: true, ...g, stillUnknown: stillUnknown(g) });
   } catch (e) {
     return send(res, { ok: false, error: "Cascade unavailable" }, 500);
   }
@@ -140,13 +144,17 @@ async function stream(req, res, id) {
   }
   const seed = inc ? seedFor(inc) : seedFromCandidate(cand);
   try {
-    const done = await withBudget(cost, () =>
-      investigate(seed, {
-        previous: before,
-        // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
-        limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
-        onEvent: (e) => !closed && write(e.type, e),
-      }),
+    const done = await withBudget(
+      cost,
+      () =>
+        investigate(seed, {
+          previous: before,
+          // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
+          limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
+          onEvent: (e) => !closed && write(e.type, e),
+        }),
+      process.env,
+      { writes: WRITES.map },
     );
     if (!done.ran) {
       write("result", { graph: before, limited: done.message });

@@ -7,7 +7,7 @@ import { collectLiveFeed } from "./live-feed.js";
 import { current } from "./_lib/current.js";
 import { input } from "./_lib/io.js";
 import { runCascadeInvestigation, MINER_ROUTES } from "./investigate.js";
-import { budgeted, runEstimate, whyNot, withBudget, COST } from "./_lib/budget.js";
+import { budgeted, runEstimate, whyNot, withBudget, COST, WRITES } from "./_lib/budget.js";
 import { takeRun } from "./_lib/limits.js";
 import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
@@ -139,7 +139,7 @@ async function call(name, a, req) {
       const run = short ? { ok: false, message: short } : await takeRun(req);
       const refused = (message) => ({ ...(map ? summary(map) : {}), limited: message, change: null });
       if (!run.ok) return refused(run.message);
-      const done = await withBudget(cost, () => investigate(seedFor(inc), { previous: map, limits: { budgetMs: 50_000, maxCalls: 90 } }), process.env, MCP);
+      const done = await withBudget(cost, () => investigate(seedFor(inc), { previous: map, limits: { budgetMs: 50_000, maxCalls: 90 } }), process.env, { ...MCP, writes: WRITES.map });
       if (!done.ran) return refused(done.message);
       const graph = done.value;
       const saved = await save(graph);

@@ -65,3 +65,16 @@ test("something further back can stop too, and reaches the person only through w
   const g = caseMap(result, startCase("fuel"));
   assert.ok(!g.links.some((l) => l.from === "mine:fuel" && l.to === "you"));
 });
+test("a sourced delay replaces only the days backed by a miner, and a not-checked delay leaves editable defaults", () => {
+  const port = startCase("transport", { status: "checked", days: { baseline: 2 } });
+  assert.deepEqual(port.days, { best: 1, baseline: 2, worst: 14 });
+  assert.deepEqual(port.sourced, ["baseline"]);
+
+  const multi = startCase("power", { status: "checked", days: { best: 1, baseline: 2, worst: 5 } });
+  assert.deepEqual(multi.days, { best: 1, baseline: 2, worst: 5 });
+  assert.deepEqual(multi.sourced, ["best", "baseline", "worst"]);
+
+  const missing = startCase("transport", { status: "not-checked", reason: "it did not answer" });
+  assert.deepEqual(missing.days, { best: 1, baseline: 3, worst: 14 });
+  assert.deepEqual(missing.sourced, []);
+});

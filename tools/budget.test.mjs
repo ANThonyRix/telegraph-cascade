@@ -42,8 +42,8 @@ registerHooks({
     return next(spec, context);
   },
 });
-// The amount kept for the daily job is off here and tested on its own below.
-const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_JOB_RESERVE_USD: "0" };
+// The amount kept for the daily job is off here and tested on its own below. The sums are worked out for a limit of 1.00.
+const env = { CASCADE_DAILY_LIMIT_USD: "1", BLOB_READ_WRITE_TOKEN: "local-test-only", TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_JOB_RESERVE_USD: "0" };
 const { CASCADE_JOB_RESERVE_USD: _off, ...held } = env;
 const day = () => new Date().toISOString().slice(0, 10);
 const count = () => JSON.parse(files.get(`cascade/spend/${day()}.json`)?.body || '{"usd":0,"runs":0}');
@@ -262,4 +262,61 @@ test("Small spends cannot take what the map whose turn it is may need", async ()
   let seen;
   await withBudget(1_000, async () => (seen = allowanceLeft()), held, { upTo: true, job: true });
   assert.ok(seen >= need, `the job has ${seen} for a map that may need ${need}`);
+});
+
+test("A visitor may ask about their own situation three times a day, and others are not affected", async () => {
+  clear();
+  const { withBudget, VISITOR_SITUATIONS, WRITES } = await instance(40);
+  const ask = (visitor) => withBudget(0.06, async () => moment(), env, { visitor, writes: WRITES.situation });
+  const mine = [];
+  for (let i = 0; i < 5; i++) mine.push(await ask("aaaa"));
+  assert.equal(mine.filter((d) => d.ran).length, VISITOR_SITUATIONS);
+  assert.match(mine[4].message, /3 runs of your own situation/);
+  assert.equal((await ask("bbbb")).ran, true);
+  // Other paid requests, such as the storm risk read for the same visit, are not counted against the visitor.
+  assert.equal((await withBudget(0.02, async () => moment(), env)).ran, true);
+  assert.deepEqual(count().visitors, { aaaa: 3, bbbb: 1 });
+});
+
+test("A month's storage writes have a ceiling that the daily job is not held to", async () => {
+  clear();
+  const { withBudget, MONTH_WRITES, WRITES, MAX_RESERVATIONS } = await instance(41);
+  assert.ok(MONTH_WRITES + 31 * 20 < 2000, "with the daily job's writes, inside Blob's free 2,000");
+  assert.equal(MAX_RESERVATIONS, 30);
+  const today = day();
+  if (today.endsWith("-01")) return;
+  // The last day with a count carries the month's writes up to it.
+  files.set(`cascade/spend/${today.slice(0, 8)}01.json`, { body: JSON.stringify({ usd: 0, runs: 9, before: 0, writes: MONTH_WRITES - 5, mcp: { usd: 0, runs: 0 } }), etag: '"first"' });
+  const ask = async (writes) => (await withBudget(0.02, async () => moment(), env, { writes })).ran;
+  if (today.endsWith("-02") || !today.endsWith("-01")) {
+    assert.equal(await ask(WRITES.situation), true);
+    assert.equal(count().before, MONTH_WRITES - 5);
+    assert.equal(await ask(WRITES.situation), false, "four more would pass the ceiling");
+    assert.equal((await withBudget(1, async () => {}, held, { upTo: true, job: true })).ran, true);
+  }
+});
+
+test("Unset, the day limit is 1.50 test USDC and the daily job takes 1.00 of it at most", async () => {
+  const { config } = await import("../api/_lib/telegraph.js");
+  const { JOB_MOST, withBudget } = await instance(42);
+  assert.equal(config({}).dailyLimitUsd, 1.5);
+  clear();
+  let seen;
+  const { CASCADE_DAILY_LIMIT_USD: _limit, ...unset } = env;
+  await withBudget(JOB_MOST, async () => (seen = allowanceLeft()), unset, { upTo: true, job: true });
+  assert.equal(seen, 1);
+  assert.equal((await withBudget(0.5, async () => new Promise((r) => setTimeout(r, 5)), unset)).ran, true);
+});
+
+test("Answers to a follow-up do not use one of a visitor's three runs, and still cost money", async () => {
+  clear();
+  const { withBudget, VISITOR_SITUATIONS, FOLLOW_UPS, WRITES } = await instance(43);
+  const ask = (followUp) =>
+    withBudget(0.06, async () => moment(), env, { visitor: "aaaa", followUp, writes: WRITES.situation });
+  for (let i = 0; i < VISITOR_SITUATIONS; i++) assert.equal((await ask(null)).ran, true);
+  assert.match((await ask(null)).message, /3 runs of your own situation/);
+  for (let i = 0; i < FOLLOW_UPS; i++) assert.equal((await ask("first-question")).ran, true, `follow-up ${i + 1}`);
+  assert.equal((await ask("first-question")).ran, false, "one question cannot be followed up for ever");
+  assert.deepEqual(count().visitors, { aaaa: VISITOR_SITUATIONS });
+  assert.equal(count().runs, VISITOR_SITUATIONS + FOLLOW_UPS, "each is still a paid run of the day");
 });

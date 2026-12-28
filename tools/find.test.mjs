@@ -80,3 +80,17 @@ test("a normal informational question is never mistaken for a personal descripti
     assert.ok(!top.description, q);
   }
 });
+
+test("asked which banks were affected, the affected one comes first and nothing is added", () => {
+  const xs = ask("which banks were affected", "au-auspost-edi");
+  assert.match(xs[0].hint, /^Banks · where it began/);
+  assert.equal(xs.note, undefined);
+  assert.ok(xs.slice(1).every((x) => !/· (affected|where it began) ·/.test(x.hint) || x.id === xs[0].id));
+});
+test("where no bank was affected, that is said before any possible exposure", () => {
+  const without = maps.filter((g) => g.incidentId !== "au-nab-settlement");
+  const xs = find("which banks were affected", { maps: without, incidents: incidents.filter((i) => i.id !== "au-nab-settlement") });
+  assert.match(xs.note, /Nothing on the saved maps says any company matching “banks” was affected/);
+  assert.ok(xs.length && xs.every((x) => /possible exposure/.test(x.hint)));
+  assert.equal(find("banks", { maps: without, incidents }).note, undefined, "only a question about being affected");
+});

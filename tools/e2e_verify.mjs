@@ -5,6 +5,7 @@
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
 import { reports as checkableReports } from "../public/assurance.js";
+import { townIn } from "../api/_lib/conditions.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -35,13 +36,39 @@ if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => 
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
-function situationReply({ text, answers }) {
+function situationReply({ text, answers, domain }) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
   const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
   const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
-  return { ok: true, about: text, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], calls: [], note: "" };
+  const dns = domain
+    ? {
+        domain,
+        recordType: "NS",
+        status: "checked",
+        checkedAt: "2026-12-28",
+        resolver: "dns.google",
+        providers: ["Akamai", "Shopify"],
+        hosts: ["a1-20.akam.net"],
+        checks: [
+          { miner: "SkyClaim DNS Lookup (#6769)", source: "DNS-over-HTTPS (dns.google, NS)", status: "checked", providers: ["Akamai"] },
+          { miner: "Countersign B2B Infrastructure Enricher (#6763)", source: "Public DNS and HTTP headers", status: "checked", providers: ["Shopify", "Akamai"] },
+        ],
+        crossCheck: { status: "agreed", disagreed: false, result: "Agreed with Countersign Enrich (#6763) on Akamai (NS: a1-20.akam.net)" },
+        note: "Checked live via Countersign Enrich (#6763) and SkyClaim DNS (#6769). A shared provider is exposure to check, not evidence of a common attack.",
+      }
+    : null;
+  const dnsRoutes = domain
+    ? [{ incidentId: "au-woolworths-dc", origin: "Woolworths Group", via: "org:woolworths group", viaName: "Woolworths Group", route: "shared provider", provider: "Akamai", status: "observed", checkedAt: "2026-12-28", mapDate: "2026-12-28", depth: 2, statement: `Public DNS (NS) on ${domain} via SkyClaim DNS (#6769) and Woolworths Group (origin) both use Akamai. A shared provider is exposure, not evidence of a common attack.` }]
+    : [];
+  const delays = states.includes("VIC")
+    ? {
+        fuel: { status: "not-checked", miner: "Countersign Maritime & Delay Risk (#6596)", reason: "it did not answer" },
+        payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
+      }
+    : {};
+  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -106,6 +133,14 @@ async function walk(page) {
   await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
   assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
+  // Woolworths reported two incidents: they are shown apart, and the lost sales belong to the second.
+  assert.match(await page.locator(".panel.right").innerText(), /Two separate incidents[\s\S]*First incident: [\s\S]*14 million[\s\S]*Second incident: /);
+  // Behind "How Cascade knows this": what the map does not show yet, in plain words.
+  await page.locator(".panel.right summary", { hasText: "How Cascade knows this" }).click();
+  assert.match(await page.locator(".panel.right").innerText(), /What we still don.t know\s+[^\n]*\?/i);
+  await page.goto(`${base}/money?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  assert.match(await page.locator(".panel.right .brief-head").innerText(), /\$180M[\s\S]*second incident only, which began on 8 Dec/);
   // Yahoo's daily closes are public data: named, but not counted as a provider.
   await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
@@ -239,7 +274,8 @@ try {
         const resp = await page.goto(base + rt, { waitUntil: "domcontentloaded" });
         if (!process.env.CASCADE_BASE) assert.equal(resp.headers()["content-security-policy"], HEADERS["Content-Security-Policy"]);
         await page.waitForSelector(".scroll h1", { timeout: 25000 });
-        if (!["/calibration", "/developers"].includes(rt)) await settle(page);
+        // My situation starts on a blank map: nothing is drawn until there is something of the visitor's.
+        if (!["/calibration", "/developers", "/footprint"].includes(rt)) await settle(page);
         const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, theme: document.documentElement.dataset.theme }));
         assert.ok(dims.sw <= dims.iw, `horizontal overflow on ${rt} at ${w}x${h}`);
         assert.equal(dims.theme, theme, "theme applied before first paint");
@@ -257,6 +293,8 @@ try {
         assert.match(credit.href, /github\.com\/ace-coderr\/telegraph-cascade#who-built-what$/);
         assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
+          // Contrast is judged on the settled page, not part way through the panel fading in.
+          await page.evaluate(() => Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {}))));
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>
             (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))]),
@@ -444,21 +482,33 @@ try {
         await page.locator(".pal-item").first().click();
         await aboutBox.waitFor({ state: "visible", timeout: 20000 });
         assert.equal(await aboutBox.inputValue(), "I deliver medical supplies in Brisbane");
+        // A handoff carries no typed domain: the field is reset to empty.
+        assert.equal(await page.getByLabel("Your website domain (optional)").inputValue(), "");
         assert.equal(sent.length, 0, "searching and opening a result sent nothing");
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+        const addresses = [];
+        page.on("request", (r) => addresses.push(decodeURIComponent(r.url())));
         await page.getByLabel("What you do").fill("I repair wedding dresses from home");
+        await page.getByLabel("Your website domain (optional)").fill("dresses.example.com.au");
         await page.getByRole("button", { name: "Show what I depend on" }).click();
         await page.waitForSelector(".brief.about", { timeout: 20000 });
         await page.waitForFunction(() => {
           const top = document.querySelector(".brief.about h2").getBoundingClientRect().top;
           return top >= 0 && top < innerHeight * 0.8;
         }, null, { timeout: 5000 });
+        assert.equal(sent[0].domain, "dresses.example.com.au");
         assert.match(await page.locator(".panel.right").innerText(), /I repair wedding dresses from home/);
+        assert.match(await page.locator(".panel.right").innerText(), /Public DNS and web check/);
+        assert.match(await page.locator(".panel.right").innerText(), /dresses\.example\.com\.au/);
         assert.match(await page.locator(".panel.right").innerText(), /with no source/);
         await page.getByRole("button", { name: "VIC", exact: true }).last().click();
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
         assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
+        // The storm risk is asked for by state and town alone: nothing the person wrote is put in an address.
+        await page.waitForFunction(() => document.querySelector(".watch") && !/Reading the storm risk/.test(document.querySelector(".watch").textContent), null, { timeout: 45000 });
+        assert.ok(addresses.some((u) => /\/api\/situation\?near=VIC&place=$/.test(u)), "asked by state");
+        assert.deepEqual(addresses.filter((u) => /wedding|dresses\b/i.test(u.split("?")[1] || "")), [], "their words are in no address");
         // One thing fails: three cases, assumptions that change the answer, and a map that follows.
         await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
         await page.locator('.stage .node[data-id="mine:power"]').waitFor({ state: "attached", timeout: 10000 });
@@ -474,7 +524,10 @@ try {
         assert.match(await page.locator(".case-out").innerText(), /stops for 14 days[\s\S]*A\$2,800/);
         await page.getByLabel("Days you could carry on without it").fill("30");
         assert.match(await page.locator(".case-out").innerText(), /You carry on/);
+        await page.getByLabel("What fails").selectOption("payments");
+        assert.match(await page.locator(".case-out").innerText(), /Starting baseline \(port wait\) from a live reading/);
         await page.getByLabel("What fails").selectOption("fuel");
+        assert.match(await page.locator(".case-out").innerText(), /Delay figure: not checked/);
         await page.locator('.stage .node[data-id="mine:fuel"]').waitFor({ state: "attached", timeout: 10000 });
         await page.locator('.stage .node[data-id="mine:power"]').dispatchEvent("click");
         assert.ok(await page.locator(".mine").count(), "pressing the map keeps the case open");
@@ -487,8 +540,8 @@ try {
           .locator('.brief.about section:has-text("What has happened") .route.action, .brief.about section:has-text("Linked to an incident") .route.action', { hasText: "National Australia Bank" })
           .first();
         await recordCard.click();
-        await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
-        assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
+        await page.locator('.stage .node[data-id="you"]:not(.leaving)').waitFor({ state: "attached", timeout: 20000 });
+        assert.match(await page.locator('.stage .node[data-id="you"]:not(.leaving)').getAttribute("aria-label"), /Possible exposure/);
         // A named route shows the recorded path and the dated origin evidence, apart from the what-if. The card
         // may be inside the collapsed "named on other incidents" disclosure.
         const otherInc = page.locator('.brief.about details', { hasText: "named on other incidents" });
@@ -536,6 +589,7 @@ try {
         await page.getByRole("button", { name: /incident map/ }).last().click();
         assert.equal(await page.locator(".stage .basemap.no-geo").count(), 0, "the basemap returns with the real map");
         assert.equal(await page.locator('.stage .node[data-id^="rip:"]:not(.leaving)').count(), 0, "the real map comes back");
+
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
         await page.locator("details.known summary").click();
         await page.locator('input[aria-label="Suppliers and providers"]').fill("Inghams");
@@ -574,7 +628,7 @@ try {
           assert.ok(t.y + t.height <= bar.y && t.x >= 0 && t.x + t.width <= w, "the name sits above its icon, on the screen");
         }
         await page.getByRole("button", { name: "More" }).click();
-        for (const name of ["Replay by date", "My company", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
+        for (const name of ["Replay by date", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
         await page.getByRole("button", { name: "More" }).click();
         await page.locator(".case", { hasText: "Yotpo" }).click();
         await page.waitForFunction(() => /Yotpo/.test(document.querySelector(".panel.right h1")?.textContent || ""), null, { timeout: 20000 });
@@ -588,6 +642,91 @@ try {
       assert.deepEqual(errors, [], `${w}x${h} ${theme}: ${errors.join("; ")}`);
       await ctx.close();
     }
+  }
+  // First-time visitors, on a computer and a phone.
+  for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // Until the server answers, the dot claims nothing, and then it is drawn again.
+    let up = false;
+    await page.route("**/api/cascade", (r) => (up ? r.continue() : r.abort()));
+    const sent = [];
+    await page.route("**/api/situation", async (r) => {
+      sent.push(r.request().postDataJSON());
+      await r.fulfill({ json: situationReply(sent.at(-1)) });
+    });
+    await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+    await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".ask-home");
+    assert.match(await page.locator("#net").textContent(), /^Checking/);
+    assert.doesNotMatch(await page.locator("#net").getAttribute("title"), /key/i);
+    up = true;
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector("#net").textContent), null, { timeout: 30000 });
+    // My situation is in the menu itself, on a phone too.
+    assert.ok(await page.locator("#rail").getByRole("link", { name: "My situation" }).isVisible(), "My situation is in the main menu");
+    assert.equal(await page.locator("#rail").getByRole("link", { name: "My situation" }).count(), 1);
+    if (mobile) {
+      // A word under each icon, and each fits its own space on the narrowest phone.
+      await page.setViewportSize({ width: 360, height: h });
+      const words = await page.locator(".rail-short:visible").evaluateAll((all) => all.map((s) => ({ word: s.textContent, fits: s.getBoundingClientRect().width <= s.parentElement.getBoundingClientRect().width })));
+      assert.deepEqual(words.map((x) => x.word), ["Hacks", "Affected", "Loss", "Sources", "Simulate", "Me", "More"]);
+      assert.deepEqual(words.filter((x) => !x.fits), [], "every word fits at 360 px");
+      await page.setViewportSize({ width: w, height: h });
+    }
+    // The way in sits above the list of hacks.
+    const box = page.getByLabel("Tell us what you do");
+    assert.ok((await box.boundingBox()).y < (await page.locator(".case").first().boundingBox()).y);
+    if (mobile) {
+      // Tapping the box brings the button into view.
+      await box.tap();
+      await page.waitForTimeout(900);
+      const [button, foot] = [await page.getByRole("button", { name: "See what could affect me" }).boundingBox(), await page.locator("#step-foot").boundingBox()];
+      assert.ok(button.y + button.height <= foot.y, "the button is in view");
+      assert.match(await page.locator("#step-foot").innerText(), /See who it reached/);
+    }
+    await box.fill("I sell flowers in Geelong");
+    // On a phone the bottom button takes over once something is typed, and there is only one of it.
+    if (mobile) assert.equal(await page.locator("#step-foot").innerText(), "See what could affect me");
+    await page.getByRole("button", { name: "See what could affect me" }).click();
+    await page.waitForSelector(".brief.about", { timeout: 20000 });
+    assert.equal(new URL(page.url()).pathname, "/footprint");
+    // The result says "AI services". Names and numbers are under "How this works" and "Calls", which start closed.
+    const said = await page.locator(".brief.about").innerText();
+    assert.match(said, /AI services/);
+    assert.doesNotMatch(said, /miner|#\d{4}/i);
+    assert.deepEqual([sent.length, sent[0].text, sent[0].domain], [1, "I sell flowers in Geelong", undefined]);
+    // Before there is an answer the map is Australia alone, examples only fill the box, and the form is in plain words.
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What you do").waitFor();
+    await page.waitForTimeout(900);
+    assert.equal(await page.getByRole("button", { name: "Show what I depend on" }).count(), 1);
+    if (mobile) {
+      assert.ok(await page.locator("#step-foot").getByRole("button", { name: "Show what I depend on" }).isVisible(), "the bottom button asks");
+      assert.ok((await page.locator("#step-foot").getByRole("link", { name: "Back to current hacks" }).boundingBox()).height < 60, "back is a small link");
+    }
+    assert.equal(await page.locator(".stage .node:not(.leaving)").count(), 0, "no company is on the map");
+    const examples = page.locator(".examples button");
+    assert.equal(await examples.count(), 3);
+    await examples.nth(1).click();
+    assert.equal(await page.getByLabel("What you do").inputValue(), await examples.nth(1).textContent());
+    assert.equal(sent.length, 1, "an example asks nothing by itself");
+    const form = await page.locator(".panel.left").innerText();
+    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 3 times a day\./);
+    assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
+    // A power cut with no sites chosen says what to do.
+    await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What fails").selectOption("grid:nsw1");
+    await page.getByRole("button", { name: "Run simulation" }).click();
+    await page.getByText("Choose where you operate to see your own sites.").waitFor({ timeout: 45000 });
+    assert.equal(await page.locator(".brief.sim .stats").count(), 0);
+    // The bank that was affected comes before banks that only might have been.
+    await page.keyboard.press("Control+k");
+    await page.locator("#palette input").fill("which banks were affected");
+    await page.waitForFunction(() => /where it began/.test(document.querySelector(".pal-item small")?.textContent || ""), null, { timeout: 30000 });
+    assert.deepEqual(errors, [], `first visit ${w}: ${errors.join("; ")}`);
+    await ctx.close();
   }
   // A browser that kept a Footprint profile with a sector must still load the app.
   {
@@ -614,7 +753,7 @@ try {
     await box.fill("Inghams");
     await box.dispatchEvent("change");
     await page.getByRole("button", { name: "Find my exposure" }).click();
-    const you = page.locator('.stage .node[data-id="you"]');
+    const you = page.locator('.stage .node[data-id="you"]:not(.leaving)');
     await you.waitFor({ state: "attached", timeout: 45000 });
     assert.match(await you.getAttribute("aria-label"), /Possible exposure/);
     assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);

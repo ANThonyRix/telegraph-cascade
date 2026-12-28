@@ -186,6 +186,9 @@ button.rail-item:hover {
 .rail-word small {
   color: inherit;
 }
+.rail-short {
+  display: none;
+}
 .rail-ico {
   width: 20px;
   display: grid;
@@ -203,7 +206,8 @@ button.rail-item:hover {
   transform: translateY(calc(var(--i, 0) * (var(--item) + 4px)));
   transition: transform 420ms cubic-bezier(0.3, 1.25, 0.5, 1);
 }
-.rail-item.menu-btn {
+.rail-item.menu-btn,
+.rail-item.rail-mine {
   display: none;
 }
 @media (min-width: 900px) {
@@ -263,6 +267,24 @@ button.rail-item:hover {
 .step-dots .on {
   width: 26px;
   background: var(--pick);
+}
+button.next {
+  border: 0;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 620;
+  cursor: pointer;
+}
+button.next:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.back-link {
+  margin-right: auto;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--ink);
+  text-decoration: underline;
 }
 .next {
   padding: 12px 20px;
@@ -482,6 +504,11 @@ button.company:hover {
     padding: 8px 18px 4px;
     border-top: 1px solid var(--line);
   }
+  /* The bottom button asks here, so the form's own button would be a second one. */
+  .ask-home.typed > .btn,
+  .btn.primary.about-go {
+    display: none;
+  }
   .credit {
     padding: 3px 12px 5px;
     border-top: 0;
@@ -506,7 +533,7 @@ button.company:hover {
     display: none;
   }
   .rail-steps {
-    flex: 5;
+    flex: 6;
     flex-direction: row;
     gap: 0;
   }
@@ -514,8 +541,18 @@ button.company:hover {
   .rail-item.menu-btn {
     display: flex;
     flex: 1;
+    flex-direction: column;
     justify-content: center;
+    gap: 3px;
+    min-width: 0;
     padding: 0;
+  }
+  .rail-short {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
   }
   .rail-steps .rail-word {
     position: absolute;
@@ -558,9 +595,15 @@ button.company:hover {
   body.menu-open .rail-tip {
     opacity: 0;
   }
+  .rail-steps .rail-item.rail-mine[aria-current] {
+    background: var(--pick);
+  }
+  .rail-tools a[data-route="footprint"] {
+    display: none;
+  }
   .rail-mark {
     right: auto;
-    width: 20%;
+    width: calc(100% / 6);
     transform: translateX(calc(var(--i, 0) * 100%));
   }
   .rail-tools {
@@ -726,6 +769,34 @@ button.company:hover {
 }
 
 /* Named in a statement that does not say it happened: the entry, why in one line, and the statement itself. */
+/* The way in on the home page, and the example sentences. */
+.ask-home {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ask-home .brief-head {
+  margin: 0;
+}
+.hacks-head h2 {
+  font-size: 19px;
+}
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+.examples small {
+  width: 100%;
+}
+.examples .chip {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
 .left-out {
   display: grid;
   gap: 6px;
