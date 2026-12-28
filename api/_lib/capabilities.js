@@ -6,8 +6,11 @@
 // miner's quote, URL and publication date, and anything a miner reports as unknown stays unknown.
 
 import { hasName } from "./entities.js";
+import { spendingAmount } from "../../public/core.js";
 
 export const MINERS = {
+  occurrence: { id: '6309', slug: 'fourcast-sports-intelligence', name: 'Fourcast', builder: 'thisyearnofear', docs: 'https://github.com/thisyearnofear/fourcast', intent: 'EVENT_OUTCOME_RESOLUTION_GENERAL', endpoint: '/event-outcome', method: 'GET', role: 'Look for a published passage about a reported effect. No match is not a denial.' },
+  quality: { id: '6898', slug: 'cognivern-task-quality', name: 'Cognivern', builder: 'thisyearnofear', docs: 'https://github.com/thisyearnofear/cognivern', intent: 'TASK_EXECUTION_QUALITY_GENERAL', endpoint: '/api/telegraph-miner/task-execution-quality', method: 'GET', role: 'Check the wording of an impact summary, not the truth of the incident.' },
   dependencies: {
     id: "7039",
     slug: "osuwon-footing",
@@ -500,7 +503,7 @@ export function readSpending(data) {
       estimatedBy: x.estimated_by || null,
       topic: x.topic || null,
       evidence: evidence({ quote: x.quote, url: x.url, publisher: x.publisher, publishedAt: x.published, sourceType: x.source_type }),
-      amount: amountOf(x.quote),
+      amount: spendingAmount(x.measure, x.quote, amountOf(x.quote)),
     }));
   return {
     status: data.status,

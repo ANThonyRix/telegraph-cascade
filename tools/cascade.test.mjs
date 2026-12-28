@@ -6,10 +6,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { investigate } from "../api/_lib/cascade.js";
-import { amountOf, relevantSentences, readDependencies, readContracts, readPort } from "../api/_lib/capabilities.js";
+import { investigate, Investigation } from "../api/_lib/cascade.js";
+import { withAllowance } from "../api/_lib/telegraph.js";
+import { amountOf, relevantSentences, readDependencies, readContracts, readPort, readSpending, keyOf } from "../api/_lib/capabilities.js";
 import { mentions, listed } from "../api/_lib/entities.js";
-import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf } from "../public/core.js";
+import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf, settle, spendingAmount } from "../public/core.js";
 import { referenceLags, detonate } from "../api/_lib/detonate.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -104,6 +105,19 @@ function network(log) {
         unknown: ["Which competitors could take the demand: no source published by this date names one."],
       });
     }
+    if (u.host === "34-153-169-35.sslip.io")
+      return json({
+        verdict: "Unclear",
+        summary: "No report is confirmed as due on the facts given.",
+        reporting: {
+          answer: "No report is confirmed as due on the facts given.",
+          deadlines: [
+            { rule: "Security of Critical Infrastructure Act 2018, Part 2B", report_to: "ASD (Australian Cyber Security Centre)", report: "Other cyber security incident with a relevant impact", applies: true, needs: null },
+            { rule: "APRA Prudential Standard CPS 234, para 35", report_to: "APRA", report: "Information security incident", applies: null, needs: ["whether it is regulated by APRA"] },
+            { rule: "Privacy Act 1988, Part IIIC (s 26WH, 26WK)", report_to: "OAIC and affected people", report: "Finish assessing a suspected eligible data breach", applies: null, needs: ["whether personal information was accessed, disclosed or lost"] },
+          ],
+        },
+      });
     if (u.host === "www.wikidata.org") return json({ search: [] });
     return json({ error: "unexpected " + url }, 404);
   };
@@ -125,12 +139,12 @@ const SEED = {
 };
 // The companies here are made up, so ASX's directory is stood in for.
 const directory = () => true;
-export async function run(limits = {}, seed = SEED) {
+export async function run(limits = {}, seed = SEED, previous = null) {
   const log = [];
   const original = globalThis.fetch;
   globalThis.fetch = network(log);
   try {
-    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory });
+    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory, previous });
     return { g, log };
   } finally {
     globalThis.fetch = original;
@@ -160,6 +174,17 @@ test("One incident grows into a multi-order cascade, each step on evidence", asy
     assert.ok(g.findings.some((f) => f.subject === n.id || f.object === n.id), `${n.name} has no finding`);
   assert.ok(g.findings.some((f) => f.kind === "geography" && f.regions.includes("VIC") && f.regions.includes("SA")));
   assert.equal(g.nodes.find((n) => n.id === g.origin).money[0].low, 12);
+});
+
+test("Every incident asks which regulator reports may be due, from the incident facts alone", async () => {
+  const { g } = await run();
+  const asked = g.questions.filter((q) => q.capability === "obligations");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].status, "answered");
+  const regulators = g.nodes.filter((n) => n.kind === "regulator");
+  assert.deepEqual(regulators.map((n) => n.id).sort(), ["reg:asd", "reg:oaic"], "APRA is left out where nothing links the organisation to it");
+  assert.ok(regulators.every((n) => n.status === "conditional"), "a duty is never shown as confirmed");
+  assert.deepEqual(regulators.find((n) => n.id === "reg:oaic").open, ["Needed to confirm: whether personal information was accessed, disclosed or lost"]);
 });
 
 test("Follow-up questions come from findings, and media leads need a primary source", async () => {
@@ -597,5 +622,122 @@ test("Revenue is asked only of the listed companies the incident reached, and on
     const { readRevenue } = await import("../api/_lib/capabilities.js");
     const v = readRevenue({ asx_code: "BTL", revenue_aud: 1e9, revenue_currency: "AUD", revenue_year_end: "2026-06-30", ...bad });
     assert.ok(!v || v.code !== "BTL" || v.yearEnd >= "2026-11-30", JSON.stringify(bad));
+  }
+});
+
+test("names in a disconnected path raise no disclosure or frontier questions", async () => {
+  const inv = new Investigation({ id: "t-disc", name: "Solo Co", display: "Solo Co", start: "2026-01-01" }, { limits: { placeLookups: 0, budgetMs: 60000 }, env: {}, directory: () => true });
+  inv.call = async () => ({
+    ok: true,
+    provenance: { id: "call-1" },
+    data: {
+      result: {
+        relies_on_it: [{ organisation: "Far Co", order: 2, path: [step("Left Co", "Right Co", "packing", "2026-01-02"), step("Right Co", "Far Co", "freight", "2026-01-03")] }],
+      },
+    },
+  });
+  inv.place = async () => {};
+  inv.node({ id: keyOf("Solo Co"), name: "Solo Co", kind: "organisation", status: "origin", depth: 0 });
+  await inv.dependencies({ id: "q0", capability: "dependencies", about: keyOf("Solo Co"), payload: { organisation: "Solo Co", depth: 2 }, depth: 0, reason: "test" });
+  // Left Co, Right Co and Far Co sit on the map but on no link back to the origin: nothing is followed.
+  assert.ok(!inv.questions.some((x) => x.capability === "disclosures"));
+  assert.ok(!inv.questions.some((x) => x.payload?.organisation === "Far Co"));
+});
+
+test("a 'part of' component reads its own labelled figure, never the group total", () => {
+  const quote = "Group sales to 13 December have been negatively impacted by approximately $180 million with an impact of approximately $140 million in Australian Food";
+  const amount = { low: 180, high: 180, currency: "AUD", unit: "million" };
+  assert.equal(spendingAmount("The part of the group sales lost, 8 to 13 December, that was in Australian Food", quote, amount).low, 140);
+  // Not a component: the first figure stands.
+  assert.equal(spendingAmount("Group sales lost, 8 to 13 December", quote, amount).low, 180);
+  // A component with no figure tied to its label, or no label at all, stays unknown rather than taking the total.
+  assert.equal(spendingAmount("The part of the group sales lost that was in New Zealand Food", quote, amount), null);
+  assert.equal(spendingAmount("The part of the group sales lost", quote, amount), null);
+  // Billions scale to millions; a single-figure quote is never re-read as a component.
+  assert.equal(spendingAmount("The part of the loss in US Food", "The group lost $2 billion with $1.5 billion in US Food", { low: 2e3, high: 2e3 }).low, 1500);
+  assert.equal(spendingAmount("The part of the loss in Australian Food", "Sales fell $180 million in Australian Food", amount).low, 180);
+});
+
+test("readSpending applies the component rule and settle lifts stored components out of node money", () => {
+  const quote = "Group sales to 13 December have been negatively impacted by approximately $180 million with an impact of approximately $140 million in Australian Food";
+  const sp = readSpending({
+    status: "evidence",
+    confirmed: [
+      { id: "f36", company: "Grocer Co", measure: "The part of the group sales lost, 8 to 13 December, that was in Australian Food", quote, publisher: "ASX", linked_to_incident: true, phase: "after" },
+      { id: "f37", company: "Grocer Co", measure: "Group sales lost, 8 to 13 December", quote, publisher: "ASX", linked_to_incident: true, phase: "after" },
+    ],
+  });
+  assert.equal(sp.confirmed[0].amount.low, 140);
+  assert.equal(sp.confirmed[1].amount.low, 180);
+  // A stored map read before the fix: the component's 140 is recovered and never summed into the 180 it belongs to.
+  const graph = {
+    incidentId: "t-spend",
+    nodes: [{ id: "grocer co", name: "Grocer Co", kind: "organisation", depth: 0, status: "origin", money: [{ low: 180, high: 180, sign: -1, measure: "Group sales lost", findingId: "f37" }, { low: 180, high: 180, sign: -1, measure: "The part of the group sales lost that was in Australian Food", findingId: "f36" }] }],
+    links: [],
+    findings: [
+      { id: "f36", kind: "demand", subject: "grocer co", statement: "Grocer Co: The part of the group sales lost, 8 to 13 December, that was in Australian Food.", status: "confirmed", amount: { low: 180, high: 180 }, evidence: [{ quote, publisher: "ASX" }] },
+      { id: "f37", kind: "demand", subject: "grocer co", statement: "Grocer Co: Group sales lost, 8 to 13 December.", status: "confirmed", amount: { low: 180, high: 180 }, evidence: [{ quote, publisher: "ASX" }] },
+    ],
+  };
+  const s = settle(graph);
+  const f36 = s.findings.find((f) => f.id === "f36");
+  assert.equal(f36.amount.low, 140);
+  assert.equal(f36.component, true);
+  assert.equal(s.findings.find((f) => f.id === "f37").amount.low, 180);
+  assert.deepEqual(s.nodes[0].money.map((m) => m.findingId), ["f37"]);
+  // The stored record itself is untouched.
+  assert.equal(graph.findings[0].amount.low, 180);
+  assert.equal(graph.nodes[0].money.length, 2);
+});
+
+test("a component whose source failed the check keeps no amount", () => {
+  const graph = {
+    incidentId: "t-spend2",
+    nodes: [{ id: "x co", name: "X Co", kind: "organisation", depth: 0, status: "origin", money: [{ low: 180, high: 180, sign: -1, measure: "The part of the loss in Online Retail", findingId: "f9" }] }],
+    links: [],
+    findings: [{ id: "f9", kind: "demand", subject: "x co", statement: "X Co: The part of the loss in Online Retail.", status: "confirmed", verification: { failed: true }, amount: { low: 180, high: 180 }, evidence: [{ quote: "Sales fell $180 million with $50 million in Online Retail", publisher: "ASX" }] }],
+  };
+  const s = settle(graph);
+  // A failed source is never promoted: amount null, and nothing left in the money ledger.
+  assert.equal(s.findings[0].amount, null);
+  assert.equal(s.findings[0].component, true);
+  assert.equal(s.nodes[0].money.length, 0);
+});
+
+test("the regulator answer is kept for 30 days, and asked for again after that", async () => {
+  // Its own date, so that no earlier test has put this question in the in-memory cache.
+  const seed = { ...SEED, start: "2026-12-02" };
+  const call = (g) => g.calls.find((c) => c.miner?.id === "7040");
+  const duties = (g) => g.findings.filter((f) => f.kind === "obligation").map((f) => f.statement).sort();
+  const first = await run({}, seed);
+  assert.deepEqual([call(first.g).ok, !!call(first.g).reused], [true, false]);
+  const second = await run({}, seed, first.g);
+  assert.ok(!second.log.some((x) => x.startsWith("34-153-169-35.sslip.io")), "not asked again");
+  assert.equal(call(second.g).reused, true, "shown as read earlier, with its call");
+  assert.ok(duties(first.g).length > 0);
+  assert.deepEqual(duties(second.g), duties(first.g));
+  // The date of the first reading is what counts, not the date it was last carried over.
+  const old = structuredClone(second.g);
+  call(old).readOn = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  assert.ok(!call((await run({}, seed, old)).g).reused);
+});
+
+test("a question the money limit refused is left out, not a failed call", async () => {
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    sent.push(new URL(url).pathname);
+    return json({ miner: { registration_id: 7083, activation_status: "active", min_price_usdc: "10000", validation: [{ routable: true }] } });
+  };
+  try {
+    const inv = new Investigation({ id: "t-money", name: "Solo Co", display: "Solo Co", start: "2026-01-01" }, { limits: { placeLookups: 0, budgetMs: 60000 }, env: { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) }, directory: () => false });
+    const q = { id: "q0", text: "What was spent?", capability: "spending" };
+    const r = await withAllowance({ usd: 0, spent: 0 }, () => inv.call("spending", { organisation: "Solo Co" }, q));
+    assert.equal(r.skipped, "money");
+    assert.equal(q.deferred, "money");
+    assert.deepEqual([inv.calls.length, inv.callCount], [0, 0]);
+    assert.ok(!sent.some((p) => p.startsWith("/engine/ask/")), "nothing paid was sent");
+  } finally {
+    globalThis.fetch = original;
   }
 });

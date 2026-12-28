@@ -7,6 +7,17 @@ export const datedNotice = (url) => ASX_NOTICE.test(String(url || ""));
 
 const callOf = (map, q) => (map.calls || []).find((c) => q.callIds?.includes(c.id) && c.ok !== false);
 
+const KEPT_DAYS = 30;
+/** The regulator reports an earlier run was told of. The same question goes out every day, so an answer is kept 30 days. */
+export function priorReports(previous, payload, now = Date.now()) {
+  const q = (previous?.questions || []).find((x) => x.capability === "obligations" && x.payload?.question === payload.question && x.status === "answered" && x.said);
+  const call = q && callOf(previous, q);
+  if (!call) return null;
+  // The date it was first read, however often it has been carried over since.
+  const readOn = call.readOn || call.startedAt;
+  return now - Date.parse(readOn) < KEPT_DAYS * 86_400_000 ? { said: q.said, call, readOn } : null;
+}
+
 /** What the saved map read in this notice: the passages that name what was looked for, and the call that read it. */
 export function priorRead(previous, url) {
   if (!datedNotice(url)) return null;

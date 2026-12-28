@@ -8,7 +8,7 @@ import { discoverIncidents, seedFromCandidate } from "./discover.js";
 import { save, candidates, saveCandidates, latest, turnOrder, saveTurn } from "./store.js";
 import { INCIDENTS } from "./records.js";
 import { isMaterial } from "../../public/core.js";
-import { allowanceLeft, paced } from "./telegraph.js";
+import { allowanceLeft, paced, PRICE_USD } from "./telegraph.js";
 import { runEstimate } from "./budget.js";
 
 // The job leaves out the DNS cross-check (#6769): the day's limit is tight, and notice checks need what the maps leave.
@@ -16,6 +16,10 @@ import { runEstimate } from "./budget.js";
 
 // Headline topics and up to six ASX lookups.
 const DISCOVERY_USD = 0.1;
+// Chains are followed further in a live run than here. These keep one map from taking the day, so that notice checks
+// still run: a map goes no deeper than this, and no map after the first may use the money held back for the checks.
+const DEPTH = 6;
+const NOTICE_USD = 0.25;
 
 export async function runCycle({ maxCascades = 2, env = process.env, transport = fetch, now = Date.now() } = {}) {
   const started = Date.now();
@@ -49,6 +53,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
   const fresh = [...found, ...known].find((c) => c.status === "candidate");
   const changes = [];
   let tracked = 0;
+  let ran = 0;
   for (const seed of fresh ? [...queue, seedFromCandidate(fresh)] : queue) {
     if (Date.now() - started > lastStartMs) break;
     const isFresh = fresh && seed.id === fresh.id;
@@ -59,12 +64,20 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       log.push({ step: "skipped", id: seed.id, reason: `May need ${need.toFixed(2)} test USDC and ${allowanceLeft().toFixed(2)} is left today.` });
       continue;
     }
+    // The first map may use what was set aside for it. A later one must fit its last run's calls beside the checks.
+    const room = ran ? Math.floor((allowanceLeft() - NOTICE_USD + 1e-9) / PRICE_USD) : Infinity;
+    const calls = Math.round(need / PRICE_USD);
+    if (room < Math.round(calls / 1.5)) {
+      log.push({ step: "skipped", id: seed.id, reason: "What is left today is kept for notice checks." });
+      continue;
+    }
+    ran++;
     // A map passed over above keeps its place; one that is run waits behind the others, whatever the result.
     if (!isFresh) {
       tracked++;
       await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
     }
-    const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env, dnsCheck: false });
+    const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: Math.min(90, calls, room), maxDepth: DEPTH }, env, dnsCheck: false });
     const { change, entry, kept } = await save(graph);
     if (kept) {
       log.push({ step: "kept", id: seed.id, reason: kept.reason, calls: graph.stats.calls });

@@ -32,18 +32,22 @@ export function nextSteps(result) {
       const why = hit
         ? `${hit.name} was ${hit.standing === "origin" ? "where an incident on record began" : "affected by an incident on record"}, and you may rely on it.`
         : on.length
-          ? `By the miners' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
+          ? `By the AI services' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
           : n.agreed
-            ? "Both miners named it."
-            : `${n.said[0].miner} named it.`;
+            ? "Both AI services named it."
+            : "One AI service named it.";
       return { kind: n.kind, label: n.label, what: n.said[0].what, why, do: DO[n.kind], score: (hit ? 4 : 0) + Math.min(3, on.length) + (n.agreed ? 1.5 : 0) - i / 100 };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
   return steps.map(({ score, ...s }) => s);
 }
-/** Who relies on them, and so who to tell. Null when the miners named nobody. */
-export const tell = (result) => (result.serves.length ? `Decide how you would reach the people who rely on you if you had to stop: ${list(result.serves.map((s) => s.said[0].what.toLowerCase()))}.` : null);
+const PEOPLE = { customers: "your customers", resellers: "the businesses you supply", community: "the people who depend on you" };
+/** Who to tell. Named by kind, because the miners' own words are often what those people get, such as "coffee and food". Null when the miners named nobody. */
+export const tell = (result) => {
+  const who = [...new Set(result.serves.map((s) => PEOPLE[s.kind]).filter(Boolean))];
+  return who.length ? `Decide how you would reach ${list(who)} if you had to stop.` : null;
+};
 
 const ROADS = {
   NSW: ["Live Traffic NSW", "https://www.livetraffic.com/"],
@@ -65,7 +69,17 @@ export function follow(result) {
   ].filter(Boolean);
 }
 
-const clock = (t) => `${t.slice(11, 16)} UTC`;
+const ZONES = { NSW: "Sydney", ACT: "Sydney", VIC: "Melbourne", QLD: "Brisbane", SA: "Adelaide", WA: "Perth", TAS: "Hobart", NT: "Darwin" };
+/** When it was read, on the clocks where the person is. */
+const clock = (t, state) => {
+  const at = (o) => new Intl.DateTimeFormat("en-AU", { timeZone: ZONES[state] ? `Australia/${ZONES[state]}` : "UTC", ...o }).format(new Date(t)).replace(/\s/g, " ");
+  return `${at({ hour: "numeric", minute: "2-digit", hour12: true })} on ${at({ day: "numeric", month: "short" })}, ${ZONES[state] ? "local time" : "UTC"}`;
+};
+/** A wholesale price per MWh, in the unit a household bill uses. */
+const perUnit = (mwh) => {
+  const cents = Math.abs(mwh) / 10;
+  return `${mwh < 0 ? "minus " : ""}${cents < 100 ? `${Number(cents.toFixed(1))} cents` : `A$${(cents / 100).toFixed(2)}`} per kilowatt hour (kWh)`;
+};
 /** What the live readings say, in words. `now` is the answer of /api/situation?near=. */
 export function watchWords(now) {
   if (!now) return { storm: null, price: null, note: "The storm risk could not be read just now, so it is unknown, not low." };
@@ -73,9 +87,9 @@ export function watchWords(now) {
   const { storm, price } = now;
   return {
     storm: storm
-      ? { level: storm.level, act: storm.level === "HIGH" || storm.level === "SEVERE", text: `Storm risk in ${where}: ${storm.level.toLowerCase()} for the ${now.hours} hours from ${clock(storm.readAt)}, with gusts up to ${storm.gustKmh} km/h${storm.estimated ? " (estimated)" : ""}.`, readAt: storm.readAt }
+      ? { level: storm.level, act: storm.level === "HIGH" || storm.level === "SEVERE", text: `Storm risk in ${where}: ${storm.level.toLowerCase()}, with gusts up to ${storm.gustKmh} km/h${storm.estimated ? " (estimated)" : ""}, for the ${now.hours} hours from ${clock(storm.readAt, now.state)}.`, readAt: storm.readAt }
       : null,
-    price: price ? { text: `Wholesale electricity in ${now.region}: ${price.audPerMwh < 0 ? "-" : ""}A$${Math.abs(price.audPerMwh).toLocaleString("en-AU")} per MWh. This is what power companies pay, not your bill.`, readAt: price.readAt } : null,
+    price: price ? { text: `Wholesale electricity in ${now.region}: about ${perUnit(price.audPerMwh)}. This is what power companies pay, not your bill.`, read: `Read at ${clock(price.readAt, now.state)}.` } : null,
     note: storm ? null : now.limited ? "Storm risk was not checked, because today's paid calls are used up. It is unknown, not low." : "No usable answer on storm risk, so it is unknown, not low.",
   };
 }

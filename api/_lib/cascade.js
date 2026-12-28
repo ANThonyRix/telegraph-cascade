@@ -27,7 +27,7 @@ import {
 } from "./capabilities.js";
 import { eventStudy } from "./markets.js";
 import { listed, inDirectory, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
-import { datedNotice, priorRead, priorQuote } from "./reuse.js";
+import { datedNotice, priorRead, priorQuote, priorReports } from "./reuse.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
@@ -100,7 +100,7 @@ export function seedFor(incident) {
   };
 }
 
-export const DEFAULT_LIMITS = { maxCalls: 90, maxDepth: 6, concurrency: 5, budgetMs: 70_000, placeLookups: 24 };
+export const DEFAULT_LIMITS = { maxCalls: 90, maxDepth: null, concurrency: 5, budgetMs: 70_000, placeLookups: 24 };
 // The shared-infrastructure pass runs after the question queue drains. Its calls and a few seconds are held back, so a
 // long chain of filings checks defers its own questions instead of crowding out the providers layer.
 const INFRA_CALLS = 2;
@@ -256,8 +256,14 @@ export class Investigation {
       deadline: Math.min(this.started + this.limits.budgetMs + 8_000, opts.deadline ?? Infinity),
       ...(opts.timeout ? { timeout: opts.timeout } : {}),
     });
+    // Refused because the run's money is used up: nothing was sent, so the question is left out, not failed.
+    if (!r.ok && /spending allowance is used up|Daily limit reached for Telegraph spending/.test(r.provenance.error || "")) {
+      this.callCount--;
+      question.deferred = "money";
+      return { ok: false, skipped: "money", provenance: { error: "Left out: this run's spending limit was reached" } };
+    }
     // An extra: a run that could not read it is no less complete, so it never counts against saving the map.
-    if (capability === "fundamentals" || capability === "dnsCheck") r.provenance.optional = true;
+    if (capability === "fundamentals" || capability === "dnsCheck" || capability === "obligations") r.provenance.optional = true;
     this.calls.push(r.provenance);
     question.callIds = [...(question.callIds || []), r.provenance.id];
     this.emit("call", { call: r.provenance, questionId: question.id });
@@ -399,6 +405,15 @@ export class Investigation {
       depth: 0,
       reason: "Media coverage can name affected organisations before they disclose.",
     });
+    this.question({
+      capability: "obligations",
+      text: `Which Australian regulator reports may ${s.display || s.name} owe for this incident?`,
+      payload: { question: `${s.name} reported a cyber incident on ${s.start}. Which regulator reports may be due?` },
+      about: this.origin,
+      depth: 0,
+      reason: "Reporting duties follow from who was hit and what happened. Each one names the fact still needed to confirm it.",
+      optional: true, // a miner that does not answer here never holds back the map
+    });
 
     const running = new Set();
     while ((this.queue.length || running.size) && !this.outOfTime(INFRA_MS)) {
@@ -466,7 +481,7 @@ export class Investigation {
     try {
       const done = await this[q.capability](q);
       q.status = q.deferred ? "deferred" : done?.status || "answered";
-      q.answer = q.deferred ? "Deferred to the next run (call limit)" : done?.answer || null;
+      q.answer = q.deferred ? `Deferred to the next run (${q.deferred === "money" ? "spending" : "call"} limit)` : done?.answer || null;
     } catch (e) {
       q.status = "failed";
       q.answer = String(e?.message || e).slice(0, 200);
@@ -567,13 +582,15 @@ export class Investigation {
         });
     }
     await Promise.all(fresh.map((n) => this.place(n.id, n.name, { lei: n.lei })));
-    const linked = d.nodes.filter((n) => n.id !== this.origin).map((n) => this.nodes.get(n.id)).filter(Boolean);
+    // Who is genuinely connected to the origin, and at which hop: names in a disconnected path are not followed.
+    const depths = recomputeDepths([...this.nodes.values()].map((n) => ({ ...n, depth: n.id === this.origin ? 0 : 99 })), [...this.links.values()].filter((l) => l.kind !== "infrastructure"));
+    const linked = d.nodes.filter((n) => n.id !== this.origin && depths.has(n.id)).map((n) => this.nodes.get(n.id)).filter(Boolean);
     for (const n of linked) {
-      const depth = this.depthOf(n.id);
+      const depth = depths.get(n.id);
       const asx = listed(n.name);
       if (asx) this.node({ id: n.id, ticker: n.ticker || asx.code, industry: asx.industry, marketCap: asx.cap });
       // A name ASX's directory does not hold has no ASX notices, so nothing is paid to ask for them.
-      if (depth <= 3 && this.directory(n.name))
+      if (this.directory(n.name) && (this.limits.maxDepth == null || depth <= this.limits.maxDepth))
         this.question({
           capability: "disclosures",
           text: `Has ${n.name} told the ASX anything since ${this.seed.start}?`,
@@ -584,18 +601,19 @@ export class Investigation {
           reason: `${n.name} is linked to ${this.seed.display} by a documented relationship.`,
         });
     }
-    // Osuwon follows at most three steps. Continue from the far end of each chain.
-    for (const f of d.frontier.filter((x) => x.order >= 3)) {
+    // The provider follows at most the requested window of steps. Continue from the far end of each chain, only from
+    // names this answer genuinely connected to the origin.
+    for (const f of d.frontier.filter((x) => x.order >= q.payload.depth)) {
       const id = keyOf(f.name);
-      if (this.depthOf(id) < this.limits.maxDepth)
+      if (id !== this.origin && depths.has(id) && (this.limits.maxDepth == null || depths.get(id) < this.limits.maxDepth))
         this.question({
           capability: "dependencies",
           text: `Which organisations does ${f.name} buy from or supply?`,
-          payload: { organisation: f.name, depth: 3 },
+          payload: { organisation: f.name, depth: q.payload.depth },
           about: id,
-          depth: this.depthOf(id),
+          depth: depths.get(id),
           parent: q.id,
-          reason: `${f.name} is three documented steps from ${this.seed.display}. Check for further links.`,
+          reason: `At the edge of the returned links from ${q.payload.organisation}. Check for further links.`,
         });
     }
     return { answer: `${d.links.length} documented links, ${fresh.length} new organisations` };
@@ -853,7 +871,10 @@ export class Investigation {
         callId: r.provenance.id,
         verification: { method: "Checked record quoted by the spending miner", result: row.evidence.publisher || "Quoted source" },
       });
-      if (row.amount)
+      // A "part of" component (e.g. one division's share of a group loss) is kept as a finding with its own quote but
+      // never added to the node's money, where it would be counted on top of the total it belongs to.
+      const component = /\bpart of\b/i.test(row.measure || "");
+      if (row.amount && !component)
         this.node({
           id,
           money: [
@@ -869,7 +890,7 @@ export class Investigation {
             },
           ],
         });
-      else if (isOrigin) this.node({ id, money: [{ low: null, high: null, sign: -1, measure: row.measure, basis: row.basis, estimatedBy: row.estimatedBy, publishedAt: row.evidence.publishedAt, evidence: row.evidence, findingId: f.id }] });
+      else if (isOrigin && !component) this.node({ id, money: [{ low: null, high: null, sign: -1, measure: row.measure, basis: row.basis, estimatedBy: row.estimatedBy, publishedAt: row.evidence.publishedAt, evidence: row.evidence, findingId: f.id }] });
       if (row.evidence.url && row.evidence.quote && !/bleepingcomputer|abc\.net/i.test(""))
         this.question({
           capability: "extraction",
@@ -1025,7 +1046,7 @@ export class Investigation {
       });
     }
     const cur = this.nodes.get(q.about);
-    if (cur && !isOrigin && cur.ticker && this.depthOf(cur.id) <= 4)
+    if (cur && !isOrigin && cur.ticker && (this.limits.maxDepth == null || this.depthOf(cur.id) < this.limits.maxDepth))
       this.marketQuestions(cur.id, cur.ticker, cur.name, this.depthOf(cur.id), `${cur.name} is listed (${cur.ticker}). Measure the investor reaction.`);
     return { answer: `${d.filings.length} announcements, ${hits.length} to read` };
   }
@@ -1137,7 +1158,7 @@ export class Investigation {
       await this.place(id, name, { hint: "AU" });
       if (!this.nodes.get(id).ticker && n.code) this.node({ id, ticker: n.code });
       this.followAffected(id, name, q, `${name} disclosed an effect. Who relies on ${name} in turn?`);
-      if (this.depthOf(id) <= 4) this.marketQuestions(id, n.code, name, this.depthOf(id), `${name} disclosed an effect. Measure the investor reaction.`);
+      if (this.limits.maxDepth == null || this.depthOf(id) < this.limits.maxDepth) this.marketQuestions(id, n.code, name, this.depthOf(id), `${name} disclosed an effect. Measure the investor reaction.`);
     }
     // Consequences the company itself names travel one step further. Once a notice names the origin, read all of it.
     const whole = kept ? [...new Set([...sentences, ...kept.extra])] : relevantSentences(text, [""], 80);
@@ -1209,7 +1230,7 @@ export class Investigation {
   // An organisation shown to be affected becomes a new starting point: who depends on it?
   followAffected(id, name, q, reason) {
     const depth = this.depthOf(id);
-    if (depth >= this.limits.maxDepth) return;
+    if (this.limits.maxDepth != null && depth >= this.limits.maxDepth) return;
     this.question({
       capability: "dependencies",
       text: `Which organisations does ${name} buy from or supply?`,
@@ -1377,12 +1398,23 @@ export class Investigation {
 
   // 7. Regulator reports that may be due (Sensei).
   async obligations(q) {
-    const r = await this.call("obligations", q.payload, q);
-    if (!r.ok) return { status: "failed", answer: r.provenance.error };
-    const o = readObligations(r.data);
+    const kept = priorReports(this.previous, q.payload);
+    let o, asked;
+    if (kept) {
+      o = kept.said;
+      asked = this.reuse(kept.call, kept.readOn, q);
+    } else {
+      const r = await this.call("obligations", q.payload, q);
+      if (!r.ok) return { status: "failed", answer: r.provenance.error };
+      o = readObligations(r.data);
+      asked = r.provenance;
+    }
+    q.said = o;
     for (const d of o.deadlines) {
       const reg = REGULATORS.find(([re]) => re.test(`${d.reportTo} ${d.rule}`));
       if (!reg) continue;
+      // A regulator is drawn only where the miner found a link to it: "is it regulated by APRA?" would put APRA on every map.
+      if (d.applies !== true && d.needs.some((x) => /^whether it is regulated by/i.test(x))) continue;
       const [, name, id] = reg;
       const f = this.finding({
         kind: "obligation",
@@ -1393,8 +1425,8 @@ export class Investigation {
         publishedAt: this.seed.start,
         needs: d.needs,
         questionId: q.id,
-        callId: r.provenance.id,
-        verification: { method: "Rules computed in code by the obligations miner", result: d.applies === true ? "Applies" : "Depends on facts not yet known" },
+        callId: asked.id,
+        verification: { method: "Rules computed in code by the obligations miner", result: d.applies === true ? "Applies" : "Depends on facts not yet known", ...(kept ? { readOn: kept.readOn } : {}) },
       });
       this.node({
         id,

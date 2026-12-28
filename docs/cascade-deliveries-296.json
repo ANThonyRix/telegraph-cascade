@@ -1,0 +1,43 @@
+{
+  "checkedAt": "2026-12-28T19:55:47.007Z",
+  "observedEpoch": 297,
+  "verification": "Public Telegraph delivery records matched by epoch, receipt hash, miner, intent and micro-USDC amount. This is a record check, not independent validation of a payment transfer or of the content.",
+  "lookups": [
+    {
+      "status": 200,
+      "epoch": 296,
+      "hash": "0x1960b9fa617de287bfd19a60d749fa3cc012dc19507c45321ee59b325e6bd2c3",
+      "miner": "6309",
+      "intent": "EVENT_OUTCOME_RESOLUTION_GENERAL",
+      "microUSDC": 10000,
+      "deliveriesRoot": "0x0a3e0df5ebc64ab3046976d83158724fce0e3d2828ab1c960a8c367ab2482620"
+    },
+    {
+      "status": 200,
+      "epoch": 296,
+      "hash": "0xf00d9ff4d5c92ee5328ff51b1545aa8f0ca798c7644f1efbac4a7bfff6537eb1",
+      "miner": "6898",
+      "intent": "TASK_EXECUTION_QUALITY_GENERAL",
+      "microUSDC": 10000,
+      "deliveriesRoot": "0x0a3e0df5ebc64ab3046976d83158724fce0e3d2828ab1c960a8c367ab2482620"
+    },
+    {
+      "status": 200,
+      "epoch": 296,
+      "hash": "0x95e8169fe834b4bbc519389b40b45a2640ab7af88845c94b8a71fb8dd76a2afd",
+      "miner": "6274",
+      "intent": "CHAT_COMPLETION_GENERAL",
+      "microUSDC": 10000,
+      "deliveriesRoot": "0x0a3e0df5ebc64ab3046976d83158724fce0e3d2828ab1c960a8c367ab2482620"
+    },
+    {
+      "status": 200,
+      "epoch": 296,
+      "hash": "0x4bf929b200aa8d1a6a8f8104f50975218a61566df0bccd986df76be88f40ddb8",
+      "miner": "6861",
+      "intent": "CHAT_COMPLETION_GENERAL",
+      "microUSDC": 10000,
+      "deliveriesRoot": "0x0a3e0df5ebc64ab3046976d83158724fce0e3d2828ab1c960a8c367ab2482620"
+    }
+  ]
+}

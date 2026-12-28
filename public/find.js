@@ -29,8 +29,13 @@ export const words = (s) =>
   String(s || "").toLowerCase().replace(/['’]s\b/g, "").replace(/[^a-z0-9&]+/g, " ").trim().split(" ").filter(Boolean);
 const telling = (xs) => xs.filter((w) => w.length > 1 && !COMMON.has(w));
 
+// A first-person description of what the person does ("I run ...", "We use ...", "Our ...") goes to the
+// own-situation page. A question like "what should I watch next" does not match.
+const description = (text) => /^(?:i(?:['’]m| am)?|we(?:['’]re| are)?|my|our)\s+\S/i.test(String(text).trim());
+
 /** The page a question asks for, or null when it only names something. */
 export function topicOf(text) {
+  if (description(text)) return "footprint";
   const t = ` ${words(text).join(" ")} `;
   return TOPICS.find(([, r]) => r.test(t))?.[0] || null;
 }
@@ -101,8 +106,11 @@ export function find(text, { maps = [], incidents = [], openId = null, limit = 1
           if (!out.some((x) => x.node === n.id && x.id === g.incidentId))
             add(wasHit(n) ? 1.5 : 1, { label: n.name, hint: `${n.industry} · ${where(n).toLowerCase()} · ${g.seed.name} incident`, route: "affected", id: g.incidentId, node: n.id });
         }
+  // A first-person description of a business is a personal check, not a lookup.
+  if (description(text))
+    add(10, { label: "Check how this could affect me", hint: "Review your words before sending", route: "footprint", id: openId, description: String(text).trim().slice(0, 300) });
   // The page itself, when the question does not name a hack.
-  if (topic && !about.size) {
+  else if (topic && !about.size) {
     const open = incidents.find((i) => i.id === openId);
     if (ANY.has(topic)) add(3.5, { label: SAYS[topic](), hint: "Page", route: topic, id: openId });
     else if (!asked.length && open) add(3.5, { label: SAYS[topic](open.organisation), hint: "The incident on screen", route: topic, id: open.id });

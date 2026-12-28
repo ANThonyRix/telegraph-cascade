@@ -300,7 +300,16 @@ export function mergeTwins(graph) {
 export function settle(graph) {
   if (!graph?.nodes || !graph.findings) return graph;
   const joined = mergeTwins(graph);
-  const merged = { ...joined, findings: joined.findings.map(reword) };
+  // Stored "part of" component findings: re-read their amount against their own label (an old read may have kept
+  // the group total), and lift the component out of node money so it is never added to the total it belongs to.
+  const components = new Set();
+  const findings = joined.findings.map((f) => {
+    if (f.kind !== "demand" || !/\bpart of\b/i.test(f.statement || "")) return reword(f);
+    components.add(f.id);
+    return { ...reword(f), amount: f.verification?.failed ? null : spendingAmount(f.statement, (f.evidence || []).find((e) => e?.quote)?.quote, f.amount), component: true };
+  });
+  const nodes = joined.nodes.map((n) => ((n.money || []).some((m) => components.has(m.findingId)) ? { ...n, money: n.money.filter((m) => !components.has(m.findingId)) } : n));
+  const merged = { ...joined, nodes, findings };
   const seen = applyStanding(merged);
   return { ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } };
 }
@@ -417,3 +426,17 @@ export const isMaterial = (d) =>
 export const audM = (v) =>
   v == null ? "Not quantified" : v >= 1000 ? `$${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}B` : `$${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}M`;
 export const range = (m) => (m.low === m.high ? audM(m.low) : `${audM(m.low)} to ${audM(m.high)}`);
+
+/** The amount a "part of" component finding actually measures. When a measure is a component ("the part of group
+ * sales lost that was in X"), the first figure in the quote is usually the whole, not the part: pick the figure
+ * tied to the component's own label, or nothing rather than the total. AUD millions, or null. */
+export function spendingAmount(measure, quote, amount) {
+  if (!amount || !/\bpart of\b/i.test(measure || "") || (String(quote).match(/\$\s*\d/g) || []).length < 2) return amount;
+  // A component must be tied to its own explicit label, not the first total.
+  const label = /\b(?:in|for)\s+([^.,;:]+)\.?$/i.exec(measure)?.[1]?.trim().toLowerCase();
+  if (!label) return null;
+  const matches = [...String(quote).matchAll(/(?:^|[\s,(])(?:A|AU)?\$\s*(\d+(?:\.\d+)?)\s*(million|billion|m|bn)\s+(?:in|for)\s+([^.,;$()]+)/gi)].filter((m) => m[3].trim().toLowerCase() === label);
+  if (matches.length !== 1) return null;
+  const value = Number(matches[0][1]) * (/^b/i.test(matches[0][2]) ? 1000 : 1);
+  return Number.isFinite(value) ? { ...amount, low: value, high: value } : null;
+}

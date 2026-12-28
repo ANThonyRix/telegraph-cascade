@@ -1,0 +1,303 @@
+{
+  "startedUTC": "2026-12-28T18:03:26.648Z",
+  "revisions": {
+    "cascade": "a16ca46",
+    "fourcast": "56dbe08",
+    "cognivern": "4b630a48"
+  },
+  "execution": "Local Cascade functions with live Telegraph escrow. No site deployment or incident refresh. One signed ask per miner.",
+  "totalTestUSDC": 0.04,
+  "receipts": [
+    {
+      "miner": "6309",
+      "answeredBy": "6309",
+      "intent": "EVENT_OUTCOME_RESOLUTION_GENERAL",
+      "at": "2026-12-28T18:03:31.044Z",
+      "transport": "telegraph-escrow",
+      "epoch": 296,
+      "microUSDC": 10000,
+      "receipt": "0x1960b9fa617de287bfd19a60d749fa3cc012dc19507c45321ee59b325e6bd2c3",
+      "publicLookup": "https://devnode.telegraphprotocol.com/v1/blocks/296/deliveries/0x1960b9fa617de287bfd19a60d749fa3cc012dc19507c45321ee59b325e6bd2c3",
+      "initialPublicLookupStatus": 404
+    },
+    {
+      "miner": "6898",
+      "answeredBy": "6898",
+      "intent": "TASK_EXECUTION_QUALITY_GENERAL",
+      "at": "2026-12-28T18:03:30.092Z",
+      "transport": "telegraph-escrow",
+      "epoch": 296,
+      "microUSDC": 10000,
+      "receipt": "0xf00d9ff4d5c92ee5328ff51b1545aa8f0ca798c7644f1efbac4a7bfff6537eb1",
+      "publicLookup": "https://devnode.telegraphprotocol.com/v1/blocks/296/deliveries/0xf00d9ff4d5c92ee5328ff51b1545aa8f0ca798c7644f1efbac4a7bfff6537eb1",
+      "initialPublicLookupStatus": 404
+    },
+    {
+      "miner": "6274",
+      "answeredBy": "6274",
+      "intent": "CHAT_COMPLETION_GENERAL",
+      "at": "2026-12-28T18:03:34.506Z",
+      "transport": "telegraph-escrow",
+      "epoch": 296,
+      "microUSDC": 10000,
+      "receipt": "0x95e8169fe834b4bbc519389b40b45a2640ab7af88845c94b8a71fb8dd76a2afd",
+      "publicLookup": "https://devnode.telegraphprotocol.com/v1/blocks/296/deliveries/0x95e8169fe834b4bbc519389b40b45a2640ab7af88845c94b8a71fb8dd76a2afd",
+      "initialPublicLookupStatus": 404
+    },
+    {
+      "miner": "6861",
+      "answeredBy": "6861",
+      "intent": "CHAT_COMPLETION_GENERAL",
+      "at": "2026-12-28T18:03:36.045Z",
+      "transport": "telegraph-escrow",
+      "epoch": 296,
+      "microUSDC": 10000,
+      "receipt": "0x4bf929b200aa8d1a6a8f8104f50975218a61566df0bccd986df76be88f40ddb8",
+      "publicLookup": "https://devnode.telegraphprotocol.com/v1/blocks/296/deliveries/0x4bf929b200aa8d1a6a8f8104f50975218a61566df0bccd986df76be88f40ddb8",
+      "initialPublicLookupStatus": 404
+    }
+  ],
+  "verification": "Receipt ids are unique. Each returned miner, intent, rail and amount matched the request. The four public lookup URLs returned HTTP 404 during epoch 296. No independent settlement confirmation.",
+  "incident": {
+    "action": "check-report",
+    "incidentId": "au-woolworths-dc",
+    "version": "b38cbdc55197",
+    "findingId": "f23",
+    "subject": "Endeavour Group",
+    "dated": "2026-12-10",
+    "source": "https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf",
+    "event": "Was it reported in 2026 that Endeavour Group reported affected systems linked to the Woolworths Group incident?",
+    "task": "Summarise the reported impact in under 45 words. Include \"Endeavour Group\".",
+    "result": "Endeavour Group reported affected systems linked to the Woolworths Group incident.",
+    "record": {
+      "status": "passage",
+      "quote": "Zoom ## Endeavour Group tags Woolworths as third-party cyber impact while its own banners keep trading Endeavour Group Limited ( `ASX:EDV` ) lodged a one-page market disclosure on `10 December 2026` titled **Third Party Service Provider Cyber Incident** , confirming: \"Endeavour Group Limited (ASX:EDV) (Endeavour) advises that some of its systems are impacted as a result of the Woolworths Group Limited (ASX: WOW) cyber security incident.\" Authorised by Endeavour's Disclosure Committee (investor and media staff contact details omitted per house policy), the notice contrasts sharply with the disruption reported by its key service counterparty, Woolworths Group ( `ASX:WOW` ), whose operational shutdown this site tracked in its Woolworths incident update .",
+      "url": "https://www.pk-sharma.com/briefing/endeavour-group-asx-woolworths-third-party-cyber-impact",
+      "date": "2026-12-11",
+      "sameSource": false
+    },
+    "sourceCheck": "The 10 December 2026 ASX announcement confirms impact to some systems. Trading continued and Endeavour reported no material financial impact at that date. The second page quotes the same disclosure, not independent confirmation.",
+    "wording": {
+      "status": "satisfies",
+      "score": 9.6,
+      "checks": [
+        {
+          "requirement": "under 45 words",
+          "passed": true,
+          "detail": "observed 11; expected under 45 words"
+        },
+        {
+          "requirement": "include \"Endeavour Group\"",
+          "passed": true,
+          "detail": "term is present"
+        }
+      ]
+    },
+    "openQuestions": [
+      {
+        "question": "Did demand move away from Endeavour Group, and is there a dated figure for where it went?",
+        "falsifier": "No dated figure from a named source. A named beneficiary without a figure stays a question, never a gain.",
+        "status": "unknown"
+      },
+      {
+        "question": "Which customers of Endeavour Group have said, in their own words, that this reached them?",
+        "falsifier": "Customer notices say service continued, or no customer statement exists after a dated search.",
+        "status": "unknown"
+      }
+    ]
+  },
+  "situation": {
+    "description": "I rent lighting equipment to travelling theatre companies.",
+    "coverage": {
+      "maps": 9,
+      "missed": 0,
+      "incomplete": false
+    },
+    "answers": [
+      {
+        "miner": "Telegraph general model",
+        "id": "6274",
+        "usable": false,
+        "why": "Its answer could not be read"
+      },
+      {
+        "miner": "AsuraProof Chat Engine",
+        "id": "6861",
+        "usable": true,
+        "why": null
+      }
+    ],
+    "dependencies": [
+      {
+        "kind": "payments",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "banking transaction processing",
+            "behind": "SWIFT network stability",
+            "ifLost": "cash flow halts immediately"
+          }
+        ]
+      },
+      {
+        "kind": "power",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "grid electricity supply",
+            "behind": "generation and transmission lines",
+            "ifLost": "cannot test or charge batteries"
+          }
+        ]
+      },
+      {
+        "kind": "transport",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "moving heavy gear",
+            "behind": "fuel and road access",
+            "ifLost": "cannot deliver or collect equipment"
+          }
+        ]
+      },
+      {
+        "kind": "people",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "skilled technical staff",
+            "behind": "labor market availability",
+            "ifLost": "maintenance backlog grows"
+          }
+        ]
+      },
+      {
+        "kind": "equipment",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "spare bulbs and parts",
+            "behind": "global manufacturing chains",
+            "ifLost": "rentals fail mid-show"
+          }
+        ]
+      },
+      {
+        "kind": "rules",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "safety compliance checks",
+            "behind": "government regulatory bodies",
+            "ifLost": "legal liability increases sharply"
+          }
+        ]
+      }
+    ],
+    "downstream": [
+      {
+        "kind": "customers",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "theatre production support",
+            "behind": "audiences and venues",
+            "ifLost": "shows cancel or delay"
+          }
+        ]
+      },
+      {
+        "kind": "community",
+        "observations": [
+          {
+            "miner": "AsuraProof Chat Engine",
+            "what": "local arts ecosystem",
+            "behind": "cultural tourism sector",
+            "ifLost": "regional events diminish"
+          }
+        ]
+      }
+    ],
+    "followUp": [
+      {
+        "q": "Which state or territory are you in?",
+        "options": [
+          "NSW",
+          "VIC",
+          "QLD",
+          "WA",
+          "SA",
+          "TAS",
+          "ACT",
+          "NT"
+        ]
+      },
+      {
+        "q": "Do you own the trucks?",
+        "options": [
+          "Yes",
+          "No",
+          "Leased"
+        ],
+        "by": "AsuraProof Chat Engine"
+      }
+    ],
+    "possibleLinks": [
+      {
+        "suggestedProvider": "CommBank",
+        "incidentOrigin": "Home Affairs",
+        "mapStanding": "possible"
+      },
+      {
+        "suggestedProvider": "NAB",
+        "incidentOrigin": "National Australia Bank",
+        "mapStanding": "origin"
+      },
+      {
+        "suggestedProvider": "NAB",
+        "incidentOrigin": "Australia Post",
+        "mapStanding": "possible"
+      }
+    ],
+    "limitations": "One usable answer. Unverified suggestions only. No actual customer or supplier relationship, incident exposure, financial loss or likelihood established."
+  },
+  "offlineReplay": {
+    "revision": "12a764c",
+    "extraSpend": 0,
+    "miner": "6274",
+    "issue": "Malformed downstream list. Only the complete first array was read as possible needs. No supplier list, votes or map links from this response.",
+    "suggestions": [
+      {
+        "kind": "equipment",
+        "label": "Equipment and premises",
+        "what": "rental lighting gear"
+      },
+      {
+        "kind": "power",
+        "label": "Electricity",
+        "what": "electricity for lighting"
+      },
+      {
+        "kind": "transport",
+        "label": "Transport and roads",
+        "what": "transport for equipment"
+      },
+      {
+        "kind": "payments",
+        "label": "Payments and banking",
+        "what": "client payments"
+      },
+      {
+        "kind": "software",
+        "label": "Software and online services",
+        "what": "booking and inventory"
+      },
+      {
+        "kind": "people",
+        "label": "People and workers",
+        "what": "skilled technicians"
+      }
+    ]
+  }
+}

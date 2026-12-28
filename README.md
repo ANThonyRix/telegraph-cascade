@@ -158,13 +158,15 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Builder | Contribution |
 |---|---|
 | zkasuran | Telegraph Cascade: the idea, design, investigation engine and interface. Miner #5230 `zk-docgraph` |
-| investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint |
+| investor567768 (Chrysolite) | Power grid route in My footprint, and the grid events endpoint; plain next steps that name people, a price per kWh and local time |
+| Quincybob (thisyearnofear) | Miners #6309 `fourcast-sports-intelligence` and #6898 `cognivern-task-quality`; impact paths and the switching what-if on My situation, checking a reported effect, following chains past six steps, and the fix for a part counted as a group total |
 | ace-coderr | The Bazaarvoice incident, six fixes, this restoration. Miner #7039 `osuwon-footing` |
 | Spillway | Miner #7083 `spillway` |
 | AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money |
 | Truvian (mrnetwork0001) | Miners #7052 `truvian-asx-price` and #7065 `truvian-news-headlines` |
 | Countersign (ANThonyRix) | Miners #6762 `countersign-intel`, #6763 `countersign-enrich` and #6596 `countersign-maritime` |
-| defisensei-maxxing | Miner #7040 `sensei-disruption-cost` |
+| defisensei-maxxing | Miner #7040 `sensei-disruption-cost`, and asking it on every incident which regulator reports may be due |
+| George Agbe (georgeonweb3) | The claim guard and consequence queue, and the open questions shown from it |
 | Sireadell | Miner #6121 `txlens` |
 | Kelly (kellycryptos) | Miner #6769 `skyclaim-dns-ip-v1` (SkyClaim DNS Lookup) and the name server cross-check that uses it; suggested `truvian-asx-price` (#7052) as the share price source; the map controls for maritime and money owed links |
 | NFT KING (nftkingiii) | The guided five-step design, the whole-world map, head office places and the phone menu names. Miner #7082 Hindcast, which settles the share price forecasts |
