@@ -84,7 +84,7 @@ Each miner Cascade asks listed 0.01 test USDC a call on 27 December 2026. Before
 
 A full day of the job can reach 1.00, and never more, so the rest of the daily limit stays for visitors. It runs the maps first and shortens the notice checks to fit.
 
-A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05.
+A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05; your own situation 0.06 (0.08 with a domain), price and storm reading included.
 
 ## Checking it worked
 

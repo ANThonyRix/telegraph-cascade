@@ -1327,7 +1327,7 @@ function aboutForm() {
     el("label", "field", span("", "What do you do?"), box),
     el("label", "field", span("", "Website domain (optional)"), dom),
     btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
-    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Adding a domain also checks public DNS and web services (#6763, #6769) without sending the domain to those two miners. Each run costs this site up to 0.04 test USDC (0.06 with a domain). You pay nothing."),
+    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Adding a domain also checks public DNS and web services (#6763, #6769) without sending the domain to those two miners. You can ask 3 times a day, and sending an answer to a follow-up question counts as one. Each run costs this site up to 0.06 test USDC (0.08 with a domain). You pay nothing."),
   ];
 }
 async function runAbout() {
