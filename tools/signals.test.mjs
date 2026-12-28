@@ -155,3 +155,60 @@ test("A failed read of the version list never replaces it", async () => {
     else process.env.BLOB_READ_WRITE_TOKEN = token;
   }
 });
+
+test("A notice check that Telegraph turns away says why, and never replaces an earlier reading", async () => {
+  const { checkNotice } = await import("../api/investigate.js");
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const { INCIDENTS, cite } = await import("../api/_lib/records.js");
+  const original = globalThis.fetch;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  let publisher = 200;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/api/miners/")) return json({ miner: { activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } });
+    if (u.includes("/api/epoch")) return json({ current_epoch: 293 });
+    if (u.includes("/engine/ask/")) return json({ message: "This API key is limited to 30 requests a minute.", statusCode: 429 }, 429);
+    return new Response("<title>Notice</title>", { status: publisher });
+  };
+  process.env.TELEGRAPH_API_KEY = "tgk_" + "n".repeat(24);
+  try {
+    const check = () => withAllowance({ usd: 1, spent: 0 }, () => checkNotice(INCIDENTS[0], cite("w20")));
+    const turnedAway = await check();
+    assert.match(turnedAway.failed, /^Refused by Telegraph \(HTTP 429\): This API key is limited to 30 requests a minute\./);
+    assert.match(turnedAway.summary, /not checked\. Refused by Telegraph/);
+    assert.ok(turnedAway.consensus.providers.every((p) => /429/.test(p.error)));
+
+    const good = { ...turnedAway, failed: undefined, summary: "ACT stock availability varies", consensus: { providers: [{ status: "active" }] } };
+    const history = mergeEvents([], [good]);
+    assert.deepEqual(mergeEvents(history, [turnedAway]), [], "the good reading stays the latest");
+    const noted = mergeEvents([], [turnedAway]);
+    assert.equal(noted.length, 1, "with nothing to protect, the failure is noted with its reason");
+    assert.equal(mergeEvents(noted, [good]).length, 1, "and a real reading replaces it");
+
+    publisher = 403;
+    const unreadable = await check();
+    assert.match(unreadable.consensus.providers[0].error, /429|^Not sent/);
+  } finally {
+    delete process.env.TELEGRAPH_API_KEY;
+    globalThis.fetch = original;
+  }
+});
+
+test("A publisher that refuses the direct read makes the check unreadable, not a new reading", async () => {
+  const { checkNotice } = await import("../api/investigate.js");
+  const { INCIDENTS, cite } = await import("../api/_lib/records.js");
+  const original = globalThis.fetch;
+  const src = cite("w23");
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u === src.url) return new Response("denied", { status: 403 });
+    return new Response(JSON.stringify({ url: src.url, title: "Notice", content: "Daily store deliveries ramping up", text: "Daily store deliveries ramping up" }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    const r = await checkNotice(INCIDENTS[0], src);
+    assert.match(r.failed, /^Page unreadable: the publisher refused or failed the direct read \(HTTP 403\)/);
+    assert.equal(r.evaluation.match, false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

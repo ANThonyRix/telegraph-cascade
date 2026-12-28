@@ -14,10 +14,10 @@ import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { takeRun, liveLimits } from "./_lib/limits.js";
 import { runEstimate, whyNot, withBudget } from "./_lib/budget.js";
-import { transport } from "./_lib/telegraph.js";
+import { transport, paced } from "./_lib/telegraph.js";
 import { withRereads } from "./_lib/quotes.js";
 
-export const config = { maxDuration: 90 };
+export const config = { maxDuration: 200 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[a-z0-9-]{3,60}$/;
 
@@ -142,7 +142,8 @@ async function stream(req, res, id) {
   try {
     const done = await withBudget(cost, () =>
       investigate(seed, {
-        limits: { budgetMs: 60_000, maxCalls: 90 },
+        // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
+        limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
         onEvent: (e) => !closed && write(e.type, e),
       }),
     );

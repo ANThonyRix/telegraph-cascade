@@ -51,6 +51,14 @@ All of the above draw on one count, kept in Blob storage and shared by every ser
 
 The gaps in an earlier version of this limit (paths that did not use it, a count that could be overwritten, a limit per instance, no separate share for MCP) were found by onchaindc. onchaindc rechecked the shared limit on 27 December 2026 and could not spend past it. They also found that the account-key path set aside a flat 0.01 a call; it now sets aside the listed price.
 
+## Requests per minute
+
+Telegraph lets one account key make 30 requests a minute and refuses the rest with 429, without charging. Cascade sends at most 29 in any 61 seconds and waits for the next opening, so a large map takes two or three minutes. A request still refused is sent once more after the minute. Where no opening comes in the time a run has, the call is recorded as not sent.
+
+The first daily job, on 28 December 2026, did not do this: 30 calls were answered and charged, the rest were refused, both maps were kept and no notice could be checked.
+
+Every failed call now says why: refused by our budget, refused by Telegraph, timed out, or a page that could not be read. A check that could not be made never replaces an earlier reading. The Woolworths newsroom refuses automated reads (HTTP 403), so its notices show as unreadable.
+
 ## What a run costs
 
 Each miner Cascade asks listed 0.01 test USDC a call on 27 December 2026. Before each call the miner's current listed price is read from the node and set aside, then corrected to what the call cost. A price above `CASCADE_MAX_ASK_USD` (default 0.05) is refused before anything is sent; a price that cannot be read reserves that maximum. Calls are those of the saved run; the amount set aside is half as much again, and never under 0.15.

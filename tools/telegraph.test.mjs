@@ -264,3 +264,69 @@ test("A price that cannot be read reserves the per-call maximum", async () => {
   assert.deepEqual([short.sent, short.spent], [0, 0]);
   assert.match(short.error, /allowance is used up/);
 });
+
+// 28 December 2026: the daily job sent far more than 30 requests in its first minute. Telegraph answered 30 and refused
+// the rest with 429, so both maps were kept and every notice check said "Source unavailable".
+const MESSAGE_429 = "This API key is limited to 30 requests a minute.";
+function limitedEngine(windowMs, limit = 30) {
+  const seen = { answered: 0, refused: 0, times: [] };
+  const router = (url) => {
+    if (url.includes("/api/miners/")) return json({ miner: { registration_id: 7039, activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } });
+    if (url.endsWith("/api/epoch")) return json({ current_epoch: 293 });
+    const now = Date.now();
+    seen.times = seen.times.filter((t) => now - t < windowMs);
+    if (seen.times.length >= limit) return seen.refused++, json({ message: MESSAGE_429, statusCode: 429 }, 429);
+    seen.times.push(now);
+    seen.answered++;
+    return json({ result: { result: { ok: 1 }, cost_usd: 0.01 } });
+  };
+  return { seen, router };
+}
+// Each case has its own key, so that no case inherits another's minute.
+const keyEnv = (name, extra = {}) => ({ TELEGRAPH_API_KEY: "tgk_" + name.repeat(24), TELEGRAPH_URL: `https://${name}.node.example`, ...extra });
+const many = (n, env, options = {}) => Promise.all(Array.from({ length: n }, (_, i) => unbudgeted(MINER, { organisation: "Org " + i }, { env, useCache: false, ...options })));
+
+test("Forty-five requests at once stay inside Telegraph's 30 a minute, and all are answered", () => {
+  const engine = limitedEngine(300);
+  const spending = { usd: 1, spent: 0, closed: false };
+  return withFetch(async (url) => engine.router(url), async () => {
+    const out = await withAllowance(spending, () => many(45, keyEnv("p", { TELEGRAPH_KEY_MINUTE_MS: "400" })));
+    assert.deepEqual([engine.seen.answered, engine.seen.refused], [45, 0]);
+    assert.ok(out.every((r) => r.ok));
+    assert.equal(Number(spending.spent.toFixed(2)), 0.45);
+  });
+});
+
+test("A request Telegraph refuses for the minute is sent again once the minute has passed, and charged once", () => {
+  const engine = limitedEngine(200, 1);
+  const spending = { usd: 1, spent: 0, closed: false };
+  return withFetch(async (url) => engine.router(url), async () => {
+    const out = await withAllowance(spending, () => many(2, keyEnv("q", { TELEGRAPH_KEY_MINUTE_MS: "300" })));
+    assert.deepEqual([engine.seen.answered, engine.seen.refused], [2, 1]);
+    assert.ok(out.every((r) => r.ok));
+    assert.equal(Number(spending.spent.toFixed(2)), 0.02);
+  });
+});
+
+test("A call with no time to wait for the minute says who stopped it, and costs nothing", () => {
+  const engine = limitedEngine(60_000, 1);
+  const spending = { usd: 1, spent: 0, closed: false };
+  return withFetch(async (url) => engine.router(url), async () => {
+    const env = keyEnv("r");
+    const [first] = await withAllowance(spending, () => many(1, env));
+    const [refused] = await withAllowance(spending, () => many(1, env, { deadline: Date.now() + 5_000 }));
+    assert.ok(first.ok);
+    assert.equal(refused.provenance.error, `Refused by Telegraph (HTTP 429): ${MESSAGE_429}`);
+    const [held] = await withAllowance(spending, () => many(1, env, { deadline: Date.now() + 5_000 }));
+    assert.match(held.provenance.error, /^Not sent: Telegraph allows a key 30 requests a minute/);
+    assert.equal(held.provenance.routedThroughTelegraph, false);
+    assert.equal(engine.seen.refused, 1, "nothing more is sent into a used minute");
+    assert.equal(Number(spending.spent.toFixed(2)), 0.01);
+  });
+});
+
+test("A call our own budget stops says so", () =>
+  withFetch(async (url) => limitedEngine(1000).router(url), async () => {
+    const [r] = await withAllowance({ usd: 0.001, spent: 0 }, () => many(1, keyEnv("s")));
+    assert.equal(r.provenance.error, "Refused by our budget: This run's spending allowance is used up");
+  }));
