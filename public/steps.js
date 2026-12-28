@@ -101,27 +101,33 @@ export const weeklyCard = (g, onPick) => {
   const w = weeklyLoss(g);
   return w ? amountCard(w, onPick) : null;
 };
+// A public data source, such as Yahoo Finance's daily closes, is read directly. It is not a provider and is not counted.
+const isPublicData = (c) => c.transport === "public-data";
+const sourceName = (c) => (c.miner?.slug || c.provider || "Data source").replace(/ \(.*\)$/, "");
 /** One row for each provider that was asked, with what it does and how many of its calls answered. */
 export function providerRows(g, capabilities = []) {
   const by = new Map();
-  for (const c of g.calls || []) {
-    const name = c.miner?.slug || c.provider || "Data source";
+  const open = [...new Set((g.calls || []).filter(isPublicData).map(sourceName))];
+  const also = open.length ? el("p", "muted public-data", `Also read directly, as public data and not from a provider: ${open.join(", ")}.`) : null;
+  for (const c of (g.calls || []).filter((x) => !isPublicData(x))) {
+    const name = sourceName(c);
     const row = by.get(name) || { name, id: c.miner?.id, builder: c.miner?.builder, calls: 0, ok: 0 };
     row.calls += 1;
     if (c.ok !== false) row.ok += 1;
     by.set(name, row);
   }
   const rows = [...by.values()].sort((a, b) => b.calls - a.calls);
-  if (!rows.length) return el("p", "muted", "No provider has been asked about this one yet.");
+  if (!rows.length) return div("", el("p", "muted", "No provider has been asked about this one yet."), also);
   return section(
     `${count(rows.length, "provider")} answered`,
     div(
       "companies",
       ...rows.map((p) => {
         const role = capabilities.find((x) => p.id && x.id === p.id)?.role;
-        return div("company provider", span("company-copy", el("strong", "", p.name.replace(/ \(.*\)$/, "")), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null), span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)));
+        return div("company provider", span("company-copy", el("strong", "", p.name), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null), span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)));
       }),
     ),
+    also,
   );
 }
 /** Online services that two or more companies on the map both use: one failure there would reach them all. */

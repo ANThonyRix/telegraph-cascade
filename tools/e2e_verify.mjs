@@ -56,6 +56,12 @@ async function walk(page) {
   await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
   assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
+  // Yahoo's daily closes are public data: named, but not counted as a provider.
+  await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  const rows = await page.locator(".company.provider").allInnerTexts();
+  assert.ok(rows.length > 3 && !rows.some((t) => /yahoo/i.test(t)), "public data is not a provider row");
+  assert.match(await page.locator(".public-data").innerText(), /not from a provider: Yahoo Finance daily closes/);
   await page.locator("#rail .rail-steps a").first().click();
   await page.waitForFunction(() => location.pathname === "/live" && !location.search);
   assert.equal(await page.locator(".case .case-age").count(), await page.locator("a.case").count(), "every map in the list says when it was updated");
