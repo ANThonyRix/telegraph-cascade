@@ -10,7 +10,21 @@ const REACH = { best: 0, baseline: 1, worst: Infinity };
 const REACHES = { best: "Only this fails.", baseline: "This fails, and so does anything that directly relies on it.", worst: "This fails, and everything further along the chain fails with it." };
 // Something further back reaches the person only through what relies on it, so each case goes one step more.
 const REACHES_BACK = { best: "This fails, and so does what directly relies on it.", baseline: "This fails, then what relies on it, then what relies on that.", worst: REACHES.worst };
-export const startCase = (thing) => ({ thing, case: "baseline", days: { best: 1, baseline: 3, worst: 14 }, cover: 0, share: 1, takings: null });
+export function startCase(thing, delay = null) {
+  const days = { best: 1, baseline: 3, worst: 14 };
+  const sourced = [];
+  if (delay?.status === "checked" && delay.days) {
+    for (const k of ["best", "baseline", "worst"]) {
+      if (Number.isFinite(delay.days[k]) && delay.days[k] >= 0) {
+        days[k] = Math.round(Math.min(365, Math.max(0, delay.days[k])));
+        sourced.push(k);
+      }
+    }
+    if (!sourced.includes("best") && days.best > days.baseline) days.best = days.baseline;
+    if (!sourced.includes("worst") && days.worst < days.baseline) days.worst = days.baseline;
+  }
+  return { thing, case: "baseline", days, cover: 0, share: 1, takings: null, sourced };
+}
 
 // What each kind is called when a miner says what lies behind something else.
 const WORDS = {
