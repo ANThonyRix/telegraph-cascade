@@ -7,6 +7,7 @@ import { withDeadline } from "./_lib/telegraph.js";
 import { detonate, targets, referenceLags, SCENARIOS } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
 import { COST, withBudget } from "./_lib/budget.js";
+import { addConditions, isFree } from "./_lib/conditions.js";
 
 export const config = { maxDuration: 60 };
 
@@ -37,9 +38,11 @@ async function handle(req, res) {
   if (!Array.isArray(states) || states.length > 8 || states.some((s) => typeof s !== "string") || !(Number(backupHours) >= 0 && Number(backupHours) <= 720))
     return send(res, { ok: false, error: "states must be a list of at most 8 state codes; backupHours a number from 0 to 720" }, 400);
   try {
-    const done = await withBudget(COST.detonate, () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) }));
+    // A power grid loss is worked out from what the user enters, so it runs even when today's paid calls are used up.
+    const run = () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) });
+    const done = isFree(target, contract) ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-    return send(res, { ok: true, result: done.value });
+    return send(res, { ok: true, result: await addConditions(done.value) });
   } catch (e) {
     return send(res, { ok: false, error: String(e.message || e).slice(0, 200) }, 400);
   }

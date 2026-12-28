@@ -13,6 +13,7 @@ import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { detonate, targets, SCENARIOS } from "./_lib/detonate.js";
+import { addConditions, isFree } from "./_lib/conditions.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { pathTo, revenueCounts } from "../public/core.js";
@@ -143,8 +144,12 @@ async function call(name, a, req) {
       if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
       return { ...summary(graph), change: saved.change };
     }
-    case "cascade_detonate":
-      return budgeted(COST.detonate, () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 }), process.env, MCP);
+    case "cascade_detonate": {
+      const run = () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 });
+      if (isFree(a.target, a.contract)) return addConditions(await run(), process.env, MCP);
+      const result = await budgeted(COST.detonate, run, process.env, MCP);
+      return result.nodes ? addConditions(result, process.env, MCP) : result;
+    }
     case "cascade_detonate_targets":
       return { targets: targets().map((t) => ({ id: t.id, name: t.name, kind: t.kind, evidence: t.evidence !== false })), scenarios: SCENARIOS };
     case "cascade_footprint":

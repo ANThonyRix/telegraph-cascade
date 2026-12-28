@@ -975,7 +975,7 @@ async function detonateControls() {
   const cost = el("small", "muted");
   const showPower = () => {
     const codes = t.targets.find((x) => x.id === d.target)?.states;
-    cost.textContent = codes ? "A power grid run asks no miner, so it is free unless you paste a contract." : "It asks miners through Telegraph, which costs test USDC, so it does not start by itself.";
+    cost.textContent = codes ? "The simulation is free. It also shows the grid's latest price and storm risk, asked through Telegraph while the day's limit allows." : "It asks miners through Telegraph, which costs test USDC, so it does not start by itself.";
     power.hidden = !codes;
     if (!codes) return power.replaceChildren();
     const chips = div("chips", ...codes.map((s) => {
@@ -1128,6 +1128,7 @@ function sameCount(g) {
     }),
   );
 }
+const readAt = (x) => `Read ${x.readAt.slice(11, 16)} UTC, ${date(x.readAt)}.`;
 function detonateBrief(g) {
   const d = state.detonate;
   const s = g.stats || {};
@@ -1146,6 +1147,10 @@ function detonateBrief(g) {
     reliant.length ? section("Relies on it (contract or published list)", ...reliant.slice(0, 40).map(listedRow)) : null,
     unclear.length ? section("Listed tenant, use unclear", ...unclear.slice(0, 40).map(listedRow)) : null,
     later.length ? section("Not exposed at this horizon", ...later.slice(0, 10).map((n) => div("unknown", icon("clock", 14), span("", `${n.name}${n.userStated ? ` · ${n.relation}` : n.exposedFromDay ? ` · expected around day ${n.exposedFromDay}` : n.assumed ? " · reliance assumed only in the worst case" : " · no reliance seen"}`)))) : null,
+    g.now?.price || g.now?.storm ? section("Latest price and storm risk",
+      g.now.price ? el("p", "", `Wholesale electricity cost ${g.now.price.audPerMwh < 0 ? "−" : ""}$${Math.abs(g.now.price.audPerMwh).toLocaleString("en-AU", { maximumFractionDigits: 2 })} (AUD) per MWh, in the five minutes from ${g.now.price.at.slice(11, 16)} UTC on ${date(g.now.price.at)}.`, el("small", "muted", ` ${readAt(g.now.price)}`)) : null,
+      g.now.storm ? el("p", "", `At ${g.now.storm.readAt.slice(11, 16)} UTC on ${date(g.now.storm.readAt)}, storm risk in ${g.now.city} for the next 48 hours was ${g.now.storm.level.toLowerCase()}, with gusts up to about ${g.now.storm.gustKmh} km/h${g.now.storm.estimated ? " (estimated)" : ""}.`) : null,
+      el("small", "muted", g.now.note)) : null,
     g.observed ? section("A real loss of supply, for scale", el("p", "", g.observed.statement), el("q", "", g.observed.evidence[0].quote), div("row", ...g.observed.evidence.map((v) => link(v.url, icon("external", 13), `AEMO notice ${v.noticeId}`)))) : null,
     section("Assumptions", ...g.assumptions.map((a) => el("p", "assume", a))),
     g.wouldChange?.length ? details("What would change this", ...g.wouldChange.map((x) => el("p", "", x))) : null,
