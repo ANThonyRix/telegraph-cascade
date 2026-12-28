@@ -1759,6 +1759,14 @@ dialog::backdrop {
 .pal-item:hover {
   background: var(--tint);
 }
+.pal-item small {
+  text-align: right;
+}
+.pal-none {
+  margin: 0;
+  padding: 14px 12px;
+  color: var(--muted);
+}
 #popup {
   padding: 0 20px 20px;
   display: grid;

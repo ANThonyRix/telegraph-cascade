@@ -8,6 +8,7 @@ import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
+import { find, examples } from "./find.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
@@ -1421,32 +1422,46 @@ function palette() {
   const d = $("#palette");
   const input = el("input");
   input.type = "search";
-  input.placeholder = "Search organisations, incidents and actions";
+  input.placeholder = "Ask in your own words, or type a name";
   input.setAttribute("aria-label", "Search");
   const list = div("pal-list");
   const g = current();
+  const incidents = state.index?.incidents || [];
+  // Every saved map is read, so a company in a hack that is not open can be found too.
+  const maps = new Map(g ? [[g.incidentId, g]] : []);
+  const open = ({ route, id, node }) => async () => {
+    await go(route, { id });
+    if (node) select(node);
+  };
+  const fill = (q) => () => {
+    input.value = q;
+    input.oninput();
+    input.focus();
+  };
   const items = () => {
     const q = input.value.toLowerCase().trim();
+    if (!q) return examples(incidents, state.incidentId).map((x) => ({ label: x, hint: "Example", stay: true, run: fill(x) }));
     const acts = [
-      ...Object.entries(ROUTES).map(([k, r]) => ({ label: `Go to ${r.title}`, hint: "View", run: () => go(k) })),
+      ...Object.entries(ROUTES).map(([k, r]) => ({ label: `Go to ${r.title}`, hint: "Page", run: () => go(k) })),
       { label: stage.layout === "geo" ? "Arrange by order (rings)" : "Arrange by location (map)", hint: "Layout", run: () => (stage.setLayout(stage.layout === "geo" ? "rings" : "geo"), mapUi()) },
       { label: throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", hint: "Action", run: async () => {
         if (state.route !== "providers") await go("providers");
         runLive();
       } },
-    ];
-    const nodes = (g?.nodes || []).map((n) => ({ label: n.name, hint: `${KINDS[n.kind] || n.kind} · ${n.depth === 0 ? "origin" : n.standing === "possible" ? "possible exposure" : n.depth != null ? "order " + n.depth : "provider"} · ${n.status}`, run: () => select(n.id) }));
-    const incs = (state.index?.incidents || []).map((i) => ({ label: i.organisation, hint: `Incident · ${i.title}`, run: () => go("affected", { id: i.id }) }));
-    return [...nodes, ...incs, ...acts].filter((x) => !q || `${x.label} ${x.hint}`.toLowerCase().includes(q)).slice(0, 12);
+    ].filter((x) => `${x.label} ${x.hint}`.toLowerCase().includes(q));
+    const found = find(input.value, { maps: [...maps.values()], incidents, openId: state.incidentId }).map((x) => ({ ...x, run: open(x) }));
+    return [...found, ...acts].slice(0, 12);
   };
   let active = 0;
+  let reading = true;
   const draw = () => {
     const xs = items();
     active = Math.min(active, Math.max(0, xs.length - 1));
+    if (!xs.length) return list.replaceChildren(el("p", "pal-none", reading ? "Looking through the saved maps…" : "Nothing in the saved maps matches that. Try a company, an incident or an industry."));
     list.replaceChildren(
       ...xs.map((x, i) => {
         const b = btn("pal-item", x.label, () => {
-          d.close();
+          if (!x.stay) d.close();
           x.run();
         }, span("", x.label), el("small", "muted", x.hint));
         if (i === active) b.setAttribute("aria-selected", "true");
@@ -1463,7 +1478,8 @@ function palette() {
     if (e.key === "ArrowDown") active = Math.min(xs.length - 1, active + 1);
     else if (e.key === "ArrowUp") active = Math.max(0, active - 1);
     else if (e.key === "Enter" && xs[active]) {
-      d.close();
+      e.preventDefault();
+      if (!xs[active].stay) d.close();
       return xs[active].run();
     } else return;
     e.preventDefault();
@@ -1473,6 +1489,10 @@ function palette() {
   draw();
   d.showModal();
   input.focus();
+  Promise.allSettled(incidents.filter((i) => !maps.has(i.id)).map(async (i) => maps.set(i.id, await loadCascade(i.id)))).then(() => {
+    reading = false;
+    if (d.open && input.isConnected && input.value.trim()) draw();
+  });
 }
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {

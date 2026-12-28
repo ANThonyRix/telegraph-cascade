@@ -241,6 +241,15 @@ try {
         await page.waitForFunction(() => document.querySelector(".stage").dataset.layout === "geo");
         // Search palette.
         await page.keyboard.press("Control+k");
+        // An example fills the box; its first answer opens the page that holds it.
+        await page.locator(".pal-item", { hasText: "cost?" }).click();
+        assert.match(await page.locator("#palette input").inputValue(), /cost\?$/);
+        assert.match(await page.locator(".pal-item").first().innerText(), /has cost so far/);
+        // A company in a hack that is not open is found as well.
+        await page.locator("#palette input").fill("kmart");
+        await page.locator(".pal-item", { hasText: "Yotpo incident" }).first().waitFor();
+        await page.locator("#palette input").fill("zzyzx");
+        await page.locator(".pal-none").waitFor();
         await page.locator("#palette input").fill("Coles");
         await page.keyboard.press("Enter");
         await page.waitForSelector(".insp-head h1");
