@@ -136,7 +136,7 @@ async function call(name, a, req) {
       const run = short ? { ok: false, message: short } : await takeRun(req);
       const refused = (message) => ({ ...(map ? summary(map) : {}), limited: message, change: null });
       if (!run.ok) return refused(run.message);
-      const done = await withBudget(cost, () => investigate(seedFor(inc), { limits: { budgetMs: 50_000, maxCalls: 90 } }), process.env, MCP);
+      const done = await withBudget(cost, () => investigate(seedFor(inc), { previous: map, limits: { budgetMs: 50_000, maxCalls: 90 } }), process.env, MCP);
       if (!done.ran) return refused(done.message);
       const graph = done.value;
       const saved = await save(graph);

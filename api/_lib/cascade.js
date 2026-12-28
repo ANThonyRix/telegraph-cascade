@@ -24,7 +24,8 @@ import {
   relevantSentences,
 } from "./capabilities.js";
 import { eventStudy } from "./markets.js";
-import { listed, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
+import { listed, inDirectory, mentions, mentions as mentionsOf, company, hasName } from "./entities.js";
+import { datedNotice, priorRead, priorQuote } from "./reuse.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
@@ -110,8 +111,12 @@ const REGULATORS = [
 ];
 
 class Investigation {
-  constructor(seed, { limits = {}, onEvent = () => {}, env = process.env } = {}) {
+  constructor(seed, { limits = {}, onEvent = () => {}, env = process.env, previous = null, directory = inDirectory } = {}) {
     this.seed = seed;
+    // The saved map, so a dated notice it has read is not paid for again.
+    this.previous = previous;
+    this.directory = directory;
+    this.prices = new Map();
     this.limits = { ...DEFAULT_LIMITS, ...limits };
     this.onEvent = onEvent;
     this.env = env;
@@ -218,6 +223,16 @@ class Investigation {
     if (q.about) this.nodes.get(q.about)?.questionIds.push(question.id);
     this.emit("question", { question });
     return question;
+  }
+
+  // An earlier answer, kept with its date and receipt and labelled, in place of asking again.
+  reuse(call, readOn, question) {
+    const kept = { ...call, reused: true, readOn, question: question.text };
+    if (!this.calls.some((c) => c.id === kept.id)) this.calls.push(kept);
+    question.callIds = [...(question.callIds || []), kept.id];
+    question.readOn = readOn;
+    this.emit("call", { call: kept, questionId: question.id });
+    return kept;
   }
 
   async call(capability, payload, question) {
@@ -548,7 +563,8 @@ class Investigation {
       const depth = this.depthOf(n.id);
       const asx = listed(n.name);
       if (asx) this.node({ id: n.id, ticker: n.ticker || asx.code, industry: asx.industry, marketCap: asx.cap });
-      if (depth <= 3)
+      // A name ASX's directory does not hold has no ASX notices, so nothing is paid to ask for them.
+      if (depth <= 3 && this.directory(n.name))
         this.question({
           capability: "disclosures",
           text: `Has ${n.name} told the ASX anything since ${this.seed.start}?`,
@@ -725,8 +741,15 @@ class Investigation {
 
   // 3. Independent read of a quoted document (ZK DocGraph).
   async extraction(q) {
-    const r = await this.call("extraction", q.payload, q);
     const f = this.findings.find((x) => x.id === q.findingId);
+    const kept = f && priorQuote(this.previous, q.payload.content, q.quote);
+    if (kept) {
+      const call = this.reuse(kept.call, kept.readOn, q);
+      f.verification = { ...kept.verification, readOn: kept.readOn, callId: call.id };
+      this.emit("verification", { findingId: f.id, verification: f.verification });
+      return { answer: f.verification.result };
+    }
+    const r = await this.call("extraction", q.payload, q);
     if (!r.ok || !f) {
       if (f) f.verification = { ...f.verification, result: "Source could not be read by the extraction miner", by: MINERS.extraction.slug };
       return { status: "failed", answer: r.provenance?.error || "No finding" };
@@ -1002,28 +1025,38 @@ class Investigation {
   async document(q) {
     const n = q.notice;
     let pdf = q.payload.url;
+    const kept = priorRead(this.previous, q.payload.url);
     try {
-      if (/displayAnnouncement\.do/.test(pdf)) {
+      if (!kept && /displayAnnouncement\.do/.test(pdf)) {
         const page = await read(pdf, { headers: { "user-agent": "Mozilla/5.0 TelegraphCascade" } }, 200_000);
         pdf = page.match(/name="pdfURL" value="(https:\/\/announcements\.asx\.com\.au\/asxpdf\/[^"]+\.pdf)"/)?.[1] || pdf;
       }
     } catch {}
-    const r = await this.call("extraction", { content: pdf, fields: "title, date" }, q);
-    if (!r.ok) return { status: "failed", answer: r.provenance.error };
-    const text = String(r.data?.content || "");
-    if (text.length < 200 || /Access to this site/i.test(text.slice(0, 200))) return { status: "unanswerable", answer: "Document text unavailable" };
+    let r, text = "";
+    if (kept) {
+      pdf = kept.pdf || pdf;
+      r = { provenance: this.reuse(kept.call, kept.readOn, q) };
+    } else {
+      r = await this.call("extraction", { content: pdf, fields: "title, date" }, q);
+      if (!r.ok) return { status: "failed", answer: r.provenance.error };
+      text = String(r.data?.content || "");
+      if (text.length < 200 || /Access to this site/i.test(text.slice(0, 200))) return { status: "unanswerable", answer: "Document text unavailable" };
+    }
     const originNames = [this.seed.name, this.seed.display, this.seed.name.replace(/ Group$/, ""), this.seed.asx && `ASX: ${this.seed.asx}`].filter(Boolean);
     const isOrigin = q.about === this.origin;
-    const sentences = isOrigin
-      ? relevantSentences(text, ["million", "billion", "impact", "suppl", "restor", "records", "online"])
-      : relevantSentences(text, originNames, 5, { names: true });
+    const sentences = kept
+      ? [...kept.sentences]
+      : isOrigin
+        ? relevantSentences(text, ["million", "billion", "impact", "suppl", "restor", "records", "online"])
+        : relevantSentences(text, originNames, 5, { names: true });
+    q.read = { pdf, sentences: [], extra: [], method: null };
     if (!sentences.length) {
       if (!isOrigin && this.nodes.has(q.about))
         this.node({ id: q.about, open: [`${n.company || n.code} notice of ${n.date} does not name ${this.seed.display}.`] });
       return { status: "answered", answer: isOrigin ? "No incident figures in this notice" : `Does not name ${this.seed.display}: not linked` };
     }
     // Once a notice names the origin, its figures about the disruption count too, even in sentences that do not repeat the name.
-    if (!isOrigin)
+    if (!isOrigin && !kept)
       for (const x of relevantSentences(text, ["million", "billion"], 20))
         if (sentences.length < 6 && !sentences.includes(x) && IMPACT.test(x) && amountOf(x)) sentences.push(x);
     const evidence = sentences.map((quote) => ({
@@ -1050,11 +1083,12 @@ class Investigation {
       questionId: q.id,
       callId: r.provenance.id,
       verification: {
-        method: `Full text of the ASX notice read by ${MINERS.extraction.slug} (${r.data?.method || "extraction"})`,
+        method: kept?.method || `Full text of the ASX notice read by ${MINERS.extraction.slug} (${r.data?.method || "extraction"})`,
         result: isOrigin ? "Primary source" : `Notice names ${this.seed.display}`,
         matched: true,
         by: MINERS.extraction.slug,
         callId: r.provenance.id,
+        ...(kept && { readOn: kept.readOn }),
       },
     });
     const info = company(n.code);
@@ -1097,7 +1131,9 @@ class Investigation {
       if (this.depthOf(id) <= 4) this.marketQuestions(id, n.code, name, this.depthOf(id), `${name} disclosed an effect. Measure the investor reaction.`);
     }
     // Consequences the company itself names travel one step further. Once a notice names the origin, read all of it.
-    const whole = relevantSentences(text, [""], 80);
+    const whole = kept ? [...new Set([...sentences, ...kept.extra])] : relevantSentences(text, [""], 80);
+    // Kept with the question: the passages this map was built from, so the next run need not buy them again.
+    q.read = { pdf, sentences, extra: whole.filter((x) => !sentences.includes(x) && [...DOWNSTREAM, ...REGIONS].some(([re]) => re.test(x))), method: f.verification.method };
     if (isOrigin) this.regions(whole, n, evidence, q, r);
     for (const sentence of [...new Set([...sentences, ...whole.filter((x) => DOWNSTREAM.some(([re]) => re.test(x)))])]) {
       for (const [re, label] of DOWNSTREAM) {
@@ -1112,7 +1148,8 @@ class Investigation {
           statement: `${name} names ${text.toLowerCase()} among those affected: "${sentence}"`,
           status: "stated",
           publishedAt: n.date,
-          evidence: [evidence.find((e) => e.quote === sentence)],
+          // A sentence read further down the notice is quoted from there.
+          evidence: [evidence.find((e) => e.quote === sentence) || { quote: sentence, url: pdf, publisher: evidence[0]?.publisher, publishedAt: n.date, sourceType: "ASX announcement" }],
           questionId: q.id,
           callId: r.provenance.id,
           verification: { method: "Named in the company's own ASX notice", result: "Effect size not stated" },
@@ -1269,6 +1306,7 @@ class Investigation {
       evidence: f.evidence,
       findingIds: [f.id],
     });
+    this.applyPrice(q.payload.code);
     return { answer: `${signed(e.abnormalPct)} points against the index over ${e.sessions} sessions` };
   }
   async price(q) {
@@ -1276,8 +1314,18 @@ class Investigation {
     if (!r.ok) return { status: "failed", answer: r.provenance.error };
     const p = readPrice(r.data);
     if (!p) return { status: "unanswerable", answer: "No price" };
-    const mkt = this.nodes.get("mkt:" + q.payload.ticker.toLowerCase());
-    const f = this.findings.find((x) => x.kind === "market" && x.subject === "mkt:" + q.payload.ticker.toLowerCase());
+    // The price can answer before the share price study has drawn its node, so it is held for whichever is last.
+    this.prices.set(q.payload.ticker.toUpperCase(), { p, callId: r.provenance.id });
+    this.applyPrice(q.payload.ticker);
+    return { answer: p.answer };
+  }
+
+  applyPrice(code) {
+    const held = this.prices.get(code.toUpperCase());
+    const mkt = this.nodes.get("mkt:" + code.toLowerCase());
+    const f = this.findings.find((x) => x.kind === "market" && x.subject === "mkt:" + code.toLowerCase());
+    if (!held) return;
+    const { p, callId } = held;
     if (f && mkt) {
       const close = mkt.market?.latest?.close;
       const diff = close ? Math.abs(close - p.priceAud) / p.priceAud : null;
@@ -1296,12 +1344,11 @@ class Investigation {
         matched: differs ? false : null,
         independent: false,
         by: MINERS.price.slug,
-        callId: r.provenance.id,
+        callId,
       };
       this.node({ id: mkt.id, price: p });
       this.emit("verification", { findingId: f.id, verification: f.verification });
     }
-    return { answer: p.answer };
   }
 
   // 6c. Reported annual revenue of a listed organisation (asx-company-facts #7055). Shown as revenue at stake per
@@ -1532,7 +1579,7 @@ class Investigation {
     };
     graph.stats = stats(graph);
     graph.stats.calls = this.calls.length;
-    graph.stats.telegraphCalls = this.calls.filter((c) => c.routedThroughTelegraph).length;
+    graph.stats.telegraphCalls = this.calls.filter((c) => c.routedThroughTelegraph && !c.reused).length;
     graph.stats.questions = this.questions.length;
     graph.stats.openQuestions = this.questions.filter((q) => q.status === "open").length;
     graph.stats.deferred = this.questions.filter((q) => q.status === "deferred" && q.capability !== "fundamentals").length;

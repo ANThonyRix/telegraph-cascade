@@ -16,7 +16,8 @@ const why = (calls) => {
 };
 
 export function keepReason(prev, next) {
-  const calls = (next.calls || []).filter((c) => !c.optional);
+  // A notice kept from an earlier run was not asked for in this one, so it says nothing about how this one went.
+  const calls = (next.calls || []).filter((c) => !c.optional && !c.reused);
   if (calls.length && !calls.some((c) => c.ok)) return `No source answered.${why(calls)}`;
   if (!prev) return null;
   const failed = calls.filter((c) => !c.ok).length;

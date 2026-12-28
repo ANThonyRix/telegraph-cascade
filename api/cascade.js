@@ -142,6 +142,7 @@ async function stream(req, res, id) {
   try {
     const done = await withBudget(cost, () =>
       investigate(seed, {
+        previous: before,
         // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
         limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
         onEvent: (e) => !closed && write(e.type, e),
