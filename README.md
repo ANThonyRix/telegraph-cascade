@@ -138,7 +138,7 @@ node tools/bake_cascades.mjs # re-run every investigation and save the snapshots
 bash verify.sh               # unit, contract, evidence ledger and browser gates (CASCADE_OFFLINE=1 skips live calls)
 ```
 
-`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map · `public/cases.js` the cases for your own situation · `public/answers.js` who answered what.
+`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map · `public/cases.js` the cases for your own situation · `public/answers.js` who answered what · `public/simulate.js` a simulation in plain words.
 
 ## Limits
 

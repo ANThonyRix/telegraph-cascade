@@ -4,7 +4,7 @@
 // POST /api/detonate                 { target, durationHours: 24|168|720, scenario: best|baseline|worst, contract?, states?: [], backupHours? }
 // states and backupHours apply to power grid targets: where you operate, and how long your backup power lasts.
 import { withDeadline } from "./_lib/telegraph.js";
-import { detonate, asksNoMiner, targets, referenceLags, SCENARIOS } from "./_lib/detonate.js";
+import { detonate, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
 import { COST, withBudget } from "./_lib/budget.js";
 
@@ -17,7 +17,7 @@ async function handle(req, res) {
     return send(res, {
       ok: true,
       simulation: true,
-      targets: t.map((x) => ({ id: x.id, name: x.name, kind: x.kind, organisations: x.domains?.length || null, evidence: x.evidence !== false, ...(x.states ? { states: x.states } : {}) })),
+      targets: t.map((x) => ({ id: x.id, name: x.name, kind: x.kind, organisations: x.domains?.length || null, evidence: x.evidence !== false, rules: Object.fromEntries(Object.keys(SCENARIOS).map((k) => [k, ruleFor(x, k)])), ...(x.states ? { states: x.states } : {}) })),
       scenarios: SCENARIOS,
       durations: [24, 168, 720],
       lags: referenceLags().summary,

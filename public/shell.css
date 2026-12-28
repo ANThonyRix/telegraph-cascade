@@ -767,3 +767,10 @@ button.company:hover {
   gap: 4px;
   padding: 10px 0;
 }
+.sim .finding .row {
+  flex-wrap: wrap;
+}
+.sim .finding .row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

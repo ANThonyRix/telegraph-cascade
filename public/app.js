@@ -3,6 +3,7 @@
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
 // reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
+import { answer, groups, lengthOf } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -651,7 +652,7 @@ function scenarioPanel(g) {
   const rules = {
     best: "Counts what a source confirms or states.",
     baseline: `Also counts named-source estimates: ${have("estimated") || "none"} on this map.`,
-    worst: `Also counts unverified news reports: ${have("reported") || "none"} on this map.`,
+    worst: `Also counts news reports nobody has verified: ${have("reported") || "none"} on this map.`,
   };
   const deepest = (k) => {
     const keep = scenarioKeep(g, k);
@@ -678,10 +679,10 @@ function scenarioPanel(g) {
     weekly
       ? div("amount-card what-if", span("amount-big", audM(weekly.low * h.weeks)), el("p", "", `More lost sales if it lasts ${h.weeks} more week${h.weeks > 1 ? "s" : ""}, at ${audM(weekly.low)} a week.`))
       : el("p", "notice", "No source gives a weekly loss for this one, so there is no amount to show."),
-    el("p", "", `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those, plus estimates by a named source", worst: "those, plus news reports nobody has verified" }[state.scenario]}.`),
+    el("p", "", `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those a source confirms or names, plus estimates by a named source", worst: "those a source confirms or names, plus estimates and news reports nobody has verified" }[state.scenario]}.`),
     details("What each case counts",
     same.length
-      ? el("p", "muted", same.length === 2 ? `All three scenarios count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
+      ? el("p", "muted", same.length === 2 ? `All three cases count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
       : null,
     ...(same.length
       ? Object.keys(H)
@@ -690,7 +691,7 @@ function scenarioPanel(g) {
             div(
               "differs",
               el("strong", "", H[k].label),
-              el("small", "muted", `${rules[k]} Deepest order ${deepest(k)}.${weekly ? ` ${H[k].weeks} more week${H[k].weeks > 1 ? "s" : ""}: ${audM(weekly.low * H[k].weeks)} further lost sales.` : ""}`),
+              el("small", "muted", `${rules[k]} ${deepest(k) ? `Reaches ${deepest(k)} step${deepest(k) > 1 ? "s" : ""} away.` : "Reaches nobody else."}${weekly ? ` ${H[k].weeks} more week${H[k].weeks > 1 ? "s" : ""}: ${audM(weekly.low * H[k].weeks)} more lost sales.` : ""}`),
             ),
           )
       : []),
@@ -698,8 +699,8 @@ function scenarioPanel(g) {
       "small",
       "muted",
       weekly
-        ? `Assumption, not a forecast: online services stay down ${h.weeks} more week${h.weeks > 1 ? "s" : ""}. The weekly rate is ${weekly.estimatedBy || "an analyst"}'s estimate (${weekly.evidence?.publisher || "source"}). Recalculate when restoration is announced. Probability not estimated.`
-        : "Scenarios change which unconfirmed consequences are counted. Confirmed facts stay fixed. Probability not estimated.",
+        ? `Assumption, not a forecast: online services stay down ${h.weeks} more week${h.weeks > 1 ? "s" : ""}. The weekly rate is ${weekly.estimatedBy || "an analyst"}'s estimate (${weekly.evidence?.publisher || "source"}). This changes once the company says when services will be back. Nobody has worked out how likely it is.`
+        : "The case changes which unconfirmed effects are counted. Confirmed facts stay the same. Nobody has worked out how likely each case is.",
     )),
     weekly ? el("small", "muted", "A what-if, not a forecast.") : null,
   );
@@ -952,20 +953,20 @@ async function detonateControls() {
     try {
       state.detonate.targets = await request("/api/detonate", null, 12000);
     } catch {
-      return left.replaceChildren(el("p", "notice", "Detonate is unavailable. Retry shortly."));
+      return left.replaceChildren(el("p", "notice", "Simulations are not available right now. Try again shortly."));
     }
   }
   const t = state.detonate.targets;
   const d = state.detonate;
   if (!d.target) d.target = t.targets[0]?.id;
-  const groups = { provider: "Shared providers (seen in public DNS)", organisation: "Organisations (documented dependants)", infrastructure: "Physical infrastructure" };
+  const groups = { provider: "Online services many organisations use", organisation: "Companies and agencies", infrastructure: "Power grids and ports" };
   const select = el("select");
-  select.setAttribute("aria-label", "Disruption target");
+  select.setAttribute("aria-label", "What fails");
   for (const [kind, label] of Object.entries(groups)) {
     const og = el("optgroup");
     og.label = label;
     for (const x of t.targets.filter((x) => x.kind === kind)) {
-      const o = el("option", "", `${x.name}${x.organisations ? ` · ${x.organisations} organisations` : ""}${x.evidence ? "" : " · no evidence yet"}`);
+      const o = el("option", "", `${x.name}${x.organisations ? ` · used by ${x.organisations} on our maps` : ""}${x.evidence ? "" : " · nothing known yet"}`);
       o.value = x.id;
       og.append(o);
     }
@@ -976,14 +977,19 @@ async function detonateControls() {
   select.onchange = () => {
     d.target = select.value;
     showPower();
+    explain();
     changed();
   };
+  // Says what the chosen case means for what was picked, before anything is run.
+  const meaning = el("small", "muted case-meaning");
+  const explain = () => (meaning.textContent = t.targets.find((x) => x.id === d.target)?.rules?.[d.scenario] || "");
   const seg = (items, key, label) => {
     const s = div("segment", ...items.map(([v, text], i) => {
       const b = btn("seg", text, () => {
         d[key] = v;
         s.style.setProperty("--i", String(i));
         for (const x of s.children) x.setAttribute("aria-pressed", String(x === b));
+        explain();
         changed();
       }, text);
       b.setAttribute("aria-pressed", String(d[key] === v));
@@ -999,7 +1005,7 @@ async function detonateControls() {
   const cost = el("small", "muted");
   const showPower = () => {
     const codes = t.targets.find((x) => x.id === d.target)?.states;
-    cost.textContent = codes ? "A power grid run asks no miner, so it is free unless you paste a contract." : "It asks miners through Telegraph, which costs test USDC, so it does not start by itself.";
+    cost.textContent = codes ? "This one is free unless you paste a contract, because nobody has to be asked." : "It asks providers through Telegraph, which costs test money, so it starts only when you press the button.";
     power.hidden = !codes;
     if (!codes) return power.replaceChildren();
     const chips = div("chips", ...codes.map((s) => {
@@ -1030,23 +1036,24 @@ async function detonateControls() {
     power.replaceChildren(el("div", "field", span("", "Where you operate"), chips), el("label", "field", span("", "Backup power at your sites (hours)"), hours));
   };
   showPower();
+  explain();
   const contract = el("textarea");
   contract.rows = 3;
   contract.maxLength = 2000;
-  contract.placeholder = "Optional: paste your service terms (fee, service credits, caps, termination) to see what is owed at each length.";
+  contract.placeholder = "Paste the part about outages: the fee, any money back, limits, and when you can leave.";
   contract.value = d.contract;
   contract.setAttribute("aria-label", "Contract terms");
   contract.onchange = () => (d.contract = contract.value);
   left.replaceChildren(...[
-    head("What if it goes on, or something else fails?", "These are what-ifs, not forecasts. They never change the record of a real hack."),
+    head("What if it goes on, or something else fails?", "Try a what-if and see who would feel it. Nothing here changes the record of a real hack."),
     scenarioBox,
     el("h2", "sec-title", "If something else fails"),
-    el("p", "muted", "Pick a company, a service or a power grid. Who relies on it comes from evidence, and the timing comes from how real cascades unfolded."),
+    el("p", "muted", "Pick a company, an online service, a port or a power grid. Who relies on it comes from published records. How soon they feel it comes from past cases, where there are any."),
     el("label", "field", span("", "What fails"), select),
     power,
     el("div", "field", span("", "For how long"), seg([[24, "24 hours"], [168, "7 days"], [720, "30 days"]], "hours", "Duration")),
-    el("div", "field", span("", "Scenario"), seg([["best", "Best"], ["baseline", "Baseline"], ["worst", "Worst"]], "scenario", "Scenario")),
-    el("label", "field", span("", "Your contract (optional)"), contract),
+    el("div", "field", span("", "How bad it gets"), seg([["best", "Best"], ["baseline", "Baseline"], ["worst", "Worst"]], "scenario", "How bad it gets"), meaning),
+    el("label", "field", span("", "Your contract with them (optional), to see what you would be owed"), contract),
     btn("btn primary", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
     selfStarts() ? null : cost,
   ].filter(Boolean));
@@ -1121,33 +1128,29 @@ function termCard(t) {
     div("row", el("strong", "", t.covers)),
     el("p", "", `At this length: ${t.owed}.`),
     el("p", "muted", Object.entries(t.byLength).map(([length, share]) => `${length}: ${share}`).join(" · ")),
-    el("small", "muted", `Seen in public DNS for ${t.seen.join(", ")}.`),
+    el("small", "muted", `Public internet records show it used by ${t.seen.join(", ")}.`),
     evidenceItem({ quote: t.quote, url: t.url, publisher: t.title, publishedAt: t.updated, sourceType: `read ${date(t.readOn, true)}` }),
   );
 }
-// Scenarios that expose as many as this one, and what still differs between them.
+// Cases that hit as many as this one, and what still differs between them.
 function sameCount(g) {
   const mine = g.compare?.find((c) => c.scenario === g.scenario);
   const twins = mine ? g.compare.filter((c) => c !== mine && c.exposed === mine.exposed) : [];
   if (!twins.length) return null;
   const rows = [mine, ...twins];
-  const timing = (c) => (c.firstDay ? `effects from day ${c.firstDay} to day ${c.lastDay}` : c.exposed && g.target?.id.startsWith("grid:") ? "effects from the first hour" : c.exposed ? "no timing: the evidence gives none" : "nothing exposed");
-  const differs = [
-    new Set(rows.map(timing)).size > 1 ? "timing" : null,
-    new Set(rows.map((c) => c.depth)).size > 1 ? "depth" : null,
-    new Set(rows.map((c) => [...c.names].sort().join("|"))).size > 1 ? "which organisations" : null,
-  ].filter(Boolean);
-  return section(
-    "Same count, what differs",
-    el("p", "muted", `${rows.map((c) => c.label).join(" and ")} each expose ${mine.exposed}. ${differs.length ? `They differ in ${differs.join(", ")} and in what is assumed.` : "Same organisations, timing and depth: only the assumption differs."}`),
+  const timing = (c) => (c.firstDay ? (c.firstDay === c.lastDay ? `Felt from about day ${c.firstDay}.` : `Felt between about day ${c.firstDay} and day ${c.lastDay}.`) : c.exposed && g.target?.id.startsWith("grid:") ? "Felt from the first hour." : c.exposed ? "Nothing says how soon it would be felt." : "Nobody is counted as hit.");
+  const labels = rows.map((c) => c.label);
+  return details(
+    `Why ${labels.length > 2 ? "all three cases" : labels.join(" and ")} come to ${mine.exposed}`,
+    el("p", "muted", "They count the same number, but not on the same terms."),
     ...rows.map((c) => {
       const only = c.names.filter((n) => !mine.names.includes(n));
       return div(
         "finding",
         div("row", el("strong", "", c.label)),
-        el("p", "", `${timing(c)} · deepest order ${c.depth}`),
-        el("small", "muted", c.rule),
-        only.length ? el("small", "muted", `Not exposed in ${mine.label}: ${only.slice(0, 8).join(", ")}.`) : null,
+        el("p", "", c.rule),
+        el("small", "muted", timing(c)),
+        only.length ? el("small", "muted", `Not hit in ${mine.label}: ${only.slice(0, 8).join(", ")}.`) : null,
       );
     }),
   );
@@ -1155,27 +1158,28 @@ function sameCount(g) {
 function detonateBrief(g) {
   const d = state.detonate;
   const s = g.stats || {};
-  const exposed = g.nodes.filter((n) => n.depth > 0 && n.status === "simulated");
-  const reliant = g.nodes.filter((n) => n.depth > 0 && n.status === "documented" && !n.unclear);
-  const unclear = g.nodes.filter((n) => n.depth > 0 && n.unclear);
+  const { hit, listed, unclear, later, unsure } = groups(g);
   const listedRow = (n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name)), el("small", "muted", n.relation || ""));
-  const later = g.nodes.filter((n) => n.depth > 0 && n.status !== "simulated" && n.status !== "documented");
+  const person = (n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name), n.exposedFromDay ? chip(`about day ${n.exposedFromDay}`, "mono") : null), el("small", "muted", n.relation || [...new Set((n.services || []).map((x) => x.service))].join(", ") || ""));
+  const [assumed, ...worked] = g.assumptions;
   return div(
     "brief sim",
-    div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${{ 24: "24 hours", 168: "7 days", 720: "30 days" }[d.hours]} · ${g.scenarioLabel}`), el("p", "muted", "Hypothetical. Not a forecast and not a real incident.")),
-    div("stats three", stat("Exposed", String(s.exposed ?? exposed.length), g.durationMatters === false ? (g.terms?.length ? "the same at every length" : "duration makes no difference") : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or unclear", String(s.pending ?? later.length)), stat("Deepest order", String(s.depth ?? 0))),
-    g.terms?.length ? section("What the length changes: what is owed", ...g.terms.map(termCard)) : null,
+    div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is.")),
+    div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
+    assumed ? section(`What ${g.scenarioLabel} means here`, el("p", "", assumed)) : null,
+    hit.length ? section("Who would feel it", ...hit.slice(0, 14).map(person), hit.length > 14 ? details(`${hit.length - 14} more`, ...hit.slice(14).map(person)) : null) : null,
+    later.length ? section("Who could feel it if it went on", ...later.slice(0, 20).map(person)) : null,
+    unsure.length ? section("Shown, but not counted", el("p", "muted", "Nothing found shows that these would be hit."), ...unsure.slice(0, 20).map((n) => div("unknown", icon("clock", 14), span("", `${n.name}${n.userStated ? ` · ${n.relation}` : n.assumed ? " · relies on one that is hit" : n.exposedFromDay ? " · may rely on it" : " · no sign that it uses this"}`)))) : null,
+    listed.length ? section("On record as using it", el("p", "muted", "From published contracts and lists. Nothing says how soon they would feel it, so they are not counted."), ...listed.slice(0, 40).map(listedRow)) : null,
+    unclear.length ? section("Listed as a tenant, use not clear", ...unclear.slice(0, 40).map(listedRow)) : null,
+    g.terms?.length ? section("What customers would be owed", ...g.terms.map(termCard)) : null,
+    g.contract ? section("What your contract says you are owed", el("p", "", g.contract.summary), ...(g.contract.totals || []).map((t) => div("trow", span("", t.length), span("mono", (t.owed || []).map((o) => `${o.currency || ""} ${o.amount ?? ""}`).join(", ") || "–"), span("muted", (t.can_terminate || []).length ? "you could end the contract" : ""))), g.contract.reporting ? el("small", "muted", g.contract.reporting) : null) : null,
+    g.observed ? section("A real loss of power, for scale", el("p", "", g.observed.statement), el("q", "", g.observed.evidence[0].quote), div("row", ...g.observed.evidence.map((v) => link(v.url, icon("external", 13), `AEMO notice ${v.noticeId}`)))) : null,
+    worked.length ? section("How this was worked out", ...worked.map((a) => el("p", "assume", a))) : null,
     sameCount(g),
-    exposed.length ? section("Exposed in this scenario", ...exposed.slice(0, 14).map((n) => btn("finding action", `Open ${n.name}`, () => select(n.id), div("row", el("strong", "", n.name), n.exposedFromDay ? chip(`from day ${n.exposedFromDay}`, "mono") : null), el("small", "muted", n.relation || (n.services || []).map((x) => x.service).join(", ") || "")))) : null,
-    reliant.length ? section("Relies on it (contract or published list)", ...reliant.slice(0, 40).map(listedRow)) : null,
-    unclear.length ? section("Listed tenant, use unclear", ...unclear.slice(0, 40).map(listedRow)) : null,
-    later.length ? section("Not exposed at this horizon", ...later.slice(0, 10).map((n) => div("unknown", icon("clock", 14), span("", `${n.name}${n.userStated ? ` · ${n.relation}` : n.exposedFromDay ? ` · expected around day ${n.exposedFromDay}` : n.assumed ? " · reliance assumed only in the worst case" : " · no reliance seen"}`)))) : null,
-    g.observed ? section("A real loss of supply, for scale", el("p", "", g.observed.statement), el("q", "", g.observed.evidence[0].quote), div("row", ...g.observed.evidence.map((v) => link(v.url, icon("external", 13), `AEMO notice ${v.noticeId}`)))) : null,
-    section("Assumptions", ...g.assumptions.map((a) => el("p", "assume", a))),
     g.wouldChange?.length ? details("What would change this", ...g.wouldChange.map((x) => el("p", "", x))) : null,
-    g.openQuestions?.length ? section("Unknowns", ...g.openQuestions.map((x) => div("unknown", icon("question", 14), span("", x)))) : null,
-    g.contract ? section("Your contract", el("p", "", g.contract.summary), ...(g.contract.totals || []).map((t) => div("trow", span("", t.length), span("mono", (t.owed || []).map((o) => `${o.currency || ""} ${o.amount ?? ""}`).join(", ") || "–"), span("muted", (t.can_terminate || []).length ? "termination right" : ""))), g.contract.reporting ? el("small", "muted", g.contract.reporting) : null) : null,
-    details(`Calls · ${g.calls.length}`, ...g.calls.map(callCard)),
+    g.openQuestions?.length ? section("What nobody could tell us", ...g.openQuestions.map((x) => div("unknown", icon("question", 14), span("", x)))) : null,
+    g.calls.length ? details(`Who was asked · ${g.calls.length}`, ...g.calls.map(callCard)) : null,
   );
 }
 

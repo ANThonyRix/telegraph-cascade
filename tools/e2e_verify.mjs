@@ -290,6 +290,9 @@ try {
         await page.getByRole("button", { name: "Best", exact: true }).click();
         await page.getByRole("button", { name: "Run simulation" }).click();
         await page.waitForFunction(() => /24 hours · Best case/.test(document.querySelector(".brief.sim .sim-setup")?.textContent || ""), null, { timeout: 30000 });
+        assert.match(await page.locator(".brief.sim .lead").first().innerText(), /would feel it|Nobody Cascade knows of/);
+        assert.doesNotMatch(await page.locator(".brief.sim").innerText(), /\b(horizon|dependants?|deepest order|exposed)\b/i, "the result is in plain words");
+        assert.match(await page.locator(".case-meaning").innerText(), /rely on it directly/);
         const short = Number(await page.locator(".brief.sim .stat .value").first().innerText());
         await page.getByRole("button", { name: "30 days" }).click();
         await page.getByRole("button", { name: "Worst", exact: true }).click();

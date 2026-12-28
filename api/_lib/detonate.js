@@ -67,20 +67,27 @@ export function referenceLags(cascades = loadCascades()) {
 }
 
 export const SCENARIOS = {
-  best: { label: "Best case", speed: 1.5, maxOrder: 1, unknownExposed: false, note: "Dependants take 1.5 times the observed lag to feel effects; only direct dependants are exposed." },
-  baseline: { label: "Baseline", speed: 1, maxOrder: 2, unknownExposed: false, note: "Observed lags; effects reach two documented steps." },
-  worst: { label: "Worst case", speed: 0.5, maxOrder: 3, unknownExposed: true, note: "Effects arrive in half the observed lag and follow every documented step; unknown reliance counts as exposed." },
+  best: { label: "Best case", speed: 1.5, maxOrder: 1, unknownExposed: false, note: "Only those who rely on it directly are hit, and they feel it later than in past cases: 1.5 times the usual delay." },
+  baseline: { label: "Baseline", speed: 1, maxOrder: 2, unknownExposed: false, note: "Those who rely on it are hit after the usual delay in past cases, and so are those who rely on them." },
+  worst: { label: "Worst case", speed: 0.5, maxOrder: 3, unknownExposed: true, note: "It spreads in half the usual delay and reaches up to three steps away." },
+};
+// At a port the terminals stop first. Which industries follow is named by a provider, and how surely is not known.
+export const PORT_RULES = {
+  best: "Only the companies that run the terminals are hit.",
+  baseline: "The companies that run the terminals are hit. Industries that use the port are shown but not counted.",
+  worst: "The companies that run the terminals are hit, and the industries that use the port are counted too.",
 };
 // A provider outage has no lag to apply: the scenarios differ in which reliance is counted.
 export const PROVIDER_RULES = {
-  best: "Only services that rely wholly on the provider are counted.",
-  baseline: "Every service public DNS shows on the provider is counted; documented dependants of those organisations are shown, not counted.",
-  worst: "Unknown reliance counts as exposed, and so do documented dependants of exposed organisations.",
+  best: "Counts only organisations with a service that relies on it completely.",
+  baseline: "Counts every organisation that public internet records show using it. Those who rely on them are shown but not counted.",
+  worst: "Also counts organisations where nobody can tell whether they rely on it, and those who rely on the ones that are hit.",
 };
+export const ruleFor = (t, key) => (t.kind === "provider" ? PROVIDER_RULES : t.gridRegion ? GRID_SCENARIOS : t.port ? PORT_RULES : null)?.[key] || SCENARIOS[key].note;
 const HORIZON = { 24: 1, 168: 7, 720: 30 };
 
 /** What one scenario came to, so that two with the same count can be told apart. */
-function outcome(g, key) {
+function outcome(g, key, t) {
   const hit = g.nodes.filter((n) => n.depth > 0 && n.status === "simulated");
   const days = hit.map((n) => n.exposedFromDay).filter(Boolean);
   return {
@@ -91,7 +98,7 @@ function outcome(g, key) {
     firstDay: days.length ? Math.min(...days) : null,
     lastDay: days.length ? Math.max(...days) : null,
     depth: Math.max(0, ...hit.map((n) => n.depth || 0)),
-    rule: g.target.kind === "provider" ? PROVIDER_RULES[key] : g.target.id.startsWith("grid:") ? GRID_SCENARIOS[key] : SCENARIOS[key].note,
+    rule: ruleFor(t, key),
   };
 }
 
@@ -149,7 +156,7 @@ export async function detonate({ target, durationHours = 168, scenario = "baseli
   const shared = { t, horizon, cascades, lags, durationHours, contract, states, backupHours, env, ask: askOnce };
   const graph = await simulate(scenario, shared);
   const all3 = [];
-  for (const key of Object.keys(SCENARIOS)) all3.push(outcome(key === scenario ? graph : await simulate(key, shared), key));
+  for (const key of Object.keys(SCENARIOS)) all3.push(outcome(key === scenario ? graph : await simulate(key, shared), key, t));
   graph.compare = all3;
   return graph;
 }
@@ -174,7 +181,7 @@ async function simulate(scenario, { t, horizon, cascades, lags, durationHours, c
     findings: [],
     questions: [],
     calls: [],
-    assumptions: [t.kind === "provider" ? PROVIDER_RULES[scenario] : sc.note],
+    assumptions: [ruleFor(t, scenario)],
     wouldChange: [],
     openQuestions: [],
     reference: lags.summary,
@@ -231,14 +238,14 @@ function relies(graph, contracts, l) {
 }
 
 const contractNote = (c) =>
-  `Contract and published-list links (MONEY OWED, #${MINERS.contracts.id}) show who relies on it. They are not counted as exposed in any scenario.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is shown as use unclear, not as relying on it." : ""}${c.partial.map((p) => ` The miner returns ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
+  `Published contracts and lists (from MONEY OWED, #${MINERS.contracts.id}) show who uses it. They are listed, and not counted as hit in any case.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is listed separately." : ""}${c.partial.map((p) => ` It gives ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
 
 // Loss of supply in a grid region. No public source lists who is supplied where, so the only dependants drawn are the
 // states the user says they operate in. Everyone else stays an open question, as for the Port of Melbourne.
 const GRID_SCENARIOS = {
-  best: "Best case: only part of the region loses supply. Whether your sites are in that part is unknown, so none is counted as exposed.",
-  baseline: "Baseline: the whole region loses supply, and your sites are exposed once their backup power runs out.",
-  worst: "Worst case: the whole region loses supply and backup power does not start, so your sites are exposed at once.",
+  best: "Only part of the region loses power. Nobody can say whether your sites are in that part, so they are not counted as hit.",
+  baseline: "The whole region loses power, and your sites are hit once their backup power runs out.",
+  worst: "The whole region loses power and your backup does not start, so your sites are hit at once.",
 };
 function gridOutage(graph, t, { scenario, durationHours, horizon, states, backupHours }) {
   const wanted = [...new Set((Array.isArray(states) ? states : []).map((s) => String(s).toUpperCase()))];
@@ -258,12 +265,12 @@ function gridOutage(graph, t, { scenario, durationHours, horizon, states, backup
     const id = `you:${s.toLowerCase()}`;
     const relation = exposed
       ? from
-        ? `If your sites here lose supply, their backup runs out after ${h(from)}.`
+        ? `If your sites here lose power, their backup runs out after ${h(from)}.`
         : backup
-          ? "If your sites here lose supply and the backup does not start, they are without power from the first hour."
-          : "If your sites here lose supply, they are without power from the first hour."
+          ? "If your sites here lose power and the backup does not start, they are without power from the first hour."
+          : "If your sites here lose power, they are without power from the first hour."
       : scenario === "best"
-        ? "Only part of the region loses supply; whether your sites are in it is unknown."
+        ? "Only part of the region loses power. Nobody can say whether your sites are in it."
         : `Backup of ${h(backup)} covers the whole ${h(durationHours)}.`;
     const state = exposed ? "simulated" : "unknown";
     const day = exposed && from ? Math.min(horizon, Math.ceil(from / 24)) : null;
@@ -271,9 +278,9 @@ function gridOutage(graph, t, { scenario, durationHours, horizon, states, backup
     graph.links.push({ id: `sl_${graph.links.length}`, from: graph.origin, to: id, kind: "outage", status: state, relation, documented: false, basis: "You said you operate here", ...(day ? { exposedFromDay: day } : {}) });
   }
   if (!here.length)
-    graph.openQuestions.push(`Your own exposure: select ${t.states.join(" or ")} under "Where you operate" if you have sites there.`);
+    graph.openQuestions.push(`Whether you would lose power: choose ${t.states.join(" or ")} under "Where you operate" if you have sites there.`);
   graph.openQuestions.push(
-    `Who else loses power in ${GRID_NAMES[t.gridRegion]}: no Telegraph miner documents which organisations have sites on this grid. Cascade does not draw dependants without evidence.`,
+    `Who else loses power in ${GRID_NAMES[t.gridRegion]}: no provider lists which organisations have sites on this grid, so none are shown.`,
     "Builder request: a sourced list of organisations' sites by state, or distributor outage records by suburb.",
   );
   graph.wouldChange.push("A loss that is shorter, or that covers only part of the region.", "Generators or batteries that run for longer, or refuelling.", "Sites on a separate supply, or work moved to another state.");
@@ -293,11 +300,11 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
       for (const l of downstream) relies(graph, c, l);
       graph.durationMatters = false;
       graph.assumptions.push(contractNote(c));
-      if (!r.ok) graph.openQuestions.push(`The dependency miner did not answer (${r.provenance.error}).`);
+      if (!r.ok) graph.openQuestions.push(`The provider that looks up who relies on whom did not answer (${r.provenance.error}).`);
       return;
     }
     graph.openQuestions.push(
-      r.ok ? `${t.name} is not in the documented dependency dataset, so Cascade does not draw dependants.` : `The dependency miner did not answer (${r.provenance.error}).`,
+      r.ok ? `Nothing published was found that says who relies on ${t.name}, so nobody is shown.` : `The provider that looks up who relies on whom did not answer (${r.provenance.error}).`,
     );
     return;
   }
@@ -326,28 +333,35 @@ async function organisationOutage(graph, t, { horizon, sc, lags, env, ask }) {
           relation: `relies on ${step.supplier} for ${step.supplies}`,
         });
       }
+      const from = prev === graph.origin && i === 0 ? graph.origin : keyOf(step.supplier);
+      const said = `${step.customer} relies on ${step.supplier} for ${step.supplies}`;
+      prev = id;
+      // Paths to different companies share their first steps, which are one line on the map.
+      if (graph.links.some((l) => l.from === from && l.to === id && l.relation === said)) continue;
       graph.links.push({
         id: `sl_${graph.links.length}`,
-        from: prev === graph.origin && i === 0 ? graph.origin : keyOf(step.supplier),
+        from,
         to: id,
         kind: "dependency",
         status: status(lagSoFar, horizon),
-        relation: `${step.customer} relies on ${step.supplier} for ${step.supplies}`,
+        relation: said,
         evidence: [{ quote: step.quote, url: step.source_url, publishedAt: step.document_date, sourceType: step.source_type }],
         documented: true,
         exposedFromDay: lagSoFar,
       });
-      prev = id;
     }
   }
   const basis = ref("relies on it");
+  const stepDays = Math.max(1, Math.round(basis.median * sc.speed));
   graph.assumptions.push(
-    `Timing: dependants that rely on an organisation disclosed effects a median ${basis.median} days after the first notice in ${basis.n} observed case(s): ${basis.cases.map((c) => `${c.organisation} (${c.lagDays} days after ${c.incident})`).join("; ") || "no observed case, 7 days assumed"}.`,
-    `Each further step adds the same lag, times ${sc.speed}.`,
-    "Every link is a documented supply relationship. A link does not show that a disruption reaches the other side.",
+    basis.n
+      ? `Timing comes from past cases. The middle one of ${basis.n} was ${basis.median} days between the first notice and a company that relied on it reporting trouble: ${basis.cases.map((c) => `${c.organisation} (${c.lagDays} days after ${c.incident})`).join("; ")}.`
+      : `There is no past case to take the timing from, so ${basis.median} days is assumed.`,
+    `In this case each step away from ${t.name} adds ${stepDays} day${stepDays === 1 ? "" : "s"}.`,
+    "Every line on the map comes from a published record that one relies on the other. That does not prove trouble would reach them.",
   );
-  graph.wouldChange.push("An alternative supplier or a manual workaround at a dependant.", "A disruption limited to one product or service.");
-  if (!items.length) graph.openQuestions.push(`No documented organisation relies on ${t.name} within ${sc.maxOrder} step(s).`);
+  graph.wouldChange.push("Having another supplier, or a way to carry on by hand.", "Only one product or service failing, not all of them.");
+  if (!items.length) graph.openQuestions.push(`Nobody is on record as relying on ${t.name}.`);
 }
 
 async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, env, ask }) {
@@ -403,7 +417,7 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
   if (t.region) {
     const regional = domains.filter((x) => (cascades.flatMap((g) => g.links).find((l) => l.kind === "infrastructure" && (l.regions || []).includes(t.region) && l.relation?.startsWith(x.domain))));
     graph.assumptions.push(
-      `Hosting in ${t.region} is observed for ${regional.map((x) => x.domain).join(", ") || "none of these domains"}. Amazon name servers (Route 53) are global, so a regional outage would not stop name lookup; this simulation follows the dependency miner, which treats ${t.provider} as wholly unavailable.`,
+      `Seen running in Amazon's Sydney region (${t.region}): ${regional.map((x) => x.domain).join(", ") || "none of these sites"}. This simulation treats all of ${t.provider} as down. A real Sydney outage would be narrower, because the service that looks up its web addresses (Route 53) runs worldwide.`,
     );
   }
   // Worst case: documented dependants of exposed organisations, from the investigated cascades.
@@ -421,8 +435,8 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
     }
     graph.assumptions.push(
       sc.unknownExposed
-        ? "Organisations that rely on an exposed organisation (documented links) are assumed exposed too."
-        : "Organisations that rely on an exposed organisation are shown, not counted as exposed.",
+        ? "Anyone on record as relying on an organisation that is hit is assumed to be hit too."
+        : "Anyone who relies on an organisation that is hit is shown, but not counted.",
     );
   }
   // What the provider's own published agreements owe, for the services its dependants are seen to use.
@@ -432,19 +446,19 @@ async function providerOutage(graph, t, { horizon, sc, durationHours, cascades, 
     .filter((l) => l.kind === "infrastructure" && l.status === "observed" && l.to === "provider:" + provider.toLowerCase())
     .flatMap((l) => domains.filter((x) => l.relation.startsWith(x.domain + " ")).map((x) => [x.name, l.relation]));
   graph.terms = termsFor(provider, uses, { 24: 24, 168: 168, 720: 720 }[durationHours], { region: t.region || null });
-  const same = "public DNS shows who relies on this provider, not how long each service could cope without it";
+  const same = "public internet records show who uses it, not how long each could cope without it";
   graph.assumptions.push(
     graph.terms.length
-      ? `Who is exposed is the same at 24 hours, 7 days and 30 days: ${same}. Length changes what ${provider}'s published agreements owe, listed separately. A service credit is not compensation for loss, an organisation's own contract may differ, and it assumes one outage in a 30-day month.`
+      ? `Who is hit is the same at 24 hours, 7 days and 30 days: ${same}. What changes is how much ${provider} owes its customers under its published agreements, listed separately. That is money off the bill, not payment for losses. A customer's own contract may differ, and it assumes one outage in a 30-day month.`
       : NOTHING_OWED[provider]
-        ? `Duration makes no difference here: ${same}. ${NOTHING_OWED[provider].said}: "${NOTHING_OWED[provider].quote}" (${NOTHING_OWED[provider].url}).`
-        : `Duration makes no difference here: ${same}. No published recovery time, contract term or regulator deadline was read for ${provider}, so 24 hours, 7 days and 30 days are shown the same.`,
+        ? `How long it lasts makes no difference here: ${same}. ${NOTHING_OWED[provider].said}: "${NOTHING_OWED[provider].quote}" (${NOTHING_OWED[provider].url}).`
+        : `How long it lasts makes no difference here: ${same}. No published recovery time, contract term or legal deadline was read for ${provider}.`,
   );
 }
 
 function scenarioPick(sc, { wholly, any, affected }) {
   if (sc.speed > 1) return wholly;
-  if (sc.unknownExposed && affected === "unknown") return [{ service: "unknown reliance", hostname: "", effect: "Treated as exposed in the worst case." }];
+  if (sc.unknownExposed && affected === "unknown") return [{ service: "not known whether it relies on it", hostname: "", effect: "Counted as hit in the worst case." }];
   return any;
 }
 
@@ -459,7 +473,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
   if (port) {
     graph.portConditions = port;
     graph.assumptions.push(
-      `${port.port} (${port.locode || "AU"}) baseline before simulated shock: ${port.congestionLevel || "unknown"} congestion, ~${port.waitHours ?? "?"}h wait (${port.waitHoursBasis || "reported"}).`,
+      `${port.port} (${port.locode || "AU"}) before this what-if: ${port.congestionLevel || "unknown"} congestion, and a wait of ${port.waitHours == null ? "unknown length" : `about ${port.waitHours} hours`} (${port.waitHoursBasis || "reported"}).`,
       ...port.caveats,
     );
     graph.wouldChange.push("Shift in container traffic to Port Botany or Port of Brisbane, or manual berth allocation.");
@@ -488,7 +502,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
         status: status(stLag, horizon),
         exposedFromDay: stLag,
         simulated: true,
-        relation: "container terminal stevedore",
+        relation: "runs a container terminal there",
       });
       graph.links.push({
         id: `sl_${graph.links.length}`,
@@ -544,7 +558,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
     );
   if (!seen.size && !tenants.length) {
     graph.openQuestions.push(
-      `Neither ${MINERS.port.slug} (#${MINERS.port.id}) nor ${MINERS.contracts.slug} (#${MINERS.contracts.id}) returned dependants for ${t.name}.`,
+      `Neither ${MINERS.port.slug} (#${MINERS.port.id}) nor ${MINERS.contracts.slug} (#${MINERS.contracts.id}) could say who relies on ${t.name}.`,
     );
   }
 }
