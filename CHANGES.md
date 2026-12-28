@@ -56,6 +56,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/find.js`, `public/app.js`, `public/styles.css`, `tools/find.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh` | Search takes a question in plain words, such as "which banks were affected", and opens the page that answers it. It looks through every saved map, shows examples to press, and says so when nothing matches. It asks no miner |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 | `api/situation.js`, `api/_lib/situation.js`, `api/_lib/capabilities.js`, `api/_lib/budget.js`, `api/_lib/footprint.js`, `public/app.js`, `public/styles.css`, `vercel.json`, `tools/situation.test.mjs`, `tools/e2e_verify.mjs` | Start from your own situation, asked for by Ahmed Ali: describe what you do and Cascade asks two miners (#6274, #6861) what it relies on and who relies on it, with one or two follow-up questions. Suggestions are marked unchecked and kept apart from incidents on record |
+| `public/cases.js`, `public/app.js`, `public/styles.css`, `tools/cases.test.mjs`, `tools/e2e_verify.mjs`, `verify.sh`, `README.md` | Best, baseline and worst case for your own situation, asked for by Ahmed Ali: pick something you rely on, or something further back, and see what fails with it, how long you stop and who would notice. Each case follows the chain further. The starting days are Cascade's own and marked as having no evidence; amounts appear only from a figure you type. Asks no miner |
 
 ## New files
 

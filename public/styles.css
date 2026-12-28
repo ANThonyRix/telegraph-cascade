@@ -1482,6 +1482,49 @@ pre {
 .said .behind {
   font-size: 13px;
 }
+.mine {
+  scroll-margin-top: 12px;
+}
+.case-out {
+  display: grid;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.case-line {
+  font-size: 16px;
+  font-weight: 600;
+}
+.case-table {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.case-table > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+.case-table > [aria-current] {
+  border-color: var(--accent);
+}
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.trio label {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.trio input {
+  width: 100%;
+  min-width: 0;
+}
 .grid-event {
   display: grid;
   gap: 4px;

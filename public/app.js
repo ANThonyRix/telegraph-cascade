@@ -4,6 +4,7 @@
 // reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { createStage } from "./stage.js";
+import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
@@ -352,8 +353,11 @@ const incidentMeta = (id) => seed.incidents.find((i) => i.id === id) || state.in
 // ---------- painting ----------
 // The Simulate step keeps the real map until a simulation has been run.
 const simulating = () => state.route === "detonate" && !!state.detonate.result;
+// A case worked out for your own situation takes the map while it is open.
+const mine = () => (state.route === "footprint" && state.footprint.about.result && state.footprint.about.cases) || null;
 function current() {
   if (simulating()) return state.detonate.result;
+  if (mine()) return caseMap(state.footprint.about.result, mine());
   let g = state.cascade;
   if (!g) return null;
   if (state.asOf) g = projectAsOf(g, state.asOf);
@@ -378,8 +382,8 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
   stage.setLayer("money", state.route === "money");
   if (g) {
     // The map a live run produced names every node, until another incident or view is opened.
-    stage.setLayer("names", !simulating() && !state.asOf && state.live.named === state.incidentId);
-    stage.render(g, { simulation: simulating(), fitView: fit, reveal, redraw });
+    stage.setLayer("names", !simulating() && !mine() && !state.asOf && state.live.named === state.incidentId);
+    stage.render(g, { simulation: simulating() || !!mine(), fitView: fit, reveal, redraw });
     stage.setRegions(regionsFor(g));
     stage.setRegions(simulating() ? g.regions || [] : [], "simulated");
     applyDim(g);
@@ -429,6 +433,8 @@ function applyDim(g) {
 }
 
 function select(id, { focus = true } = {}) {
+  // The map of a case has nothing on record behind it, so pressing something only lights up its links.
+  if (mine()) return stage.select(id, { focus });
   state.selected = id;
   const picked = current()?.nodes.find((n) => n.id === id);
   if (picked?.standing === "possible" && (picked.linkSteps ?? 1) > 1 && stage.layers.exposure !== true) {
@@ -506,7 +512,7 @@ function renderRight() {
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
   else if (!g) body = div("loading", span("spinner"), el("p", "muted", "Loading the cascade…"));
-  else if (state.selected && g.nodes.some((n) => n.id === state.selected))
+  else if (state.selected && !mine() && g.nodes.some((n) => n.id === state.selected))
     body = nodeInspector(g, state.selected, { onPick: (id) => select(id), onClose: () => select(null) });
   else if (r === "detonate") body = simulating() ? detonateBrief(g) : div("brief");
   else if (r === "money") body = moneyBrief(g);
@@ -1278,6 +1284,7 @@ async function runAbout() {
   const run = ++a.run;
   a.busy = true;
   a.error = null;
+  a.cases = null;
   state.footprint.route = null;
   if (state.selected) select(null);
   paint({ fit: false });
@@ -1307,6 +1314,7 @@ function aboutBrief() {
   const heard = r.heard.filter((h) => h.usable);
   const onMap = async (x, need, name) => {
     const at = $("#scroll").scrollTop;
+    a.cases = null;
     state.footprint.route = { incidentId: x.incidentId, via: x.node, viaName: name, route: "suggested", place: r.place, statement: saidBy(name) ? `You named ${name}` : `A miner suggested that you may rely on ${name} for ${need.said[0].what}. Nobody has checked it` };
     if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
     paint();
@@ -1352,11 +1360,13 @@ function aboutBrief() {
         ),
       ),
       need.names.some((n) => !saidBy(n.name)) ? el("small", "muted", `Possible names, not checked: ${listOf(need.names.filter((n) => !saidBy(n.name)).map((n) => n.name))}`) : null,
+      down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
     );
   return div(
     "brief about",
     div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.answers.length ? el("p", "muted", r.answers.map((x) => x.a).join(" · ")) : null),
+    a.cases ? caseSection(r) : null,
     r.ask.length ? askMore(r) : null,
     section(
       "What has happened",
@@ -1377,6 +1387,126 @@ function aboutBrief() {
   );
 }
 // One or two questions whose answers change the list. Nothing is sent until the button is pressed.
+// ---------- best, baseline and worst case for your own situation ----------
+const daysOf = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+const dollars = (n) => `A$${n.toLocaleString("en-AU")}`;
+function whatIf(need) {
+  const b = btn("textlink", "What if this failed?", () => openCase(need.kind), "What if this failed?");
+  b.setAttribute("aria-label", `What if this failed? ${need.label}`);
+  return b;
+}
+function openCase(kind) {
+  const a = state.footprint.about;
+  // Figures already typed stay when another thing is tried.
+  a.cases = { ...(a.cases || a.lastCases || startCase(kind)), thing: kind };
+  a.lastCases = a.cases;
+  state.footprint.route = null;
+  state.selected = null;
+  stage.select(null);
+  paint();
+  renderRight();
+  sheet.open("half");
+  right.querySelector(".mine")?.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+}
+function caseSection(r) {
+  const a = state.footprint.about;
+  const c = a.cases;
+  const out = div("case-out");
+  const redraw = () => {
+    a.lastCases = c;
+    out.replaceChildren(...caseOutcome(r, c));
+    paint({ fit: false });
+  };
+  const pick = (items, at, label, set) => {
+    const s = div("segment", ...items.map(([v, text], i) => {
+      const b = btn("seg", text, () => {
+        set(v);
+        s.style.setProperty("--i", String(i));
+        for (const x of s.children) x.setAttribute("aria-pressed", String(x === b));
+        redraw();
+      }, text);
+      b.setAttribute("aria-pressed", String(v === at));
+      return b;
+    }));
+    s.setAttribute("aria-label", label);
+    s.style.setProperty("--i", String(items.findIndex(([v]) => v === at)));
+    return s;
+  };
+  const number = (label, value, set, more = {}) => {
+    const i = el("input");
+    Object.assign(i, { type: "number", min: "0", step: "1", inputMode: "numeric", value: value ?? "", ...more });
+    i.setAttribute("aria-label", label);
+    i.oninput = () => {
+      set(i.value);
+      redraw();
+    };
+    return i;
+  };
+  const field = (label, ...x) => div("field", span("", label), ...x);
+  const back = furtherBack(r.needs);
+  const thing = [...r.needs, ...back].find((n) => n.kind === c.thing);
+  const which = el("select");
+  const group = (label, list) => {
+    const g = el("optgroup");
+    g.label = label;
+    g.append(...list.map((n) => {
+      const o = el("option", "", n.label);
+      o.value = n.kind;
+      return o;
+    }));
+    return g;
+  };
+  which.append(...[group("What you rely on", r.needs), back.length ? group("Further back", back) : null].filter(Boolean));
+  which.value = c.thing;
+  which.setAttribute("aria-label", "What fails");
+  which.onchange = () => openCase(which.value);
+  const s = section(
+    `If this failed: ${thing.label.toLowerCase()}`,
+    field("What fails", which),
+    pick(Object.entries(CASES), c.case, "Case", (v) => (c.case = v)),
+    out,
+    details(
+      "Change the assumptions",
+      field("How long it lasts, in days", div("trio", ...Object.entries(CASES).map(([k, name]) => el("label", "", span("muted", name), number(`${name}, days`, c.days[k], (v) => (c.days = { ...c.days, [k]: v })))))),
+      field("Days you could carry on without it", number("Days you could carry on without it", c.cover, (v) => (c.cover = v))),
+      field("How much of your work it would stop", pick([[0.25, "A quarter"], [0.5, "Half"], [1, "All of it"]], c.share, "How much of your work it would stop", (v) => (c.share = v))),
+      field("What you take on a normal day, in A$ (optional)", number("What you take on a normal day", c.takings, (v) => (c.takings = v))),
+      el("small", "muted", "The figure stays in this page and is not sent anywhere."),
+    ),
+    btn("btn outline", "Close this and go back to the incident map", () => {
+      a.cases = null;
+      stage.select(null);
+      paint();
+      renderRight();
+    }, icon("map", 15), "Back to the incident map"),
+  );
+  s.classList.add("mine");
+  s.querySelector("details").open = true;
+  out.replaceChildren(...caseOutcome(r, c));
+  return s;
+}
+function caseOutcome(r, c) {
+  const x = workOut(r, c);
+  const rows = allCases(r, c);
+  const t = tidy(c);
+  const muddled = t.days.best > t.days.baseline || t.days.baseline > t.days.worst;
+  const part = { 0.25: "A quarter of your work", 0.5: "Half of your work" }[x.share] || "Your work";
+  return [
+    el("p", "", `${x.says} It lasts ${daysOf(x.lasts)}.`),
+    el("p", "case-line", x.stopped ? `${part} stops for ${daysOf(x.stopped)}${x.cover ? `, from day ${x.cover + 1}` : ""}.` : x.lasts ? "You carry on: what you have in hand lasts longer than the stoppage." : "Nothing stops at 0 days."),
+    x.lost == null || !x.stopped ? null : el("p", "", `${dollars(x.lost)} in takings at risk, from your own figure and before anything you catch up later.`),
+    ...x.also.map((n) => el("p", "", span("muted", "Also fails: "), `${n.label}. ${n.miner} said it relies on "${n.words}".`)),
+    x.case !== "best" && !x.also.length ? el("p", "muted", "The miners did not name anything else of yours that relies on this, so the chain ends here.") : null,
+    x.notice.length ? el("p", "", span("muted", "Who would notice: "), `${listOf(x.notice.map((n) => `${n.label.toLowerCase()} (${n.said[0].what})`))}.`) : null,
+    div("case-table", ...rows.map((y) => {
+      const d = div("", el("strong", "", CASES[y.case]), span("", y.stopped ? `Stopped ${daysOf(y.stopped)}` : "You carry on"), y.lost == null ? null : span("", dollars(y.lost)), span("muted", y.also.length ? `${y.also.length + 1} things fail` : "1 thing fails"));
+      if (y.case === x.case) d.setAttribute("aria-current", "true");
+      return d;
+    })),
+    muddled ? el("p", "notice", "Your best case lasts longer than a worse one. Check the days below.") : null,
+    el("small", "muted", "A simulation, not a forecast. The days start at figures Cascade picked, with no evidence behind them, so put in your own. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state."),
+  ].filter(Boolean);
+}
 function askMore(r) {
   const a = state.footprint.about;
   const again = btn("btn outline", "Update with my answers", () => runAbout(), "Update with my answers", icon("arrow", 15));
@@ -1592,7 +1722,7 @@ function palette() {
   const g = current();
   const incidents = state.index?.incidents || [];
   // Every saved map is read, so a company in a hack that is not open can be found too.
-  const maps = new Map(g ? [[g.incidentId, g]] : []);
+  const maps = new Map(g && !mine() ? [[g.incidentId, g]] : []);
   const open = ({ route, id, node }) => async () => {
     await go(route, { id });
     if (node) select(node);

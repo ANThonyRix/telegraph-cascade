@@ -19,7 +19,7 @@ const browser = await chromium.launch({ executablePath: chromeBin });
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
 function situationReply({ text, answers }) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
-  const read = readAnswer({ answer: JSON.stringify({ needs: [row("payments", "card payments", ["National Australia Bank"]), row("power", "lights and a sewing machine")], serves: [row("customers", "couples with a date set")] }) });
+  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
   const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
@@ -312,6 +312,29 @@ try {
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
         assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
+        // One thing fails: three cases, assumptions that change the answer, and a map that follows.
+        await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
+        await page.locator('.stage .node[data-id="mine:power"]').waitFor({ state: "attached", timeout: 10000 });
+        assert.ok(await page.locator(".sim-banner:not([hidden])").count(), "a case is marked as a simulation");
+        const failing = () => page.locator(".stage .node.s-simulated:not(.leaving)").count();
+        const middle = await failing();
+        await page.locator(".mine").getByRole("button", { name: "Best case" }).click();
+        await page.waitForTimeout(600);
+        assert.ok((await failing()) < middle, "the best case reaches less of the map");
+        assert.doesNotMatch(await page.locator(".mine").innerText(), /A\$\d/, "no amount without the person's own figure");
+        await page.locator(".mine").getByRole("button", { name: "Worst case" }).click();
+        await page.getByLabel("What you take on a normal day").fill("200");
+        assert.match(await page.locator(".case-out").innerText(), /stops for 14 days[\s\S]*A\$2,800/);
+        await page.getByLabel("Days you could carry on without it").fill("30");
+        assert.match(await page.locator(".case-out").innerText(), /You carry on/);
+        await page.getByLabel("What fails").selectOption("fuel");
+        await page.locator('.stage .node[data-id="mine:fuel"]').waitFor({ state: "attached", timeout: 10000 });
+        await page.locator('.stage .node[data-id="mine:power"]').dispatchEvent("click");
+        assert.ok(await page.locator(".mine").count(), "pressing the map keeps the case open");
+        await page.evaluate(axe);
+        assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], "the case form is accessible");
+        await page.getByRole("button", { name: "Back to the incident map" }).click();
+        assert.equal(await page.locator(".sim-banner:not([hidden]), .stage .node[data-id^='mine:']:not(.leaving)").count(), 0, "the real map comes back");
         await page.locator(".brief.about .route.action", { hasText: "National Australia Bank" }).first().click();
         await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
         assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
