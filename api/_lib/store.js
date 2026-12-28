@@ -7,7 +7,7 @@ import { get, put } from "@vercel/blob";
 import { bounded } from "./io.js";
 import { keepReason } from "./guard.js";
 import { withCompanyLinks } from "./company-links.js";
-import { diff } from "../../public/core.js";
+import { diff, settle, RULES } from "../../public/core.js";
 
 const enabled = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 const baked = (id) => path.join(process.cwd(), "public", "data", "cascades", `${id}.json`);
@@ -70,17 +70,20 @@ export function snapshot(id) {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
 }
 
+// A saved map is read under the present rules, with the links its organisation has published. Nothing is rewritten.
+const current = (map) => settle(withCompanyLinks(map));
+
 /** Latest stored cascade for an incident: Blob, then this instance's memory, then the baked snapshot. */
 export async function latest(id) {
   if (enabled())
     try {
       const row = (await manifest()).incidents[id];
       const v = row ? await mapAt(id, row.version) : null;
-      if (v) return { ...withCompanyLinks(v), storage: "blob" };
+      if (v) return { ...current(v), storage: "blob" };
     } catch {}
-  if (memory.has(id)) return { ...withCompanyLinks(memory.get(id)), storage: "memory" };
+  if (memory.has(id)) return { ...current(memory.get(id)), storage: "memory" };
   const s = snapshot(id);
-  return s ? { ...withCompanyLinks(s), storage: "snapshot" } : null;
+  return s ? { ...current(s), storage: "snapshot" } : null;
 }
 
 /** Version, time and size of the newest map, without reading the map itself. */
@@ -88,10 +91,14 @@ export async function summaryOf(id) {
   if (enabled())
     try {
       const row = (await manifest()).incidents[id];
-      if (row) return { ...row, storage: "blob" };
+      if (row) {
+        // A row saved under older rules is counted again from its map.
+        const map = row.stats?.rules === RULES ? null : await mapAt(id, row.version);
+        return { ...row, ...(map ? { stats: current(map).stats } : {}), storage: "blob" };
+      }
     } catch {}
   const g = memory.get(id) || snapshot(id);
-  return g ? { version: g.version, generatedAt: g.generatedAt, stats: g.stats, storage: memory.has(id) ? "memory" : "snapshot" } : null;
+  return g ? { version: g.version, generatedAt: g.generatedAt, stats: current(g).stats, storage: memory.has(id) ? "memory" : "snapshot" } : null;
 }
 
 /** The stored version list, newest first. A failed read throws: a list that cannot be read is not an empty one. */
@@ -116,9 +123,9 @@ async function saved(id) {
   if (enabled()) {
     const name = `cascade/${id}/latest.json`;
     const v = await readBlob(name).catch(() => readBlob(name));
-    if (v) return v;
+    if (v) return settle(v);
   }
-  return memory.get(id) || snapshot(id);
+  return settle(memory.get(id) || snapshot(id));
 }
 
 /**
@@ -192,10 +199,10 @@ export async function version(id, v) {
   if (enabled() && /^[a-f0-9]{12}$/.test(v))
     try {
       // Only a version on the list is read, so made-up version numbers cost no storage reads.
-      if ((await sharedHistory(id)).some((e) => e.version === v)) return await mapAt(id, v);
+      if ((await sharedHistory(id)).some((e) => e.version === v)) return settle(await mapAt(id, v));
     } catch {}
   const s = snapshot(id);
-  return s?.version === v ? s : null;
+  return s?.version === v ? settle(s) : null;
 }
 
 export function summarise(calls = []) {

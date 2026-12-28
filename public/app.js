@@ -6,7 +6,7 @@ import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, s
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
-import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, providerRows, sharedServices } from "./steps.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
@@ -537,7 +537,7 @@ function affectedBrief(g) {
   );
 }
 function providersBrief(g) {
-  return div("brief", providersHead(g), weeklyCard(g, (id) => select(id)), whatNext(g, seed.calibration?.ledger, scoresLink()), providerComparison(g, state.index?.capabilities), sharedServices(g, (id) => select(id)), providerRows(g, state.index?.capabilities), liveControls(g));
+  return div("brief", providersHead(g), weeklyCard(g, (id) => select(id)), furtherCards(g, (id) => select(id)), whatNext(g, seed.calibration?.ledger, scoresLink()), providerComparison(g, state.index?.capabilities), sharedServices(g, (id) => select(id)), providerRows(g, state.index?.capabilities), liveControls(g));
 }
 function scoresLink() {
   const a = routeLink("calibration", "See how every forecast has done");

@@ -3,7 +3,7 @@
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
 import { placeFor } from "./places.js";
-import { STATUS, KINDS, pathTo, audM, range, revenueCounts } from "./core.js";
+import { STATUS, KINDS, pathTo, audM, range, revenueCounts, conditional, marketGroups } from "./core.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
 export const chip = (text, cls = "") => span(`chip ${cls}`, text);
@@ -170,7 +170,7 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
             div(
               `money-row ${m.sign > 0 ? "gain" : "loss"}`,
               span("amount", m.low != null ? (m.sign > 0 ? "+" : "−") + range(m).replace("$", "A$") : "Not quantified"),
-              span("", el("strong", "", m.measure || "Financial effect"), el("small", "", `${m.basis}${m.estimatedBy ? " · estimate by " + m.estimatedBy : ""}`)),
+              span("", el("strong", "", m.measure || "Financial effect"), el("small", "", `${conditional(m) ? "possible, not a loss so far · " : ""}${m.basis}${m.estimatedBy ? " · estimate by " + m.estimatedBy : ""}`)),
               m.evidence?.url ? link(m.evidence.url, icon("external", 13)) : null,
             ),
           ),
@@ -262,7 +262,20 @@ export function section(title, ...kids) {
 
 // The published amounts are shown as cards above this (steps.js); here is what else moved.
 export function moneyLedger(graph, onPick) {
-  const markets = graph.nodes.filter((n) => n.kind === "market" && n.market);
+  const { shown, aside } = marketGroups(graph);
+  const marketRows = (list) =>
+    [...list]
+      .sort((a, b) => a.market.abnormalPct - b.market.abnormalPct)
+      .map((n) =>
+        btn(
+          `ledger-row ${n.market.abnormalPct < 0 ? "loss" : "gain"}`,
+          `Open ${n.name}`,
+          () => onPick(n.id),
+          span("amount mono", `${n.market.abnormalPct > 0 ? "+" : ""}${n.market.abnormalPct} pts`),
+          span("", el("strong", "", n.name), el("small", "", `${n.market.stockPct > 0 ? "+" : ""}${n.market.stockPct}% vs index ${n.market.marketPct > 0 ? "+" : ""}${n.market.marketPct}% since ${date(n.market.base.date)}`)),
+          badge("observed", "market data"),
+        ),
+      );
   return div(
     "ledger",
     section(
@@ -271,22 +284,18 @@ export function moneyLedger(graph, onPick) {
         .filter((n) => (n.tags || []).includes("possible beneficiary") && !(n.money || []).some((m) => m.low != null))
         .map((n) => btn("ledger-row muted-row", `Open ${n.name}`, () => onPick(n.id), span("amount mono", "?"), span("", el("strong", "", n.name), el("small", "", "Named as a possible beneficiary, no figure")), badge("estimated"))),
     ),
-    markets.length
+    shown.length
       ? section(
           "Investor reaction (relative to the S&P/ASX 200)",
-          ...markets
-            .sort((a, b) => a.market.abnormalPct - b.market.abnormalPct)
-            .map((n) =>
-              btn(
-                `ledger-row ${n.market.abnormalPct < 0 ? "loss" : "gain"}`,
-                `Open ${n.name}`,
-                () => onPick(n.id),
-                span("amount mono", `${n.market.abnormalPct > 0 ? "+" : ""}${n.market.abnormalPct} pts`),
-                span("", el("strong", "", n.name), el("small", "", `${n.market.stockPct > 0 ? "+" : ""}${n.market.stockPct}% vs index ${n.market.marketPct > 0 ? "+" : ""}${n.market.marketPct}% since ${date(n.market.base.date)}`)),
-                badge("observed", "market data"),
-              ),
-            ),
+          ...marketRows(shown),
           el("small", "muted", "Price moves show correlation with the incident period, not cause. Gains and losses are different measures and are not netted."),
+        )
+      : null,
+    aside.length
+      ? section(
+          "Possible exposure only",
+          el("p", "muted", "Nothing links their share price to this hack."),
+          details("Show their prices", ...marketRows(aside)),
         )
       : null,
     revenueAtStake(graph, onPick),
