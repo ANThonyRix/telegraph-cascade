@@ -10,6 +10,8 @@ import { start, HEADERS } from "./serve.mjs";
 
 const srv = await start(0);
 const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}`;
+// The first live feed reads large public lists and holds this process up, so do it before any page is timed.
+if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => r.text()).catch(() => {});
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
@@ -106,6 +108,7 @@ try {
         await page.waitForSelector(".brief .companies");
         // Scenarios change which unconfirmed consequences count, never the confirmed facts.
         await page.locator("#rail").getByRole("link", { name: "Simulate" }).click();
+        await page.mouse.move(1100, 300); // the menu closes when the pointer leaves it
         const confirmed = ["org:inghams", "org:endeavour group"].map((id) => `.stage .node.dim[data-id="${id}"]`).join(", ");
         await page.getByRole("button", { name: "Best case" }).click();
         assert.equal(await page.locator(confirmed).count(), 0, "a confirmed company is never dimmed");
@@ -122,6 +125,37 @@ try {
         assert.ok(await page.locator(".depth-btn span").first().isVisible(), "the depth buttons show their words");
         await page.getByRole("button", { name: "All hops" }).click();
         assert.equal(await page.locator(".stage .node.dim").count(), worst, "All restores depth view");
+        // The map boxes close on a press outside, and with Escape.
+        const open = page.locator("#map-ui details[open]");
+        assert.equal(await open.count(), 1, "Map options stays open while it is used");
+        await page.getByText("What the marks mean").click();
+        assert.equal(await open.count(), 1, "opening one box closes the other");
+        await page.locator(".scroll h1:visible").first().click();
+        assert.equal(await open.count(), 0, "a press outside closes the box");
+        await page.getByText("What the marks mean").click();
+        await page.keyboard.press("Escape");
+        assert.equal(await open.count(), 0, "Escape closes the box");
+        // Every menu item can be reached on a short window.
+        await page.setViewportSize({ width: 1280, height: 500 });
+        for (const item of await page.locator("#rail .rail-item:visible").all()) {
+          await item.scrollIntoViewIfNeeded();
+          const b = await item.boundingBox();
+          assert.ok(b.y >= 0 && b.y + b.height <= 500, "a menu item is off the screen");
+        }
+        await page.setViewportSize({ width: 1280, height: 800 });
+        // Zoomed right out, the whole world fits beside the panel.
+        for (let i = 0; i < 10; i++) {
+          await page.getByRole("button", { name: "Zoom out" }).click();
+          await page.waitForTimeout(300);
+        }
+        const seen = await page.evaluate(() => {
+          const m = document.querySelector(".stage .elsewhere").getScreenCTM();
+          return { left: m.e - 2300 * m.a, right: m.e + 3960 * m.a, side: document.querySelector("#sheet").getBoundingClientRect().right };
+        });
+        assert.ok(seen.left >= seen.side && seen.right <= 1280, `the world runs from ${seen.left} to ${seen.right}`);
+        await page.getByRole("button", { name: "Show the whole cascade" }).click();
+        await page.waitForTimeout(800);
+        await page.getByText("Map options").click();
         // Layout morph and back.
         await page.getByRole("button", { name: "Rings", exact: true }).click();
         await page.waitForFunction(() => document.querySelector(".stage").dataset.layout === "rings");

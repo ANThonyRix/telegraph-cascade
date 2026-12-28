@@ -299,7 +299,11 @@ svg.icon {
 }
 .basemap image {
   opacity: 0.9;
-  mask-image: radial-gradient(ellipse 62% 64%, #000 78%, transparent);
+}
+/* The edge of the shaded picture only shows from further out, and hiding it costs drawing time. */
+[data-zoom="far"] .basemap image {
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent), linear-gradient(transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
 }
 .basemap,
 .overseas-ring {
@@ -311,6 +315,14 @@ svg.icon {
 .land {
   fill: #193b52;
   opacity: 0.08;
+}
+.elsewhere {
+  fill: #15384c;
+  fill-opacity: 0.62;
+  stroke: #6cc0d6;
+  stroke-width: 1.2;
+  stroke-opacity: 0.3;
+  vector-effect: non-scaling-stroke;
 }
 .coast {
   fill: none;

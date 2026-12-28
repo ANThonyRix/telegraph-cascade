@@ -260,7 +260,7 @@ function legend() {
     div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
     div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-possible", "Possible exposure: relationship only"), item("st-simulated", "Simulation")),
     div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not recorded")),
-    el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes."),
+    el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes. Companies based overseas sit on the ring around Australia, not at their real place. Cascade follows Australian incidents only; the rest of the world is there for orientation."),
   );
   box.className = "legend";
   const summary = box.querySelector("summary");
@@ -1382,9 +1382,29 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "/" && !e.target.closest("input,textarea,select") && !$("#palette").open) {
     e.preventDefault();
     palette();
+  } else if (e.key === "Escape" && closePopups()) {
+    e.preventDefault();
   } else if (e.key === "Escape" && state.selected && !$("#palette").open && !$("#modal").open) select(null);
 });
 for (const d of [$("#palette"), $("#modal")]) d.addEventListener("click", (e) => e.target === d && d.close());
+
+// The map boxes and the phone menu close when you press anywhere outside them, or Escape.
+function closePopups(target) {
+  let closed = false;
+  for (const box of document.querySelectorAll("#map-ui details[open]"))
+    if (!target || !box.contains(target)) {
+      if (box.contains(document.activeElement)) box.querySelector("summary").focus();
+      box.open = false;
+      closed = true;
+    }
+  if (document.body.classList.contains("menu-open") && !target?.closest(".rail-tools, #menu-btn")) {
+    setMenu(false);
+    closed = true;
+  }
+  return closed;
+}
+// On the finished click, not the press: closing one box moves the button of the other.
+document.addEventListener("click", (e) => closePopups(e.target), true);
 
 // ---------- boot ----------
 async function openIncident(id) {
