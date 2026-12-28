@@ -53,7 +53,8 @@ export function verificationLine(v) {
   if (!v) return null;
   // The price miner's median takes in the same feeds as the closes, so older maps' matches are not shown as checks.
   const ok = v.matched === true && v.by !== "truvian-asx-price" && !v.sameReader;
-  const said = v.sameReader ? "Read again by the same reader, so not counted" : v.result || v.method;
+  const answer = v.sameReader ? "Read again by the same reader, so not counted" : v.result || v.method;
+  const said = v.readOn ? `${answer}, read on ${date(v.readOn, true)}` : answer;
   return div(`verify ${ok ? "ok" : v.matched === false ? "miss" : ""}`, icon(ok ? "shield" : "info", 14), span("", said), v.by ? span("mono muted", v.by) : null);
 }
 
@@ -66,7 +67,10 @@ export function callRoute(c) {
   if (!c.routedThroughTelegraph) return ["Not sent through Telegraph", "warn"];
   return c.ok === false ? ["Sent to Telegraph, failed", "warn"] : ["Through Telegraph", "tg"];
 }
-export function routeSummary(calls) {
+export function routeSummary(all) {
+  // Answers kept from an earlier run are counted apart from the calls this map made.
+  const calls = all.filter((c) => !c.reused);
+  const kept = all.length - calls.length;
   const through = calls.filter((c) => callRoute(c)[1] === "tg").length;
   const tried = calls.filter((c) => c.transport?.startsWith("telegraph")).length - through;
   const rest = calls.length - through - tried;
@@ -75,6 +79,7 @@ export function routeSummary(calls) {
     through ? `${through} through Telegraph` : "none through Telegraph",
     tried ? `${tried} tried through Telegraph without an answer` : null,
     through && rest ? `${rest} not through Telegraph` : null,
+    kept ? `${kept} kept from an earlier read` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -97,6 +102,7 @@ export function callCard(c) {
       c.latencyMs != null ? span("", `${c.latencyMs} ms`) : null,
       c.costUsd ? span("", `${c.costUsd} USDC`) : null,
       c.cached ? span("", "reused, not charged again") : null,
+      c.readOn ? span("", `read on ${date(c.readOn, true)}, not asked again`) : null,
       c.ok === false ? span("bad", c.error || "failed") : null,
     ),
     c.miner?.builder ? el("small", "", `Built by ${c.miner.builder}`) : null,

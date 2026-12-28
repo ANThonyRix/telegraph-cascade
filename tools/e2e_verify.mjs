@@ -68,15 +68,32 @@ async function insight(page) {
 }
 // The one button at the foot of the panel leads through all five steps, and each step says where you are.
 async function walk(page) {
-  await page.goto(`${base}/live?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  // A /live link that names a hack opens that hack.
+  await page.goto(`${base}/live?id=au-yotpo-retail`, { waitUntil: "domcontentloaded" });
   await settle(page);
+  assert.match(page.url(), /\/affected\?id=au-yotpo-retail$/);
+  assert.match(await page.locator(".panel.right h1").innerText(), /Yotpo/);
+  await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
+  // Yahoo's daily closes are public data: named, but not counted as a provider.
+  await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  const rows = await page.locator(".company.provider").allInnerTexts();
+  assert.ok(rows.length > 3 && !rows.some((t) => /yahoo/i.test(t)), "public data is not a provider row");
+  assert.match(await page.locator(".public-data").innerText(), /not from a provider: Yahoo Finance daily closes/);
+  await page.locator("#rail .rail-steps a").first().click();
+  await page.waitForFunction(() => location.pathname === "/live" && !location.search);
+  assert.equal(await page.locator(".case .case-age").count(), await page.locator("a.case").count(), "every map in the list says when it was updated");
   for (const [i, path] of ["/affected", "/money", "/providers", "/detonate", "/live"].entries()) {
     await page.locator(".next").click();
     await page.waitForFunction((p) => location.pathname === p, path);
     await page.waitForSelector(`.step-dots[aria-label="Step ${((i + 1) % 5) + 1} of 5"]`);
     assert.equal(await page.locator("#rail .rail-steps [aria-current]").getAttribute("href").then((h) => h.split("?")[0]), path);
     assert.ok((await page.locator(".scroll h1:visible").first().innerText()).length > 10, `${path} has a headline`);
-    assert.match(page.url(), /au-woolworths-dc/, "the chosen incident is kept");
+    // The list names no hack in its address; every other step keeps the chosen one.
+    if (path === "/live") assert.equal(new URL(page.url()).search, "");
+    else assert.match(page.url(), /au-woolworths-dc/, "the chosen incident is kept");
   }
 }
 // Pairs of node names that cover each other.
@@ -102,6 +119,19 @@ try {
         const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, theme: document.documentElement.dataset.theme }));
         assert.ok(dims.sw <= dims.iw, `horizontal overflow on ${rt} at ${w}x${h}`);
         assert.equal(dims.theme, theme, "theme applied before first paint");
+        // The credit is on screen on every page, not covered by anything, and leads to the README credits.
+        const credit = await page.evaluate(() => {
+          const a = document.querySelector(".credit a");
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent,
+            href: a.href,
+            seen: r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest("a") === a,
+          };
+        });
+        assert.equal(credit.text, "Created by Asuran (zkasuran). Continued by the community.");
+        assert.match(credit.href, /github\.com\/ace-coderr\/telegraph-cascade#who-built-what$/);
+        assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>

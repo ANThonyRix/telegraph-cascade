@@ -98,6 +98,15 @@ export function listed(name) {
   return hit && !GENERIC.has(c) && c.length >= 4 ? hit : null;
 }
 
+/**
+ * Whether ASX's directory holds any company a name could mean. Looser than `listed`, which must be sure which company:
+ * a short or ordinary name (AMP, CSL) and the start of a registered name (Domino's Pizza) count.
+ */
+export function inDirectory(name) {
+  const c = core(name);
+  return !!c && (!!ALIASES[c] || COMPANIES.some((x) => x.core === c || x.core.startsWith(`${c} `)));
+}
+
 /** ASX companies named in a piece of text: whole words, written with capitals. */
 export function mentions(text, { minCap = 300_000_000 } = {}) {
   const t = String(text || "");

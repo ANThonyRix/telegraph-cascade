@@ -123,12 +123,14 @@ const SEED = {
   services: [],
   timeline: [{ at: "2026-12-01", delta: "Incident reported", known: "Acme Foods reported a cyber incident.", source: { label: "Acme notice", url: "https://acme.example/notice", at: "2026-12-01" } }],
 };
+// The companies here are made up, so ASX's directory is stood in for.
+const directory = () => true;
 export async function run(limits = {}, seed = SEED) {
   const log = [];
   const original = globalThis.fetch;
   globalThis.fetch = network(log);
   try {
-    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {} });
+    const g = await investigate(seed, { limits: { placeLookups: 0, budgetMs: 20_000, ...limits }, env: {}, directory });
     return { g, log };
   } finally {
     globalThis.fetch = original;
@@ -186,7 +188,7 @@ test("A share code is kept only when it belongs to the organisation", async () =
     return fallback(url, opts);
   };
   try {
-    const g = await investigate({ ...SEED, name: "Theta Foods", display: "Theta Foods", consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+    const g = await investigate({ ...SEED, name: "Theta Foods", display: "Theta Foods", consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {}, directory });
     const by = (name) => g.nodes.find((n) => n.name === name);
     assert.ok(!by(agency).ticker, "a government agency does not take a property company's code");
     assert.notEqual(by(agency).industry, "Real Estate Management & Development");
@@ -301,7 +303,7 @@ test("A quote that is not in the cited page lowers the finding and takes its amo
       return fallback(url, opts);
     };
     try {
-      return await investigate({ ...SEED, name: `Acme ${tag}`, display: `Acme ${tag}`, rewind: `acme-${tag}`, consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+      return await investigate({ ...SEED, name: `Acme ${tag}`, display: `Acme ${tag}`, rewind: `acme-${tag}`, consumer: true }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {}, directory });
     } finally {
       globalThis.fetch = original;
     }
@@ -375,7 +377,7 @@ test("A name or ticker matches whole words only, never part of another word", as
     return fallback(url, opts);
   };
   try {
-    const g = await investigate({ ...SEED, id: "test-nab", name: "NAB", display: "NAB", asx: "NAB" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+    const g = await investigate({ ...SEED, id: "test-nab", name: "NAB", display: "NAB", asx: "NAB" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {}, directory });
     const beta = g.nodes.find((n) => n.name === "Beta Logistics");
     assert.equal(beta.status, "documented", "its own notice does not name NAB");
     assert.equal(beta.money.length, 0);

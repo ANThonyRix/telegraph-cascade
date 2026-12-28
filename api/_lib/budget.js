@@ -24,7 +24,7 @@ export const paid = (env = process.env) => transport(env).startsWith("telegraph"
 
 /** The most one incident run may cost: half as much again as the paid calls of the saved run. */
 export function runEstimate(map) {
-  const calls = (map?.calls || []).filter((c) => c.miner?.id && c.transport !== "public-data").length;
+  const calls = (map?.calls || []).filter((c) => c.miner?.id && c.transport !== "public-data" && !c.reused).length;
   return cents(Math.max(15, Math.ceil((calls || 27) * 1.5)) * PRICE_USD);
 }
 

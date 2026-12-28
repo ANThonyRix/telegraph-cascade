@@ -50,7 +50,8 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
     if (Date.now() - started > lastStartMs) break;
     const isFresh = fresh && seed.id === fresh.id;
     if (!isFresh && tracked >= maxCascades) continue;
-    const need = runEstimate(await latest(seed.id));
+    const previous = await latest(seed.id);
+    const need = runEstimate(previous);
     if (need > allowanceLeft() + 1e-9) {
       log.push({ step: "skipped", id: seed.id, reason: `May need ${need.toFixed(2)} test USDC and ${allowanceLeft().toFixed(2)} is left today.` });
       continue;
@@ -60,7 +61,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       tracked++;
       await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
     }
-    const graph = await investigate(seed, { limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env });
+    const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env });
     const { change, entry, kept } = await save(graph);
     if (kept) {
       log.push({ step: "kept", id: seed.id, reason: kept.reason, calls: graph.stats.calls });

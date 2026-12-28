@@ -83,7 +83,9 @@ function routeFromPath() {
   const p = location.pathname.replace(/^\/+|\/+$/g, "") || "live";
   return ROUTES[p] ? p : "live";
 }
+// The first step is the list of hacks, so its links name none: a /live link that does name one was made to open that hack.
 function href(route, id = state.incidentId) {
+  if (route === "live") return "/live";
   return `/${route}${id ? `?id=${encodeURIComponent(id)}` : ""}`;
 }
 function routeLink(route, ...kids) {
@@ -432,6 +434,7 @@ function renderLeft() {
   left.replaceChildren();
 }
 const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", hour12: false });
+const updated = (at) => `Map updated ${date(at)}, ${clock(at)}`;
 function incidentList() {
   const row = (i) => {
     const meta = incidentMeta(i.id) || i;
@@ -440,7 +443,7 @@ function incidentList() {
     const a = link(
       href("affected", i.id),
       span(`org-ico ${ico}`, icon(ico, 18)),
-      span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Found by the monitor", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "", date(meta.updatedAt || i.updatedAt)))),
+      span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Found by the monitor", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "", date(meta.updatedAt || i.updatedAt))), i.generatedAt ? el("small", "muted case-age", updated(i.generatedAt)) : null),
       span(`case-hit ${n ? "" : "muted"}`, n ? `${n} affected` : "None confirmed"),
     );
     a.className = "case";
@@ -511,6 +514,7 @@ function affectedBrief(g) {
     meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null,
     meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null,
     g.seed?.start || meta.reportedAt ? chip(`Reported ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
+    g.generatedAt ? el("small", "muted map-age", updated(g.generatedAt)) : null,
   );
   const intro = affectedHead(g, meta);
   intro.append(facts);
@@ -1462,6 +1466,10 @@ async function boot({ keepCascade = false } = {}) {
   const ids = state.index.incidents.map((i) => i.id);
   const id = ids.includes(params.get("id")) ? params.get("id") : state.incidentId || ids[0];
   if (params.has("id") && !ids.includes(params.get("id"))) toast("Incident not found. Showing the first one.");
+  else if (params.has("id") && state.route === "live") {
+    state.route = "affected";
+    history.replaceState(null, "", `/affected${location.search}`);
+  }
   if (state.route !== "replay") state.asOf = null;
   if (stepOf(state.route) >= 0) state.step = state.route;
   updateRail();

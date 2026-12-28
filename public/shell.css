@@ -221,6 +221,25 @@ button.rail-item:hover {
   }
 }
 
+/* Who made this, at the foot of the guide on every page. */
+.credit {
+  flex: none;
+  margin: 0;
+  padding: 7px 14px 9px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.credit a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.credit a:hover {
+  color: var(--ink);
+}
+
 /* ---------- what comes next ---------- */
 .step-foot {
   display: flex;
@@ -459,8 +478,12 @@ button.company:hover {
     font-size: 22px;
   }
   .step-foot {
-    padding: 8px 18px 10px;
+    padding: 8px 18px 4px;
     border-top: 1px solid var(--line);
+  }
+  .credit {
+    padding: 3px 12px 5px;
+    border-top: 0;
   }
   .rail {
     --item: 43px;
