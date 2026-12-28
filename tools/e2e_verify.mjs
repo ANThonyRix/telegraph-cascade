@@ -55,8 +55,10 @@ async function walk(page) {
   assert.match(await page.locator(".panel.right h1").innerText(), /Yotpo/);
   await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
+  assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
   await page.locator("#rail .rail-steps a").first().click();
   await page.waitForFunction(() => location.pathname === "/live" && !location.search);
+  assert.equal(await page.locator(".case .case-age").count(), await page.locator("a.case").count(), "every map in the list says when it was updated");
   for (const [i, path] of ["/affected", "/money", "/providers", "/detonate", "/live"].entries()) {
     await page.locator(".next").click();
     await page.waitForFunction((p) => location.pathname === p, path);

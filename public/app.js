@@ -404,6 +404,7 @@ function renderLeft() {
   left.replaceChildren();
 }
 const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", hour12: false });
+const updated = (at) => `Map updated ${date(at)}, ${clock(at)}`;
 function incidentList() {
   const row = (i) => {
     const meta = incidentMeta(i.id) || i;
@@ -412,7 +413,7 @@ function incidentList() {
     const a = link(
       href("affected", i.id),
       span(`org-ico ${ico}`, icon(ico, 18)),
-      span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Found by the monitor", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "", date(meta.updatedAt || i.updatedAt)))),
+      span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Found by the monitor", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "", date(meta.updatedAt || i.updatedAt))), i.generatedAt ? el("small", "muted case-age", updated(i.generatedAt)) : null),
       span(`case-hit ${n ? "" : "muted"}`, n ? `${n} affected` : "None confirmed"),
     );
     a.className = "case";
@@ -483,6 +484,7 @@ function affectedBrief(g) {
     meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null,
     meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null,
     g.seed?.start || meta.reportedAt ? chip(`Reported ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
+    g.generatedAt ? el("small", "muted map-age", updated(g.generatedAt)) : null,
   );
   const intro = affectedHead(g, meta);
   intro.append(facts);
