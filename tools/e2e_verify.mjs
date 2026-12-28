@@ -159,7 +159,22 @@ try {
         await page.waitForSelector(".brief .companies");
         // Scenarios change which unconfirmed consequences count, never the confirmed facts.
         await page.locator("#rail").getByRole("link", { name: "Simulate" }).click();
-        await page.mouse.move(1100, 300); // the menu closes when the pointer leaves it
+        // The menu stays as it was left, wherever the pointer goes, and after a reload.
+        const rail = page.locator("#rail");
+        const railWidth = () => rail.evaluate((e) => e.offsetWidth);
+        await page.waitForTimeout(400);
+        const start = await railWidth();
+        await rail.hover();
+        await page.waitForTimeout(400);
+        assert.equal(await railWidth(), start, "hovering does not open the menu");
+        await page.locator("#rail-pin").click();
+        await page.mouse.move(1100, 300);
+        await page.waitForTimeout(500);
+        assert.notEqual(await railWidth(), start, "the button changes the menu, and it stays that way");
+        assert.equal(await page.locator("#rail-pin").getAttribute("aria-expanded"), String(start < 100));
+        assert.equal(await page.evaluate(() => localStorage.getItem("cascade-menu")), start < 100 ? "open" : "closed");
+        await page.locator("#rail-pin").click();
+        await page.waitForTimeout(800);
         const confirmed = ["org:inghams", "org:endeavour group"].map((id) => `.stage .node.dim[data-id="${id}"]`).join(", ");
         await page.getByRole("button", { name: "Best case" }).click();
         assert.equal(await page.locator(confirmed).count(), 0, "a confirmed company is never dimmed");

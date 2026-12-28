@@ -51,7 +51,8 @@
   --blur: saturate(1.4) blur(18px);
   --gap: 14px;
   --rail-w: 68px;
-  --sheet-w: clamp(420px, 34vw, 500px);
+  --sheet-closed: clamp(420px, 34vw, 500px);
+  --sheet-w: var(--sheet-closed);
   --tl-h: 58px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -485,6 +486,18 @@ svg .link.possible.possible .flow {
 .node.unplaced .dot {
   stroke-dasharray: 2 2;
 }
+.node .no-place {
+  display: none;
+  font: 750 11.5px Geist, sans-serif;
+  fill: #fff;
+  stroke: #04121f;
+  stroke-width: 2.5px;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.node.unplaced .no-place {
+  display: block;
+}
 .node .label {
   font: 560 13px Geist, sans-serif;
   fill: var(--foam);
@@ -884,8 +897,16 @@ svg .link.possible.possible .flow {
   background: #ff6f7d;
 }
 .lg.unplaced i {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  font: 750 10px/1 Geist, sans-serif;
   background: transparent;
   border: 1.5px dashed #c4d8e8;
+}
+.lg.unplaced i::after {
+  content: "?";
 }
 
 /* ---------- panel components ---------- */

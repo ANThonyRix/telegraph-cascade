@@ -158,7 +158,7 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
   const place = placeFor(n);
   const where = place
     ? el("small", "muted", `${[place.city, place.country].filter(Boolean).join(", ") || "Location not recorded"} · ${place.basis || "Headquarters"}`)
-    : el("small", "muted", "Location not recorded. Shown beside the organisation that links it.");
+    : el("small", "muted", "Location not known. It is drawn near the organisation that links it and marked with a question mark, so its place on the map means nothing.");
   return div(
     "inspector",
     head,

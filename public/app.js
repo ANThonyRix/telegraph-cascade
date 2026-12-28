@@ -137,6 +137,9 @@ function buildRail() {
   menu.id = "menu-btn";
   menu.setAttribute("aria-label", "More");
   menu.setAttribute("aria-expanded", "false");
+  // On a computer the menu opens and closes only with this button, and the choice is kept.
+  const pin = btn("rail-item rail-pin", "Open menu", () => setRail(!document.documentElement.classList.contains("rail-open"), true), icon("menu", 20), span("rail-word", "Close menu"));
+  pin.id = "rail-pin";
   const home = routeLink("live", icon("layers", 26), span("rail-word", "Cascade"));
   home.className = "rail-item brand";
   home.setAttribute("aria-label", "Telegraph Cascade home");
@@ -144,8 +147,22 @@ function buildRail() {
   const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
   const tip = span("rail-tip");
   tip.setAttribute("aria-hidden", "true");
-  $("#rail").replaceChildren(home, steps, tools, menu, tip);
+  $("#rail").replaceChildren(pin, home, steps, tools, menu, tip);
   nameIcons($("#rail"), tip);
+  setRail(document.documentElement.classList.contains("rail-open"));
+}
+function setRail(open, chosen = false) {
+  document.documentElement.classList.toggle("rail-open", open);
+  const pin = $("#rail-pin");
+  pin.setAttribute("aria-expanded", String(open));
+  pin.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+  // A closed menu shows icons only, so each says its name on hover.
+  for (const e of document.querySelectorAll("#rail .rail-item:not(.menu-btn, .net)")) open ? e.removeAttribute("title") : (e.title = e === pin ? "Open menu" : e.querySelector(".rail-word")?.textContent || "");
+  if (!chosen) return;
+  try {
+    localStorage.setItem("cascade-menu", open ? "open" : "closed");
+  } catch {}
+  setTimeout(() => stage.fit(null, { ms: 400 }), reduced() ? 0 : 340);
 }
 // On phones the bar has room for icons only, so touching, hovering or focusing one shows its name above it.
 function nameIcons(rail, tip) {
@@ -291,7 +308,7 @@ function legend() {
     "Key",
     div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
     div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-possible", "Possible exposure: relationship only"), item("st-simulated", "Simulation")),
-    div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not recorded")),
+    div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not known, drawn near the company that links it")),
     el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes. Companies sit at their head office, which is not always where the effect was felt. Cascade follows Australian incidents only."),
   );
   box.className = "legend";

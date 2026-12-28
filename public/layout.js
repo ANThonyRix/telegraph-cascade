@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Positions for cascade nodes in two layouts that share one coordinate space:
-//   geo    headquarters where they are in the world. Organisations with no recorded location orbit the one that
-//          links them (styled as unplaced), or the middle of Australia when that one is overseas.
+//   geo    headquarters where they are in the world. Organisations with no recorded location are kept on land beside
+//          the one that links them (marked "?"), or the middle of Australia when that one is overseas.
+//          Nothing is drawn in the sea.
 //   rings  origin in the centre, one ring per order of consequence.
 import { placeFor } from "./places.js";
+import { ashore, onLand, WORLD } from "./land.js";
 
 export const project = (lon, lat) => [(lon - 110) * 16.2, (-lat - 7) * 18];
 export const CENTER = [384, 362];
-/** The drawn world, from Iceland east to Greenland, as cut by tools/world.py: the Americas are right of Australia. */
-export const WORLD = { x: -2272, y: -1640, width: 6144, height: 3072 };
+export { WORLD };
 const WEST = WORLD.x / 16.2 + 110;
 const onMap = (p) => project(p.lon < WEST ? p.lon + 360 : p.lon, p.lat);
 const TAU = Math.PI * 2;
@@ -63,18 +64,34 @@ export function geoLayout(graph, { showProviders = false, exposure = null } = {}
     counts.set(anchor, k + 1);
     const r = n.kind === "market" ? 34 : n.kind === "sector" ? 52 : 66 + 16 * Math.floor(k / 7);
     const a = (hash(anchor) % 360) * (Math.PI / 180) + k * 0.92 + (n.kind === "market" ? -0.6 : 0);
-    pos.set(n.id, { xy: [base.xy[0] + r * Math.cos(a), base.xy[1] + r * Math.sin(a)], placed: false, orbit: anchor });
+    pos.set(n.id, { xy: besideOnLand(base.xy, a, r, pos), placed: false, orbit: anchor });
   }
   relax(pos, graph);
   return pos;
 }
 
+// The first free spot on land going round the anchor, then a little further out.
+function besideOnLand([x, y], a, r, pos) {
+  let dry = null;
+  for (let out = 0; out < 6; out++)
+    for (let k = 0; k < 14; k++) {
+      const [turn, far] = [a + k * 0.45, r + out * 24];
+      const p = [x + far * Math.cos(turn), y + far * Math.sin(turn)];
+      if (!onLand(p)) continue;
+      dry ||= p;
+      if ([...pos.values()].every((v) => Math.hypot(v.xy[0] - p[0], v.xy[1] - p[1]) > 34)) return p;
+    }
+  return dry || ashore([x + r * Math.cos(a), y + r * Math.sin(a)]);
+}
+
 // Push overlapping nodes apart while keeping each close to where its evidence puts it. Displaced nodes keep a
-// leader line to their true location, as on a printed map.
+// leader line to their true location, as on a printed map. One pushed off the coast goes back to the nearest shore.
 function relax(pos, graph, iterations = 90) {
   const ids = [...pos.keys()];
   const home = new Map(ids.map((id) => [id, [...pos.get(id).xy]]));
-  const size = new Map(graph.nodes.map((n) => [n.id, n.depth === 0 ? 44 : n.kind === "market" ? 24 : n.kind === "provider" ? 22 : 34]));
+  const size = new Map(graph.nodes.map((n) => [n.id, n.depth === 0 ? 34 : n.kind === "market" || n.kind === "provider" ? 20 : 25]));
+  // A company with a known address gives way less than one whose place is not known.
+  const give = (id) => (pos.get(id).placed ? 1 : 4);
   for (let it = 0; it < iterations; it++) {
     for (let i = 0; i < ids.length; i++)
       for (let j = i + 1; j < ids.length; j++) {
@@ -86,17 +103,20 @@ function relax(pos, graph, iterations = 90) {
         let d = Math.hypot(dx, dy);
         if (d >= min) continue;
         if (d < 0.01) [dx, dy, d] = [Math.cos(i + j), Math.sin(i + j), 1];
-        const push = (min - d) / 2;
-        a[0] -= (dx / d) * push;
-        a[1] -= (dy / d) * push;
-        b[0] += (dx / d) * push;
-        b[1] += (dy / d) * push;
+        const share = give(ids[i]) / (give(ids[i]) + give(ids[j]));
+        const push = (min - d) / d;
+        a[0] -= dx * push * share;
+        a[1] -= dy * push * share;
+        b[0] += dx * push * (1 - share);
+        b[1] += dy * push * (1 - share);
       }
     for (const id of ids) {
       const p = pos.get(id).xy,
         h = home.get(id);
-      p[0] += (h[0] - p[0]) * 0.035;
-      p[1] += (h[1] - p[1]) * 0.035;
+      const pull = pos.get(id).placed ? 0.07 : 0.02;
+      p[0] += (h[0] - p[0]) * pull;
+      p[1] += (h[1] - p[1]) * pull;
+      [p[0], p[1]] = ashore(p);
     }
   }
   for (const id of ids) {
