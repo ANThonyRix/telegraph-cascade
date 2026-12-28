@@ -121,7 +121,7 @@ curl -s "$base/api/mcp" -H 'content-type: application/json' -d '{"jsonrpc":"2.0"
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/cascade` | Index, `?id=` cascade, `&as_of=` replay, `&trace=` chain, `&history=1` versions, `&version=` an earlier version, `&live=1` streamed run |
-| `GET/POST /api/detonate` | Targets, scenarios and observed lags; run a labelled simulation |
+| `GET/POST /api/detonate` | Targets, scenarios and observed lags; run a labelled simulation. `?recovery=<target>` gives Backcast's chances of an online service being fixed within 1, 4 and 24 hours |
 | `POST /api/footprint` | Routes from cascades to your organisation |
 | `POST /api/mcp` | 16 tools, including `cascade_get_cascade`, `cascade_trace`, `cascade_run_investigation`, `cascade_detonate`, `cascade_footprint`, `cascade_history` |
 | `GET /api/signals?run=1` | Scheduled cycle (cron secret): discovery, re-investigation, versions, signed webhooks |
@@ -138,7 +138,7 @@ node tools/bake_cascades.mjs # re-run every investigation and save the snapshots
 bash verify.sh               # unit, contract, evidence ledger and browser gates (CASCADE_OFFLINE=1 skips live calls)
 ```
 
-`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map · `public/cases.js` the cases for your own situation · `public/answers.js` who answered what · `public/simulate.js` a simulation in plain words.
+`api/_lib/telegraph.js` transports and signing · `capabilities.js` miner registry and normalisers · `cascade.js` the autonomous investigation · `detonate.js`, `footprint.js`, `discover.js`, `cycle.js` · `public/core.js` shared projections (as-of, paths, diffs) used by browser and API alike · `public/stage.js` and `layout.js` the map · `public/cases.js` the cases for your own situation · `public/answers.js` who answered what · `public/simulate.js` a simulation in plain words · `api/_lib/recovery.js` how long an outage might last, from Backcast.
 
 ## Limits
 

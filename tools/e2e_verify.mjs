@@ -300,6 +300,21 @@ try {
         const long = Number(await page.locator(".brief.sim .stat .value").first().innerText());
         assert.ok(long > short, `30 days worst (${long}) exposes more than 24 hours best (${short})`);
         assert.ok(await page.locator(".sim-banner:not([hidden])").count());
+        // An online service also shows how long it might last, from Backcast, and says so when it cannot be read.
+        let up = false;
+        await page.route(/\/api\/detonate\?recovery=/, (r) =>
+          up
+            ? r.fulfill({ json: { ok: true, recovery: { service: "Cloudflare", chances: [[1, 0.389, 6], [4, 0.667, 11], [24, 0.944, 16]].map(([hours, chance, fixed]) => ({ hours, chance, fixed, outages: 16, own: true })), companies: [{ name: "BHP Group Limited", use: "answers its name lookups" }], test: { outages: 87, score: 0.1803, baseline: 0.2163 }, liveScored: 0, source: { name: "Backcast", by: "JDollar", url: "https://backcast-two.vercel.app" } } } })
+            : r.fulfill({ status: 502, json: { ok: false } }),
+        );
+        assert.equal(await page.locator(".recovery").count(), 0, "a company has no such figures");
+        await page.locator(".panel.left select").selectOption("provider:cloudflare");
+        await page.getByRole("button", { name: "Run simulation" }).click();
+        await page.locator(".recovery").getByText("could not be read just now").waitFor({ timeout: 30000 });
+        up = true;
+        await page.getByRole("button", { name: "7 days" }).click();
+        await page.locator(".recovery").getByText("94%", { exact: true }).waitFor({ timeout: 30000 });
+        assert.match(await page.locator(".recovery").innerText(), /not hacks[\s\S]*From Backcast by JDollar/);
         await page.getByRole("button", { name: /Back to the .* map/ }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0, "the real map comes back without the simulation label");
         // Footprint: a named supplier traces a route through a cascade.

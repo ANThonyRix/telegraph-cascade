@@ -1,23 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // GET  /api/detonate                 targets with evidence, scenario definitions and observed propagation lags
+// GET  /api/detonate?recovery=<target>   how long an online service's outage might last, from Backcast (free)
 // POST /api/detonate                 { target, durationHours: 24|168|720, scenario: best|baseline|worst, contract?, states?: [], backupHours? }
 // states and backupHours apply to power grid targets: where you operate, and how long your backup power lasts.
 import { withDeadline } from "./_lib/telegraph.js";
 import { detonate, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } from "./_lib/detonate.js";
 import { input, send } from "./_lib/io.js";
+import { covered, recovery } from "./_lib/recovery.js";
 import { COST, withBudget } from "./_lib/budget.js";
 
 export const config = { maxDuration: 60 };
 
 async function handle(req, res) {
   if (req.method !== "POST") {
+    const asked = new URL(req.url, "https://cascade.local").searchParams.get("recovery");
+    if (asked !== null) {
+      if (!covered(asked)) return send(res, { ok: false, error: "Backcast has no figures for that target" }, 404);
+      const r = await recovery(asked).catch(() => null);
+      if (!r) return send(res, { ok: false, error: "Backcast could not be read just now" }, 502);
+      res.setHeader("cache-control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
+      return send(res, { ok: true, recovery: r }, 200, { cache: true });
+    }
     const t = targets();
     res.setHeader("cache-control", "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400");
     return send(res, {
       ok: true,
       simulation: true,
-      targets: t.map((x) => ({ id: x.id, name: x.name, kind: x.kind, organisations: x.domains?.length || null, evidence: x.evidence !== false, rules: Object.fromEntries(Object.keys(SCENARIOS).map((k) => [k, ruleFor(x, k)])), ...(x.states ? { states: x.states } : {}) })),
+      targets: t.map((x) => ({ id: x.id, name: x.name, kind: x.kind, organisations: x.domains?.length || null, evidence: x.evidence !== false, recovery: covered(x.id), rules: Object.fromEntries(Object.keys(SCENARIOS).map((k) => [k, ruleFor(x, k)])), ...(x.states ? { states: x.states } : {}) })),
       scenarios: SCENARIOS,
       durations: [24, 168, 720],
       lags: referenceLags().summary,

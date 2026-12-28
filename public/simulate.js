@@ -46,3 +46,25 @@ export function answer(g) {
     );
   return out;
 }
+
+const percent = (p) => (p > 0 && p < 0.01 ? "under 1%" : p < 1 && p > 0.99 ? "over 99%" : `${Math.round(p * 100)}%`);
+/** Backcast's chances of a fix, what they rest on and how they have done, in plain words. */
+export function recoveryWords(r, hours, target = "") {
+  const day = r.chances.at(-1);
+  const left = percent(1 - day.chance);
+  const picked = `You picked ${lengthOf(hours)}. `;
+  // Backcast adds one to each side of the count, so a perfect record still falls short of 100%.
+  const room = day.fixed === day.outages && day.chance < 1 ? ` Backcast leaves some room for a surprise, so it says ${percent(day.chance)}, not 100%.` : "";
+  return {
+    chances: r.chances.map((c) => ({ label: `Fixed within ${c.hours} hour${c.hours === 1 ? "" : "s"}`, value: percent(c.chance) })),
+    picked: picked + (hours > 24 ? `By these chances, about ${left} of outages would last even longer than 24 hours.` : `By these chances, about ${left} of outages would last longer than that.`),
+    basis: (day.own
+      ? `This rests on ${day.outages} past outages of ${r.service} that were like this one. ${day.fixed} of them were fixed within 24 hours.`
+      : `There is too little history for ${r.service} itself, so this rests on ${day.outages} past outages across the services Backcast follows. ${day.fixed} of them were fixed within 24 hours.`) + room,
+    limit: `${target === "provider:aws-sydney" ? "They cover all of Amazon Web Services, not only Sydney. " : ""}These were ordinary outages, not hacks. A hack can take longer to fix.`,
+    test: [
+      r.test ? `In Backcast's own test on ${r.test.outages} past outages, its chances scored ${r.test.score.toFixed(3)} against ${r.test.baseline.toFixed(3)} for simply using the average. ${r.test.score < r.test.baseline ? "Lower is better, so they did better than the average." : "Lower is better, so they did no better than the average."}` : null,
+      r.liveScored === 0 ? "None of its live calls has been scored yet." : r.liveScored ? `${r.liveScored} of its live calls have been scored so far.` : null,
+    ].filter(Boolean).join(" "),
+  };
+}

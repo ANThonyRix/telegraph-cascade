@@ -3,7 +3,7 @@
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
 // reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { answer, groups, lengthOf } from "./simulate.js";
+import { answer, groups, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -1155,6 +1155,30 @@ function sameCount(g) {
     }),
   );
 }
+// How long the outage might last, from Backcast. Read when shown, once per service.
+const recoveries = new Map();
+function recoveryCard(id, hours) {
+  const body = div("recovery", el("p", "muted", "Asking Backcast how long outages like this last…"));
+  if (!recoveries.has(id))
+    recoveries.set(id, request(`/api/detonate?recovery=${encodeURIComponent(id)}`, null, 25000).then((d) => d.recovery).catch(() => {
+      recoveries.delete(id);
+      return null;
+    }));
+  recoveries.get(id).then((r) => {
+    if (!r) return body.replaceChildren(el("p", "muted", "Backcast could not be read just now, so there is no figure for how long it might last."));
+    const w = recoveryWords(r, hours, id);
+    body.replaceChildren(...[
+      div("stats three", ...w.chances.map((c) => stat(c.label, c.value, null))),
+      el("p", "", w.picked),
+      el("p", "muted", w.basis),
+      el("p", "muted", w.limit),
+      w.test ? el("p", "muted", w.test) : null,
+      r.companies.length ? details(`${r.companies.length} listed companies that use ${r.service}`, el("p", "muted", "Found by Backcast among the ASX companies it follows. They are not counted above."), ...r.companies.map((c) => div("trow", span("", c.name), span("muted", c.use)))) : null,
+      link(r.source.url, icon("external", 13), `From ${r.source.name} by ${r.source.by}`),
+    ].filter(Boolean));
+  });
+  return section("How long it might last", body);
+}
 function detonateBrief(g) {
   const d = state.detonate;
   const s = g.stats || {};
@@ -1164,9 +1188,10 @@ function detonateBrief(g) {
   const [assumed, ...worked] = g.assumptions;
   return div(
     "brief sim",
-    div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is.")),
+    div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is to happen.")),
     div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
     assumed ? section(`What ${g.scenarioLabel} means here`, el("p", "", assumed)) : null,
+    d.targets?.targets.find((x) => x.id === g.target.id)?.recovery ? recoveryCard(g.target.id, d.hours) : null,
     hit.length ? section("Who would feel it", ...hit.slice(0, 14).map(person), hit.length > 14 ? details(`${hit.length - 14} more`, ...hit.slice(14).map(person)) : null) : null,
     later.length ? section("Who could feel it if it went on", ...later.slice(0, 20).map(person)) : null,
     unsure.length ? section("Shown, but not counted", el("p", "muted", "Nothing found shows that these would be hit."), ...unsure.slice(0, 20).map((n) => div("unknown", icon("clock", 14), span("", `${n.name}${n.userStated ? ` · ${n.relation}` : n.assumed ? " · relies on one that is hit" : n.exposedFromDay ? " · may rely on it" : " · no sign that it uses this"}`)))) : null,

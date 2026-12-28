@@ -15,6 +15,7 @@ Cascade does not hold its own intelligence. Each finding comes from a Telegraph 
 | AEMO market notices, through the Australian Grid Supply Events endpoint | Footprint power grid route | Region-wide. AEMO does not say which sites lost power. Credited to the Australian Energy Market Operator (AEMO). |
 | Wikidata (`api/_lib/places.json`) | Headquarters for map placement | Reviewed entries; CC0. A headquarters is not evidence of where an effect occurred. |
 | Truvian #7052 `/reaction` (STOCK_PRICE_ASX_EQUITY), reading CNBC and Yahoo Finance daily closes; Yahoo Finance alone as a labelled fallback | Investor reaction relative to the S&P/ASX 200 | Each call says whether it went through Telegraph. A date held by one history only is reported as not checked. The miner's price and these closes share feeds, so neither confirms the other. |
+| [Backcast](https://backcast-two.vercel.app) by JDollar, public API | Simulate: chance that an online service is fixed within 1, 4 and 24 hours, and listed companies that use it | Used with permission given in the Cascade thread, 28 December 2026. Rests on past outages from provider status pages, not on hacks. Read directly, not through Telegraph. No code copied. |
 | CISA KEV, ASX quotes, Telegraph devnode | Live telemetry | As before. |
 
 ## Cartography
