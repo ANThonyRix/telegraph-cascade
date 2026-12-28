@@ -262,3 +262,9 @@ test("only a town from the fixed list is taken from what a person wrote, so thei
   assert.equal(townIn(undefined, said), null);
   assert.equal((await withFetch(() => ({}), () => nearby("VIC", "Jane Citizen, 12 High Street", {}))).r.city, "Melbourne");
 });
+
+test("the general model's text is read under either name it is declared by", async () => {
+  const { readAnswer } = await import("../api/_lib/situation.js");
+  const text = JSON.stringify({ needs: [need("power", "electricity")], serves: [] });
+  for (const data of [{ choices: [{ message: { content: text } }] }, { response_text: text, model: "x" }, { answer: text }]) assert.equal(readAnswer(data).needs[0].what, "electricity");
+});

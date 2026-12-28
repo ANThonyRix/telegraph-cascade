@@ -82,7 +82,8 @@ const isName = (w) => {
 };
 
 /** The text of either miner's answer. */
-const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.answer ?? data?.reply ?? data?.reason ?? (typeof data === "string" ? data : "");
+// `response_text` is the name #6274 declares for its text, should Telegraph hand that back in place of the chat shape.
+const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.response_text ?? data?.answer ?? data?.reply ?? data?.reason ?? (typeof data === "string" ? data : "");
 
 /** Reads one answer. Anything not in the agreed shape is dropped; null when nothing usable is left. */
 export function readAnswer(data) {
