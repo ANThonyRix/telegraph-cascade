@@ -108,3 +108,144 @@ test("both miners get the same question, and one failing leaves the other's answ
   assert.equal(none.r.ok, false);
   assert.equal(none.r.needs.length, 0);
 });
+
+test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending the domain to general miners, and reports not-checked on failure", async () => {
+  const { MINERS } = await import("../api/_lib/capabilities.js");
+  const { COST } = await import("../api/_lib/budget.js");
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+  const body = { needs: [need("software", "online store"), need("transport", "freight delivery")], serves: [need("customers", "local buyers")] };
+
+  const checked = await withFetch(
+    (u) => {
+      if (u.includes("skyclaimpro.vercel.app")) {
+        return { domain: "myshop.example.com.au", record_type: "NS", has_record: true, dns_status: 0, ad_validated: true, resolver: "dns.google", values: ["a1-20.akam.net.", "a2-66.akam.net."] };
+      }
+      if (u.includes("countersign.ink") && u.includes("/enrich")) {
+        return {
+          domain: "myshop.example.com.au",
+          checked_at: "2026-12-28T00:00:00Z",
+          shared_infrastructure: [
+            { vendor: "Shopify", category: "saas", evidence: "HTTP header: x-shopid" },
+            { vendor: "Akamai", category: "cdn", evidence: "DNS record: NS a1-20.akam.net." },
+          ],
+        };
+      }
+      if (u.includes("countersign.ink") && u.includes("/port")) {
+        return {
+          port: "Port of Melbourne",
+          locode: "AUMEL",
+          state: "VIC",
+          wait_hours: 48,
+          wait_hours_basis: "AIS berth queue median",
+          congestion_level: "moderate",
+          sources: ["Port of Melbourne shipping schedule"],
+          caveats: ["Baseline wait before a cyber shock."],
+          as_of: "2026-12-28",
+        };
+      }
+      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+    },
+    () => situation({ text: "I sell wool blankets online in Melbourne", domain: "https://myshop.example.com.au/shop", env: {} }),
+  );
+  assert.equal(checked.r.ok, true);
+  assert.equal(checked.r.domain, "myshop.example.com.au");
+  assert.equal(checked.r.dns.status, "checked");
+  assert.ok(checked.r.dns.providers.includes("Shopify"), "reuses #6763 SaaS providers");
+  assert.ok(checked.r.dns.providers.includes("Akamai"), "includes #6769 NS providers");
+  assert.equal(checked.r.dns.crossCheck.status, "agreed");
+  assert.ok(checked.r.dnsRoutes.some((x) => x.incidentId === "au-woolworths-dc" && x.provider === "Akamai"));
+  assert.ok(checked.r.dnsRoutes.some((x) => x.incidentId === "au-yotpo-retail" && x.provider === "Shopify"));
+  assert.ok(checked.r.dnsRoutes.every((x) => /A shared provider is exposure, not evidence of a common attack/.test(x.statement)));
+  assert.equal(checked.r.delays.transport.status, "checked");
+  assert.equal(checked.r.delays.transport.kind, "port wait");
+  assert.match(checked.r.delays.transport.summary, /Port wait/);
+  assert.equal(checked.r.delays.transport.days.baseline, 2);
+  assert.match(checked.r.delays.transport.miner, /#6596/);
+  assert.match(checked.r.delays.transport.source, /Port of Melbourne/);
+  const llmSent = checked.asked.find((x) => x.u.includes("omni-chat")).body;
+  assert.ok(!llmSent.includes("myshop.example.com.au"), "domain is kept out of the general miner prompt");
+
+  // Failed domain or port miners say not-checked and never fail the situation run.
+  const partial = await withFetch(
+    (u) => {
+      if (u.includes("skyclaimpro.vercel.app")) return new Response("Bad gateway", { status: 502 });
+      if (u.includes("countersign.ink") && u.includes("/enrich")) return new Response("Bad gateway", { status: 502 });
+      if (u.includes("countersign.ink") && u.includes("/port")) return new Response("Bad gateway", { status: 502 });
+      return u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) };
+    },
+    () => situation({ text: "I sell wool blankets online in Perth", domain: "down.example.com.au", env: {} }),
+  );
+  assert.equal(partial.r.ok, true);
+  assert.equal(partial.r.dns.status, "not-checked");
+  assert.ok(partial.r.dns.checks.every((c) => c.status === "not-checked"));
+  assert.equal(partial.r.delays.transport.status, "not-checked");
+
+  // Through Telegraph, #6763, #6769, and #6596 all stay inside the shared COST.situationDns allowance.
+  const paidUrls = [];
+  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "z".repeat(24), TELEGRAPH_URL: "https://node.situation-dns.example" };
+  const allowance = { usd: COST.situationDns, spent: 0, closed: false };
+  await withFetch(
+    (u) => {
+      if (/\/api\/miners\/(\d+)$/.test(u)) {
+        const id = Number(u.match(/\/api\/miners\/(\d+)$/)[1]);
+        return { miner: { registration_id: id, activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } };
+      }
+      if (/\/engine\/ask\//.test(u)) {
+        paidUrls.push(u);
+        if (u.endsWith("/6769")) return { result: { result: { domain: "budget.example.com.au", record_type: "NS", has_record: true, dns_status: 0, values: ["ns1.cloudflare.com."] }, cost_usd: 0.01 } };
+        if (u.endsWith("/6763")) return { result: { result: { domain: "budget.example.com.au", checked_at: "2026-12-28", shared_infrastructure: [] }, cost_usd: 0.01 } };
+        if (u.endsWith("/6596")) return { result: { result: { port: "Darwin", wait_hours: 24, sources: ["Port of Darwin"] }, cost_usd: 0.01 } };
+        return { result: { result: u.endsWith("/6274") ? chat(body) : { answer: JSON.stringify(body) }, cost_usd: 0.01 } };
+      }
+      return {};
+    },
+    () => withAllowance(allowance, () => situation({ text: "I ship goods from Darwin", domain: "budget.example.com.au", env: keyEnv })),
+  );
+  for (const id of [MINERS.dnsCheck.id, MINERS.enrichment.id, MINERS.port.id]) {
+    assert.ok(paidUrls.some((u) => u.endsWith(`/engine/ask/${id}`)), `routes #${id} through Telegraph`);
+  }
+  assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
+});
+
+test("gridDelays uses AEMO outage hours only when an end time is given, and marks missing end time or unreadable notices not-checked", async () => {
+  const { gridDelays } = await import("../api/_lib/situation.js");
+  const timed = gridDelays({
+    window: { date: "2026-12-28" },
+    regions: [{
+      region: "VIC1",
+      name: "Victoria",
+      supplyLost: true,
+      events: [
+        { supplyLost: true, outageHours: 24, evidence: [{ noticeId: "123456", url: "https://aemo.com.au/notice/123456", publishedAt: "2026-12-28" }] },
+        { supplyLost: true, outageHours: 72, evidence: [{ noticeId: "123457", url: "https://aemo.com.au/notice/123457", publishedAt: "2026-12-28" }] },
+      ],
+    }],
+  });
+  assert.equal(timed.power.status, "checked");
+  assert.deepEqual(timed.power.days, { best: 1, baseline: 3, worst: 3 });
+  assert.match(timed.power.source, /AEMO market notice/);
+
+  const noEnd = gridDelays({
+    regions: [{
+      region: "SA1",
+      name: "South Australia",
+      supplyLost: true,
+      events: [{ supplyLost: true, outageHours: null, evidence: [{ noticeId: "146290", url: "https://aemo.com.au/notice/146290", publishedAt: "2026-11-12" }] }],
+    }],
+  });
+  assert.equal(noEnd.power.status, "not-checked");
+  assert.match(noEnd.power.reason, /end time/);
+
+  const explicitMissingEnd = gridDelays({
+    regions: [{
+      region: "SA1",
+      name: "South Australia",
+      supplyLost: true,
+      events: [{ supplyLost: true, outageHours: 12, endTime: null, evidence: [{ noticeId: "146291" }] }],
+    }],
+  });
+  assert.equal(explicitMissingEnd.power.status, "not-checked");
+
+  const unknown = gridDelays({ regions: [{ region: "NSW1", name: "New South Wales", supplyLost: null, reason: "notices unreadable", events: [] }] });
+  assert.equal(unknown.power.status, "not-checked");
+});

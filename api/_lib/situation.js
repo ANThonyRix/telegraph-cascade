@@ -9,8 +9,8 @@
 //   what is on record         an organisation they named that appears in a saved incident map, with that map's own standing
 //   what happened near you    grid events AEMO reported in a state the person gave
 import { ask } from "./telegraph.js";
-import { MINERS } from "./capabilities.js";
-import { gridExposure } from "./footprint.js";
+import { MINERS, readPort } from "./capabilities.js";
+import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { statePlace } from "./grid.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
@@ -170,23 +170,149 @@ export function nextQuestions(answers, states, asked = []) {
   return [...(states.length ? [] : [where]), ...theirs].filter((x) => !done.has(plain(x.q))).slice(0, 2);
 }
 
-export async function situation({ text, answers = [], env = process.env } = {}) {
+const STATE_PORTS = { NSW: "Sydney", ACT: "Sydney", VIC: "Melbourne", TAS: "Melbourne", QLD: "Brisbane", WA: "Fremantle", SA: "Adelaide", NT: "Darwin" };
+
+/** Extracts sourced outage durations from AEMO grid notices that state an end time (reuses gridExposure, zero extra calls). */
+export function gridDelays(grid) {
+  if (!grid || !Array.isArray(grid.regions) || !grid.regions.length) return {};
+  const hasEndTime = (e) => e.supplyLost === true && Number.isFinite(e.outageHours) && e.outageHours > 0 && (e.endTime === undefined || Boolean(e.endTime));
+  const timed = grid.regions.flatMap((reg) => (reg.events || []).filter(hasEndTime).map((e) => ({ reg, e })));
+  if (timed.length) {
+    timed.sort((a, b) => a.e.outageHours - b.e.outageHours);
+    const daysList = timed.map((x) => Math.max(1, Math.round(x.e.outageHours / 24)));
+    const mid = timed[Math.floor(timed.length / 2)];
+    const ev = mid.e.evidence?.[0] || {};
+    const days =
+      daysList.length > 1 && daysList[0] < daysList.at(-1)
+        ? { best: daysList[0], baseline: daysList[Math.floor(daysList.length / 2)], worst: daysList.at(-1) }
+        : { baseline: daysList[0] };
+    return {
+      power: {
+        status: "checked",
+        kind: "outage duration",
+        miner: MINERS.grid.name,
+        minerId: MINERS.grid.id,
+        source: ev.noticeId ? `AEMO market notice ${ev.noticeId}` : "AEMO market notices",
+        url: ev.url || null,
+        asOf: ev.publishedAt || grid.window?.date || null,
+        hours: mid.e.outageHours,
+        days,
+        summary: `AEMO reported supply back after ${mid.e.outageHours} h in ${mid.reg.name} (${mid.reg.region}).`,
+        caveat: "AEMO figures come from notices that state an end time in the checked window, not a forecast of how long a future outage would last.",
+      },
+    };
+  }
+  const openEvent = grid.regions.flatMap((reg) => (reg.events || []).filter((e) => e.supplyLost === true && !hasEndTime(e)));
+  if (openEvent.length) {
+    const ev = openEvent[0].evidence?.[0] || {};
+    return {
+      power: {
+        status: "not-checked",
+        miner: MINERS.grid.name,
+        minerId: MINERS.grid.id,
+        source: ev.noticeId ? `AEMO market notice ${ev.noticeId}` : "AEMO market notices",
+        url: ev.url || null,
+        asOf: ev.publishedAt || null,
+        reason: "AEMO has not stated an end time for the outage",
+      },
+    };
+  }
+  const unreadable = grid.regions.find((reg) => reg.supplyLost === null);
+  if (unreadable) {
+    return {
+      power: {
+        status: "not-checked",
+        miner: MINERS.grid.name,
+        minerId: MINERS.grid.id,
+        source: "AEMO market notices",
+        url: null,
+        asOf: null,
+        reason: unreadable.reason || "AEMO's notices could not be read just now",
+      },
+    };
+  }
+  return {};
+}
+
+async function portDelays({ states, needs, env }) {
+  const relevant = needs.filter((n) => n.kind === "transport" || n.kind === "supplies").map((n) => n.kind);
+  const portName = states.length ? STATE_PORTS[states[0]] : null;
+  if (!relevant.length || !portName) return { delays: {}, call: null };
+  const r = await ask(
+    MINERS.port,
+    { port: portName },
+    { question: `What is the current port wait and congestion at ${portName}?`, env, timeout: 6_000 },
+  );
+  r.provenance.optional = true;
+  let entry;
+  try {
+    const p = r.ok ? readPort(r.data) : null;
+    if (p && Number.isFinite(p.waitHours) && p.waitHours > 0) {
+      const baseline = Math.max(1, Math.round(p.waitHours / 24));
+      entry = {
+        status: "checked",
+        kind: "port wait",
+        miner: `${MINERS.port.name} (#${MINERS.port.id})`,
+        minerId: MINERS.port.id,
+        source: p.sources.length ? p.sources.join("; ") : p.waitHoursBasis || "Port congestion telemetry",
+        url: null,
+        asOf: p.asOf,
+        hours: p.waitHours,
+        days: { baseline },
+        summary: `Port wait at ${p.port}${p.locode ? ` (${p.locode})` : ""}: ~${p.waitHours} h (${p.congestionLevel || "current"} congestion${p.waitHoursBasis ? `, ${p.waitHoursBasis}` : ""}).`,
+        caveat: p.caveats[0] || "This figure is a current port wait before a shock, not a full outage duration; best and worst remain editable defaults.",
+        callId: r.provenance.id,
+      };
+    } else {
+      entry = {
+        status: "not-checked",
+        miner: `${MINERS.port.name} (#${MINERS.port.id})`,
+        minerId: MINERS.port.id,
+        source: null,
+        url: null,
+        asOf: null,
+        reason: r.ok ? "no wait-time figure was returned" : r.provenance?.error || "it did not answer",
+        callId: r.provenance.id,
+      };
+    }
+  } catch {
+    entry = {
+      status: "not-checked",
+      miner: `${MINERS.port.name} (#${MINERS.port.id})`,
+      minerId: MINERS.port.id,
+      source: null,
+      url: null,
+      asOf: null,
+      reason: "its answer could not be read",
+      callId: r.provenance.id,
+    };
+  }
+  return { delays: Object.fromEntries(relevant.map((k) => [k, entry])), call: r.provenance };
+}
+
+export async function situation({ text, answers = [], domain = "", env = process.env } = {}) {
   const about = clip(text, 300);
   const added = answers.map((a) => ({ q: clip(a?.q, 120), a: clip(a?.a, 80) })).filter((a) => a.q && a.a).slice(0, 4);
+  const clean = cleanDomain(domain);
   const states = statesIn([about, ...added.map((a) => a.a)].join(". "));
   const prompt = promptFor(about, added);
   const question = `What does this person rely on, and who relies on them: ${about}`;
   const keep = (data) => !!readAnswer(data);
-  const [one, two, power] = await Promise.all([
+  const cascades = loadCascades();
+  const [one, two, power, domRes] = await Promise.all([
     ask(MINERS.general, { model: "gemini-router", max_tokens: 600, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
     ask(MINERS.secondOpinion, { question: prompt }, { question, env, timeout: 30_000, keep }),
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
+    clean ? domainExposure({ domain: clean, cascades, env }) : { dns: null, routes: [], calls: [] },
   ]);
   const heard = [one, two].map((r) => ({ miner: r.provenance.miner.name, id: r.provenance.miner.id, read: r.ok ? readAnswer(r.data) : null, ok: r.ok }));
-  const { needs, serves } = combine(heard, loadCascades());
+  const { needs, serves } = combine(heard, cascades);
+  const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env }) : { delays: {}, call: null };
+  const delays = { ...gridDelays(power.grid), ...portRes.delays };
   return {
     ok: heard.some((h) => h.read),
     about,
+    domain: clean,
     answers: added,
     states,
     // Inside the state they gave, when there is one. Their address is never asked for.
@@ -198,7 +324,10 @@ export async function situation({ text, answers = [], env = process.env } = {}) 
     ask: nextQuestions(heard, states, added),
     grid: power.grid,
     gridRoutes: power.routes,
-    calls: [one.provenance, two.provenance, power.call].filter(Boolean),
+    dns: domRes.dns,
+    dnsRoutes: domRes.routes,
+    delays,
+    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call].filter(Boolean),
     note: "The two miners answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.",
   };
 }

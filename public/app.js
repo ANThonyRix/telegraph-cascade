@@ -37,7 +37,7 @@ const state = {
   maxDepth: null,
   playing: null,
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "", backup: "" },
-  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", answers: {}, result: null, error: null, busy: false, run: 0 } },
+  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", domain: "", answers: {}, result: null, error: null, busy: false, run: 0 } },
   live: { running: false, events: [], source: null },
   step: "live",
   mapOptions: false,
@@ -369,7 +369,7 @@ function current() {
 function withYou(g, r) {
   if (!r.via) return g;
   // A route is exposure: you are drawn faint as possible, with no consequence order.
-  const you = { id: "you", name: r.route === "suggested" ? "You" : state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", standing: "possible", depth: null, linkSteps: 1, tags: ["you"], place: r.place || null };
+  const you = { id: "you", name: r.route === "suggested" || !state.footprint.result ? "You" : state.footprint.result?.self?.name || "Your organisation", kind: "organisation", status: "unknown", standing: "possible", depth: null, linkSteps: 1, tags: ["you"], place: r.place || null };
   return { ...g, nodes: [...g.nodes, you], links: [...g.links, { id: "l_you", from: r.via, to: "you", kind: r.route === "shared provider" ? "infrastructure" : "dependency", status: r.route === "suggested" ? "unknown" : r.route === "shared provider" ? "observed" : "documented", standing: "possible", relation: r.statement }] };
 }
 // Shading only where the organisation's own dated notices name an affected area (projected to the replay date).
@@ -1297,6 +1297,8 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
+const DOMAIN_RE = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
+const cleanDomainInput = (raw) => String(raw || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
 function aboutForm() {
   const a = state.footprint.about;
   const box = el("textarea");
@@ -1306,8 +1308,17 @@ function aboutForm() {
   box.placeholder = "What you do, where, and who for. A sentence is enough.";
   box.setAttribute("aria-label", "What you do");
   box.oninput = () => (a.text = box.value);
+  const dom = el("input");
+  dom.type = "text";
+  dom.maxLength = 120;
+  dom.value = a.domain;
+  dom.placeholder = "example.com.au (optional)";
+  dom.setAttribute("aria-label", "Your website domain (optional)");
+  dom.oninput = () => (a.domain = dom.value);
   const go = () => {
     if (a.text.trim().length < 5) return box.focus(), toast("Write a few words about what you do.");
+    const rawDom = a.domain.trim();
+    if (rawDom && !DOMAIN_RE.test(cleanDomainInput(rawDom))) return dom.focus(), toast("Enter a website domain like example.com.au, or leave it blank.");
     // New words are a new situation, so earlier answers no longer apply.
     if (a.text.trim() !== a.result?.about) a.answers = {};
     runAbout();
@@ -1315,10 +1326,14 @@ function aboutForm() {
   box.onkeydown = (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.preventDefault(), go();
   };
+  dom.onkeydown = (e) => {
+    if (e.key === "Enter") e.preventDefault(), go();
+  };
   return [
     el("label", "field", span("", "What do you do?"), box),
+    el("label", "field", span("", "Website domain (optional)"), dom),
     btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
-    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Each run costs this site up to 0.03 test USDC. You pay nothing."),
+    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Adding a domain also checks public DNS and web services (#6763, #6769) without sending the domain to those two miners. Each run costs this site up to 0.04 test USDC (0.06 with a domain). You pay nothing."),
   ];
 }
 async function runAbout() {
@@ -1333,7 +1348,9 @@ async function runAbout() {
   renderRight();
   sheet.open("half");
   try {
-    const r = await request("/api/situation", { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })) }, 45000);
+    const clean = cleanDomainInput(a.domain);
+    const payload = { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })), ...(clean ? { domain: clean } : {}) };
+    const r = await request("/api/situation", payload, 45000);
     if (run !== a.run) return;
     a.result = r;
   } catch (e) {
@@ -1363,6 +1380,16 @@ function aboutBrief() {
     renderRight();
     $("#scroll").scrollTop = at; // the card just pressed stays where it was
     stage.select("you");
+  };
+  const onDnsMap = async (x) => {
+    const at = $("#scroll").scrollTop;
+    a.cases = null;
+    state.footprint.route = { ...x, place: r.place };
+    if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
+    paint();
+    renderRight();
+    $("#scroll").scrollTop = at;
+    if (x.via) stage.select("you");
   };
   // Incidents on record that involve an organisation the miners named, one card each. An organisation that is only
   // linked to incidents says so once, and stays out of "What has happened".
@@ -1405,9 +1432,10 @@ function aboutBrief() {
       down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
     );
+  const metaLine = [...r.answers.map((x) => x.a), ...(r.domain ? [r.domain] : [])];
   return div(
     "brief about",
-    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.answers.length ? el("p", "muted", r.answers.map((x) => x.a).join(" · ")) : null),
+    div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
     a.cases ? caseSection(r) : null,
     r.ask.length ? askMore(r) : null,
     section(
@@ -1415,6 +1443,7 @@ function aboutBrief() {
       ...(reached.length ? reached : [el("p", "muted", "Cascade has no incident on record that reached an organisation the miners named. It tracks a limited number of incidents, so this is not an all-clear.")]),
       ...(r.gridRoutes || []).map(gridRoute),
     ),
+    dnsSection(r.dns, r.dnsRoutes, onDnsMap),
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
     section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the miners from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
@@ -1476,8 +1505,14 @@ function whatIf(need) {
 }
 function openCase(kind) {
   const a = state.footprint.about;
-  // Figures already typed stay when another thing is tried.
-  a.cases = { ...(a.cases || a.lastCases || startCase(kind)), thing: kind };
+  const delay = a.result?.delays?.[kind] || null;
+  const fresh = startCase(kind, delay);
+  const prev = a.cases || a.lastCases;
+  // Personal figures (cover, share, takings) carry over when switching what fails; starting days reflect any sourced delay for the picked item.
+  const keepDays = prev && prev.thing === kind;
+  a.cases = prev
+    ? { ...prev, thing: kind, days: keepDays ? prev.days : fresh.days, sourced: keepDays ? prev.sourced || fresh.sourced : fresh.sourced }
+    : fresh;
   a.lastCases = a.cases;
   state.footprint.route = null;
   state.selected = null;
@@ -1570,10 +1605,36 @@ function caseOutcome(r, c) {
   const t = tidy(c);
   const muddled = t.days.best > t.days.baseline || t.days.baseline > t.days.worst;
   const part = { 0.25: "A quarter of your work", 0.5: "Half of your work" }[x.share] || "Your work";
+  const delay = r.delays?.[c.thing] || null;
+  const sourced = (c.sourced || []).filter((k) => CASES[k]);
+  const delayNote =
+    delay?.status === "checked" && sourced.length
+      ? div(
+          "said",
+          el(
+            "p",
+            "",
+            span("muted", `Starting ${listOf(sourced.map((k) => CASES[k].toLowerCase()))}${delay.kind ? ` (${delay.kind})` : ""} from ${delay.miner}: `),
+            delay.summary,
+            delay.source ? ` Source: ${delay.source}${delay.asOf ? ` (${date(delay.asOf, true)})` : ""}.` : "",
+          ),
+          delay.url ? link(delay.url, icon("external", 13), delay.source || "Source") : null,
+          delay.caveat ? el("small", "muted", delay.caveat) : null,
+        )
+      : delay?.status === "not-checked"
+        ? el("p", "muted", `Delay figure: not checked (${delay.miner}: ${delay.reason}). Starting days use Cascade's editable defaults.`)
+        : null;
+  const footnote =
+    delay?.status === "checked" && sourced.length === 3
+      ? "A simulation, not a forecast. Starting days come from the source above, and you can change any of them. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state."
+      : delay?.status === "checked" && sourced.length
+        ? `A simulation, not a forecast. The ${listOf(sourced.map((k) => CASES[k].toLowerCase()))} day starts from the source above; other days start at Cascade's editable defaults, so put in your own. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state.`
+        : "A simulation, not a forecast. The days start at figures Cascade picked, with no evidence behind them, so put in your own. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state.";
   return [
     el("p", "", `${x.says} It lasts ${daysOf(x.lasts)}.`),
     el("p", "case-line", x.stopped ? `${part} stops for ${daysOf(x.stopped)}${x.cover ? `, from day ${x.cover + 1}` : ""}.` : x.lasts ? "You carry on: what you have in hand lasts longer than the stoppage." : "Nothing stops at 0 days."),
     x.lost == null || !x.stopped ? null : el("p", "", `${dollars(x.lost)} in takings at risk, from your own figure and before anything you catch up later.`),
+    delayNote,
     ...x.also.map((n) => el("p", "", span("muted", "Also fails: "), `${n.label}. ${n.miner} said it relies on "${n.words}".`)),
     x.case !== "best" && !x.also.length ? el("p", "muted", "The miners did not name anything else of yours that relies on this, so the chain ends here.") : null,
     x.notice.length ? el("p", "", span("muted", "Who would notice: "), `${listOf(x.notice.map((n) => `${n.label.toLowerCase()} (${n.said[0].what})`))}.`) : null,
@@ -1583,7 +1644,7 @@ function caseOutcome(r, c) {
       return d;
     })),
     muddled ? el("p", "notice", "Your best case lasts longer than a worse one. Check the days below.") : null,
-    el("small", "muted", "A simulation, not a forecast. The days start at figures Cascade picked, with no evidence behind them, so put in your own. What relies on what is read from the miners' words. On the map only you have a real position, and only when you gave one state."),
+    el("small", "muted", footnote),
   ].filter(Boolean);
 }
 function askMore(r) {
@@ -1662,9 +1723,68 @@ function footprintBrief(g) {
           })
         : [el("p", "muted", "No route found. Add suppliers, customers or a domain.")]),
     ),
+    dnsCrossCheckSection(r.dnsCheck),
     gridSection(r.grid),
     sociSection(r.soci),
     section("How this was asked", r.calls?.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : el("small", "muted", "No miner was asked: these routes come from saved maps.")),
+  );
+}
+function dnsSection(dns, routes = [], onPick) {
+  if (!dns) return null;
+  const checked = dns.status === "checked";
+  const matched = (routes || []).slice(0, 12).map((x) => {
+    const b = btn(
+      "route action",
+      `Show ${x.viaName} on the ${x.origin} map`,
+      () => onPick(x),
+      div("row", chip(x.provider || "shared provider"), badge(x.status || "observed"), span("muted mono", x.origin)),
+      el("p", "", x.statement),
+      el("small", "muted", routeDates(x)),
+    );
+    if (state.footprint.route?.via === x.via && state.footprint.route.incidentId === x.incidentId && state.footprint.route.provider === x.provider) b.setAttribute("aria-current", "true");
+    return b;
+  });
+  return section(
+    "Public DNS and web check",
+    div("row wrap", chip(dns.domain, "mono"), badge(checked ? "observed" : "unknown", checked ? "Checked live" : "Not checked"), dns.checkedAt ? span("muted mono", date(dns.checkedAt, true)) : null),
+    checked && dns.providers?.length ? div("row wrap", ...dns.providers.map((p) => chip(p))) : null,
+    checked && dns.hosts?.length ? el("small", "muted mono", `NS: ${dns.hosts.join(", ")}${dns.resolver ? ` · ${dns.resolver}` : ""}`) : null,
+    ...(dns.checks || []).map((c) =>
+      div(
+        "row wrap",
+        badge(c.status === "checked" ? "observed" : "unknown", c.status === "checked" ? "Checked" : "Not checked"),
+        el("small", "muted", c.status === "checked" ? `${c.miner} (${c.source})${c.providers?.length ? `: ${c.providers.join(", ")}` : ": no tracked provider matched"}` : `${c.miner}: not checked (${c.reason})`),
+      ),
+    ),
+    dns.crossCheck ? el("small", "muted", dns.crossCheck.result) : null,
+    ...(matched.length
+      ? matched
+      : [el("p", "muted", checked && dns.providers?.length ? "None of Cascade's tracked incidents share these providers. Cascade tracks a limited number of incidents, so this is not an all-clear." : dns.note)]),
+    checked && dns.providers?.length ? el("small", "muted", dns.note) : null,
+  );
+}
+function dnsCrossCheckSection(d) {
+  if (!d) return null;
+  const statusBadge =
+    d.status === "agreed"
+      ? badge("confirmed", "Agreed")
+      : d.status === "disagreed"
+        ? badge("reported", "Disagreed, both kept")
+        : badge("unknown", "Not checked");
+  return section(
+    "Independent DNS check",
+    div("row wrap", chip(d.domain, "mono"), statusBadge, d.checkedAt ? span("muted mono", date(d.checkedAt, true)) : null),
+    el("p", "", d.result),
+    d.status === "disagreed"
+      ? div(
+          "said",
+          el("small", "muted", `Osuwon Footing (#7039): ${(d.footing || []).join(", ") || "none"}${d.footingHosts?.length ? ` (${d.footingHosts.slice(0, 3).join(", ")})` : ""}`),
+          el("small", "muted", `SkyClaim DNS (#6769): ${(d.dnsCheck || []).join(", ") || "none"}${d.dnsHosts?.length ? ` (${d.dnsHosts.slice(0, 3).join(", ")})` : ""}`),
+        )
+      : d.dnsHosts?.length
+        ? el("small", "muted mono", `NS: ${d.dnsHosts.slice(0, 4).join(", ")}${d.resolver ? ` · ${d.resolver}` : ""}`)
+        : null,
+    el("small", "muted", "Independent NS check via SkyClaim DNS (#6769) alongside Osuwon Footing (#7039)."),
   );
 }
 function sociSection(s) {
