@@ -94,6 +94,27 @@ incident refresh under this allowance: it has its own variable reservation.
 Record the deployed revision, actual costs, dated answers, transport and
 receipts. A direct response or cache hit is not a new Telegraph delivery.
 
+## Check a reported effect (opt-in)
+
+Each affected page carries a "Check a reported effect" box listing the saved
+public reports that are eligible to be checked again. Nothing is sent until the
+reader picks a report and presses "Check this report". One press sends at most
+two Telegraph calls (Fourcast #6309 looks for a published passage, Cognivern
+#6898 scores the wording), capped at 0.02 test USDC of the site budget, each
+call capped at half of that. The map version must still be current, only the
+report's own words and the public question are sent (never the reader's
+personal text), answers are not served from cache, and a result no miner can
+confirm is shown as unconfirmed, not false. The saved map is never changed.
+
+Manual QA: on an incident page open the box, confirm opening it and switching
+the report sends nothing, then press the button once. Check that the result
+states what each check does and does not mean (a matching passage is not
+independent confirmation when it is the same page; the wording score is not a
+probability or a check of the facts), that "What was checked and by whom"
+names both miners with their calls, and that navigating away and back shows
+the same result without a second request. Without a Telegraph key the box
+still lists the reports and links their original sources, with no button.
+
 ## Unguided usability check (not yet run)
 
 Recruit people who have never used Cascade. Use the merged build and a fresh

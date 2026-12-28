@@ -17,6 +17,7 @@ import { addConditions } from "./_lib/conditions.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { pathTo, revenueCounts, conditional } from "../public/core.js";
+import { checkReport } from "./_lib/assurance.js";
 
 const str = { type: "string" };
 const arr = { type: "array", items: { type: "string" } };
@@ -99,6 +100,7 @@ const TOOLS = [
   ["cascade_calibration_ledger", "Forecasts with outcomes and Brier scores. Unresolved forecasts are excluded from the score.", {}],
   ["cascade_investigate", "Check one published notice with two extraction miners and compare against a separate read of the publisher.", { ...id, intent: { type: "string", enum: Object.keys(MINER_ROUTES) }, follow: { type: "boolean" }, sourceKey: str, question: str }, ["incidentId"]],
   ["cascade_check_footprint", "Catalogue match of states, SOCI sectors and named dependencies against the case files.", { orgName: str, states: arr, sociSectors: arr, dependencies: arr }],
+  ["cascade_check_report", "Only on explicit request. Check one current public effect, not personal risk. Requires permission for up to 0.02 test USDC via Telegraph. Use the incident version and finding id from cascade_get_cascade.", { ...id, version: str, findingId: str, approveSpend: { type: "boolean" } }, ["incidentId", "version", "findingId", "approveSpend"]],
 ].map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: "object", properties, ...(required ? { required } : {}) } }));
 
 const reply = (res, body) => {
@@ -177,6 +179,11 @@ async function call(name, a, req) {
       return budgeted(COST.investigate, async () => (await runCascadeInvestigation(a)).payload, process.env, MCP);
     case "cascade_check_footprint":
       return evaluateFootprint(a, (await current()).incidents);
+    case "cascade_check_report": {
+      const { approveSpend, ...args } = a;
+      if (approveSpend !== true) throw Object.assign(Error("Explicit spend approval required"), { code: -32602 });
+      return (await checkReport(args, MCP)).body;
+    }
     default:
       throw Object.assign(Error(`Unknown tool: ${name}`), { code: -32601 });
   }

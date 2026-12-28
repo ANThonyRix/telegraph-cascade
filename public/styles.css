@@ -1363,6 +1363,21 @@ details > summary {
 details[open] > summary {
   margin-bottom: 6px;
 }
+.assurance {
+  overflow-wrap: anywhere;
+}
+.assurance select {
+  max-width: 100%;
+}
+.assurance .report-out {
+  display: grid;
+  gap: 6px;
+}
+.assurance .check {
+  display: grid;
+  gap: 2px;
+  padding: 3px 0;
+}
 pre {
   margin: 0;
   padding: 12px;

@@ -4,12 +4,30 @@
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { reports as checkableReports } from "../public/assurance.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
 import { start, HEADERS } from "./serve.mjs";
 
+if (process.env.CASCADE_OFFLINE === "1") {
+  process.env.TELEGRAPH_API_KEY = process.env.TELEGRAPH_PRIVATE_KEY = process.env.BLOB_READ_WRITE_TOKEN = "";
+  const original = globalThis.fetch;
+  // Direct transport is stubbed here. No remote URL can leave this process.
+  process.env.CASCADE_ALLOW_DIRECT = "1";
+  globalThis.fetch = async (url, ...rest) => {
+    if (/^http:\/\/127\.0\.0\.1:\d+\//.test(String(url))) return original(url, ...rest);
+    const u = new URL(url);
+    if (u.pathname === "/footing" && u.searchParams.get("organisation") === "Telstra") {
+      const step = (supplier, customer) => ({ supplier, customer, supplies: "mail", quote: "Test dependency", source_url: "https://example.com", document_date: "2026-01-01", source_type: "official statement" });
+      const path = [step("Telstra", "Australia Post")];
+      const relies_on_it = [{ order: 1, organisation: "Australia Post", path }, ...["NAB", "ATO"].map((organisation) => ({ order: 2, organisation, path: [...path, step("Australia Post", organisation)] }))];
+      return Response.json({ result: { query: "impact", reason: "offline fixture", relies_on_it } });
+    }
+    throw Error("Offline verification");
+  };
+}
 const srv = await start(0);
 const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}`;
 // The first live feed reads large public lists and holds this process up, so do it before any page is timed.
@@ -116,6 +134,91 @@ async function walk(page) {
     else assert.match(page.url(), /au-woolworths-dc/, "the chosen incident is kept");
   }
 }
+// The opt-in check of a reported effect, against a mocked index and answer: no request on disclosure or
+// selection, exactly one on submit, and the paid-for result survives leaving and coming back. Nothing is
+// asked for real.
+async function checkReportJourney(page, mobile) {
+  const checkable = checkableReports(saved);
+  const asked = [];
+  await page.route(/\/api\/cascade$/, async (route) => {
+    const res = await route.fetch();
+    const j = await res.json();
+    j.transport = "telegraph-key";
+    await route.fulfill({ response: res, json: j });
+  });
+  await page.route(/\/api\/investigate/, async (route) => {
+    const post = route.request().postDataJSON();
+    asked.push(post);
+    const rep = checkable.find((r) => r.findingId === post.findingId);
+    await route.fulfill({
+      json: {
+        ok: true,
+        incidentId: post.incidentId,
+        version: saved.version,
+        report: rep,
+        record: { status: "unresolved" },
+        wording: {
+          status: "satisfies",
+          score: 9.8,
+          checks: [
+            { requirement: "under 45 words", passed: true, detail: "observed 11; expected under 45 words" },
+            { requirement: `include "${rep.subject}"`, passed: true, detail: "term is present" },
+          ],
+        },
+        calls: [
+          { ok: true, routedThroughTelegraph: true, transport: "telegraph-key", answeredBy: { id: "6309" }, miner: { id: "6309", slug: "fourcast-sports-intelligence", name: "Fourcast" }, intent: "EVENT_OUTCOME_RESOLUTION_GENERAL", question: rep.event },
+          { ok: true, routedThroughTelegraph: true, transport: "telegraph-key", answeredBy: { id: "6898" }, miner: { id: "6898", slug: "cognivern-task-quality", name: "Cognivern" }, intent: "TASK_EXECUTION_QUALITY_GENERAL", question: rep.task },
+        ],
+        next: [{ question: "Which customers have said this reached them?", falsifier: "A dated statement from each that it was not affected.", status: "unknown" }],
+      },
+    });
+  });
+  await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  if (mobile) {
+    await page.locator(".sheet-grip").click();
+    await page.waitForTimeout(700);
+  }
+  const box = page.locator("details.assurance");
+  await box.locator(":scope > summary").click();
+  assert.equal(asked.length, 0, "opening the check box sent nothing");
+  const picker = box.locator('select[aria-label="Reported effect"]');
+  const f23 = String(checkable.findIndex((r) => r.findingId === "f23"));
+  await picker.selectOption(f23);
+  assert.equal(await picker.inputValue(), f23, "the selected report is f23");
+  assert.equal(asked.length, 0, "changing the report sent nothing");
+  assert.match(await box.innerText(), /Two checks through Telegraph, up to 0\.02 test USDC/);
+  const [resp] = await Promise.all([page.waitForResponse((r) => r.url().includes("/api/investigate") && r.request().method() === "POST"), box.getByRole("button", { name: "Check this report" }).click()]);
+  assert.ok(resp.ok());
+  await box.getByText("Fourcast could not confirm this report. That does not mean it is false.").waitFor({ timeout: 15000 });
+  assert.equal(asked.length, 1, "the submit sent exactly one request");
+  assert.equal(asked[0].action, "check-report");
+  assert.equal(asked[0].findingId, "f23", "the request was for the selected report");
+  assert.match(await box.innerText(), /Cognivern: 9\.8\/10 for wording/);
+  assert.match(await box.innerText(), /not a probability or a check of the facts/, "the trust boundary is stated");
+  await box.locator("details summary", { hasText: "What was checked and by whom" }).click();
+  assert.match(await box.innerText(), /fourcast-sports-intelligence[\s\S]*cognivern-task-quality/, "both miners are named");
+  await box.locator("details summary", { hasText: "Still open" }).click();
+  assert.match(await box.innerText(), /Which customers have said this reached them\?/, "open questions are shown");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "no horizontal overflow with the check open");
+  if (mobile) {
+    // The phone rail hides the away steps: close and reopen the box in place instead.
+    await box.locator(":scope > summary").click();
+    await box.locator(":scope > summary").click();
+  } else {
+    await page.locator("#rail").getByRole("link", { name: "Loss so far" }).click();
+    await page.waitForFunction(() => location.pathname === "/money");
+    await page.locator("#rail").getByRole("link", { name: "Affected companies" }).click();
+    await page.waitForFunction(() => location.pathname === "/affected");
+    await box.locator(":scope > summary").click();
+  }
+  assert.equal(await picker.inputValue(), f23, "the f23 selection survived the rebuild");
+  assert.match(await box.innerText(), /Cognivern: 9\.8\/10 for wording/, "the same check is still shown");
+  assert.equal(asked.length, 1, "reopening asked nothing again");
+  console.log("Report check journey passed", page.viewportSize(), asked.length);
+  await page.unroute(/\/api\/investigate/);
+  await page.unroute(/\/api\/cascade$/);
+}
 // Pairs of node names that cover each other.
 const clashes = (page) =>
   page.evaluate(() => {
@@ -128,6 +231,7 @@ try {
     for (const [w, h, mobile] of viewports) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: theme, isMobile: mobile, hasTouch: mobile });
       const page = await ctx.newPage();
+      if (process.env.CASCADE_OFFLINE === "1") await page.route("https://**/*", (route) => route.abort());
       const errors = [];
       page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
       page.on("console", (m) => m.type() === "error" && !/net::ERR|Failed to load resource/.test(m.text()) && errors.push(`console: ${m.text()}`));
@@ -160,6 +264,7 @@ try {
           assert.deepEqual(issues, [], `${rt} ${theme}: ${JSON.stringify(issues)}`);
         }
       }
+      if ([360, 1280].includes(w) && theme === "dark" && !process.env.CASCADE_BASE) await checkReportJourney(page, mobile);
 
       if (w === 1280 && theme === "dark") {
         await walk(page);
@@ -489,6 +594,7 @@ try {
     const ctx = await browser.newContext();
     await ctx.addInitScript(() => localStorage.setItem("cascade-footprint-v3", JSON.stringify({ sociSectors: ["food-grocery"], suppliers: ["Inghams"] })));
     const page = await ctx.newPage();
+    if (process.env.CASCADE_OFFLINE === "1") await page.route("https://**/*", (route) => route.abort());
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(base + "/live", { waitUntil: "domcontentloaded" });
@@ -501,6 +607,7 @@ try {
   {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
+    if (process.env.CASCADE_OFFLINE === "1") await page.route("https://**/*", (route) => route.abort());
     await page.goto(base + "/footprint", { waitUntil: "domcontentloaded" });
     await page.locator("details.known summary").click();
     const box = page.locator('input[aria-label="Suppliers and providers"]');
