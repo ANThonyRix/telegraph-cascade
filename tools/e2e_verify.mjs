@@ -94,6 +94,14 @@ async function walk(page) {
   const rows = await page.locator(".company.provider").allInnerTexts();
   assert.ok(rows.length > 3 && !rows.some((t) => /yahoo/i.test(t)), "public data is not a provider row");
   assert.match(await page.locator(".public-data").innerText(), /not from a provider: Yahoo Finance daily closes/);
+  // Opening a provider shows what it was asked, what stands behind the answer, and Telegraph's own test of it.
+  await page.route("https://devnode.telegraphprotocol.com/api/miners/*", (r) => r.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { miner: { validation: [{ intent_id: "RESEARCH_SYNTHESIS_GENERAL", state: "approved", graded: 5, passed: 4 }] } } }));
+  const spill = page.locator(".answers", { hasText: "spillway" });
+  await spill.locator("summary").first().click();
+  await spill.getByText("Telegraph tested it with 5 questions of this kind and it passed 4.").waitFor({ timeout: 10000 });
+  assert.match(await spill.innerText(), /Where did customer spending go after the Woolworths Group cyber incident\?/);
+  await spill.locator(".answer details summary").first().click();
+  assert.ok(await spill.locator(".fact a[href^='https://']").count(), "facts link to their source");
   await page.locator("#rail .rail-steps a").first().click();
   await page.waitForFunction(() => location.pathname === "/live" && !location.search);
   assert.equal(await page.locator(".case .case-age").count(), await page.locator("a.case").count(), "every map in the list says when it was updated");

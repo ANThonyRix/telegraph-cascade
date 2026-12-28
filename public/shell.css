@@ -739,3 +739,31 @@ button.company:hover {
   font-size: 13px;
   line-height: 1.5;
 }
+.answers > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.answers > summary::-webkit-details-marker {
+  display: none;
+}
+.answers > summary:hover,
+.answers[open] > summary {
+  background: var(--soft);
+}
+.answer-test,
+.answer {
+  display: grid;
+  gap: 6px;
+  margin: 0 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.answer .q {
+  font-weight: 600;
+}
+.answer .fact {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+}

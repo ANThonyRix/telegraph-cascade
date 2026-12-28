@@ -3,7 +3,8 @@
 // Every sentence is built from the saved map. Where the map has no figure, the step says so.
 import { el, div, span, btn, icon, link, date, details } from "./ui.js";
 import { KINDS, audM, range, beneficiary, gained, conditional, leftOut } from "./core.js";
-import { badge, chip, section } from "./panels.js";
+import { badge, chip, section, verificationLine } from "./panels.js";
+import { answersBy, unanswered, testWords, isPublicData, sourceName } from "./answers.js";
 
 export const STEPS = [
   { route: "live", title: "Current hacks", icon: "shield", next: "See who it reached" },
@@ -137,33 +138,78 @@ export const weeklyCard = (g, onPick) => {
   return w ? amountCard(w, onPick) : null;
 };
 // A public data source, such as Yahoo Finance's daily closes, is read directly. It is not a provider and is not counted.
-const isPublicData = (c) => c.transport === "public-data";
-const sourceName = (c) => (c.miner?.slug || c.provider || "Data source").replace(/ \(.*\)$/, "");
 /** One row for each provider that was asked, with what it does and how many of its calls answered. */
 export function providerRows(g, capabilities = []) {
-  const by = new Map();
   const open = [...new Set((g.calls || []).filter(isPublicData).map(sourceName))];
   const also = open.length ? el("p", "muted public-data", `Also read directly, as public data and not from a provider: ${open.join(", ")}.`) : null;
-  for (const c of (g.calls || []).filter((x) => !isPublicData(x))) {
-    const name = sourceName(c);
-    const row = by.get(name) || { name, id: c.miner?.id, builder: c.miner?.builder, calls: 0, ok: 0 };
-    row.calls += 1;
-    if (c.ok !== false) row.ok += 1;
-    by.set(name, row);
-  }
-  const rows = [...by.values()].sort((a, b) => b.calls - a.calls);
+  const rows = answersBy(g);
   if (!rows.length) return div("", el("p", "muted", "No provider has been asked about this one yet."), also);
+  const left = unanswered(g);
   return section(
-    `${count(rows.length, "provider")} answered`,
+    "Who answered what",
+    el("p", "muted", "Open a provider to see what it was asked, what it said and what stands behind it."),
     div(
       "companies",
       ...rows.map((p) => {
         const role = capabilities.find((x) => p.id && x.id === p.id)?.role;
-        return div("company provider", span("company-copy", el("strong", "", p.name), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null), span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)));
+        const box = el(
+          "details",
+          "answers",
+          el(
+            "summary",
+            "company provider",
+            span("company-copy", el("strong", "", p.name), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null),
+            span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)),
+          ),
+        );
+        // Filled when opened, so a long map does not build every answer at once.
+        box.ontoggle = () => {
+          if (box.open && box.children.length === 1) box.append(...providerAnswers(p));
+        };
+        return box;
       }),
     ),
+    left.length ? details(`Nobody could answer · ${left.length}`, el("ul", "plain", ...left.slice(0, 40).map((q) => el("li", "", q)))) : null,
     also,
   );
+}
+function providerAnswers(p) {
+  const test = el("p", "muted", "Reading its test results from Telegraph…");
+  if (p.id) telegraphTest(p).then((lines) => (test.textContent = lines.join(" ")));
+  else test.textContent = "This provider has no Telegraph number on this map, so there is no test to show.";
+  return [
+    div("answer-test", el("strong", "", "How it is scored"), test, el("small", "muted", "That is Telegraph's test of the provider, not a mark for the answers below. Each fact below says how it was checked.")),
+    ...p.asked.map((a) =>
+      div(
+        "answer",
+        el("p", "q", a.question),
+        a.ok ? (a.answer ? el("p", "", a.answer) : null) : el("p", "bad", `No answer: ${a.error}`),
+        a.ok && !a.facts.length ? el("small", "muted", "Nothing from this answer was added to the map.") : null,
+        a.facts.length
+          ? details(
+              `${a.facts.length} ${a.facts.length === 1 ? "fact" : "facts"} on the map`,
+              ...a.facts.map((f) => div("fact", div("row", badge(f.status)), el("p", "", f.statement), f.evidence ? link(f.evidence.url, f.evidence.publisher || "Source") : el("small", "muted", "No source page was given."), f.check && (f.check.result || f.check.method) !== f.evidence?.publisher ? verificationLine(f.check) : null)),
+            )
+          : null,
+      ),
+    ),
+  ];
+}
+// Read from Telegraph's public record, once per provider.
+const tests = new Map();
+function telegraphTest(p) {
+  if (!tests.has(p.id))
+    tests.set(
+      p.id,
+      fetch(`https://devnode.telegraphprotocol.com/api/miners/${encodeURIComponent(p.id)}`, { signal: AbortSignal.timeout(12000) })
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d) => testWords(d.miner, p.intents))
+        .catch(() => {
+          tests.delete(p.id);
+          return ["Telegraph's test results could not be read just now."];
+        }),
+    );
+  return tests.get(p.id);
 }
 /** Online services that two or more companies on the map both use: one failure there would reach them all. */
 export function sharedServices(g, onPick) {
