@@ -14,6 +14,7 @@ import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { statePlace } from "./grid.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
+import { townIn } from "./conditions.js";
 
 /** The kinds of thing people rely on. Used to line up two answers that use different words. */
 export const KINDS = {
@@ -317,6 +318,8 @@ export async function situation({ text, answers = [], domain = "", env = process
     states,
     // Inside the state they gave, when there is one. Their address is never asked for.
     place: states.length === 1 ? statePlace(states[0]) : null,
+    // The one listed town they named, for the storm risk near them. Their words are not sent on for that.
+    town: townIn(states[0], [about, ...added.map((a) => a.a)].join(" ")),
     needs,
     serves,
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,

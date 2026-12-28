@@ -14,8 +14,9 @@ export const config = { maxDuration: 45 };
 async function handle(req, res) {
   const query = new URL(req.url, "http://x").searchParams;
   // GET ?near=SA&place=Mount%20Gambier : what to watch there now. Kept for hours and shared, so it is rarely paid for.
+  // `place` is a town from a fixed list. What the person wrote is never put in an address, where it could be logged.
   if (req.method === "GET" && query.has("near")) {
-    const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 300));
+    const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40));
     return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
   }
   if (req.method !== "POST") return send(res, { ok: true, usage: "POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.04 test USDC (0.06 with a domain)." });

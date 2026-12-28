@@ -1457,11 +1457,12 @@ const nearbyNow = new Map();
 function watchCard(r) {
   const state = r.states[0];
   if (!state) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
-  const said = [r.about, ...r.answers.map((x) => x.a)].join(" ");
-  const key = `${state} ${said}`;
+  // Only the state and the town go into the address. What the person wrote stays out of it.
+  const town = r.town || "";
+  const key = `${state} ${town}`;
   const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
   if (!nearbyNow.has(key))
-    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(said.slice(0, 300))}`, null, 30000).then((d) => d.now).catch(() => {
+    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(town)}`, null, 30000).then((d) => d.now).catch(() => {
       nearbyNow.delete(key);
       return null;
     }));

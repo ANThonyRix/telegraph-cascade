@@ -249,3 +249,16 @@ test("gridDelays uses AEMO outage hours only when an end time is given, and mark
   const unknown = gridDelays({ regions: [{ region: "NSW1", name: "New South Wales", supplyLost: null, reason: "notices unreadable", events: [] }] });
   assert.equal(unknown.power.status, "not-checked");
 });
+
+test("only a town from the fixed list is taken from what a person wrote, so their words go no further", async () => {
+  const { townIn, nearby } = await import("../api/_lib/conditions.js");
+  const body = { needs: [{ kind: "power", what: "electricity", who: [] }], serves: [] };
+  const read = (text) => withFetch((u) => (u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) }), () => situation({ text, env: {} }));
+  const said = "I am Jane Citizen and I sell flowers from 12 High Street near Geelong";
+  assert.equal((await read(said)).r.town, "Geelong");
+  assert.equal((await read("I sell strawberries at a roadside stand in Western Australia")).r.town, null);
+  assert.equal(townIn("VIC", said), "Geelong");
+  assert.equal(townIn("Texas", said), null);
+  assert.equal(townIn(undefined, said), null);
+  assert.equal((await withFetch(() => ({}), () => nearby("VIC", "Jane Citizen, 12 High Street", {}))).r.city, "Melbourne");
+});

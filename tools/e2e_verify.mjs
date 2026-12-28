@@ -4,6 +4,7 @@
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { townIn } from "../api/_lib/conditions.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -49,7 +50,7 @@ function situationReply({ text, answers, domain }) {
         payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
       }
     : {};
-  return { ok: true, about: text, domain: domain || null, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
+  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -356,6 +357,8 @@ try {
           sent.push(route.request().postDataJSON());
           await route.fulfill({ json: situationReply(sent.at(-1)) });
         });
+        const addresses = [];
+        page.on("request", (r) => addresses.push(decodeURIComponent(r.url())));
         await page.getByLabel("What you do").fill("I repair wedding dresses from home");
         await page.getByLabel("Your website domain (optional)").fill("dresses.example.com.au");
         await page.getByRole("button", { name: "Show what I depend on" }).click();
@@ -373,6 +376,10 @@ try {
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
         assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
+        // The storm risk is asked for by state and town alone: nothing the person wrote is put in an address.
+        await page.waitForFunction(() => document.querySelector(".watch") && !/Reading the storm risk/.test(document.querySelector(".watch").textContent), null, { timeout: 45000 });
+        assert.ok(addresses.some((u) => /\/api\/situation\?near=VIC&place=$/.test(u)), "asked by state");
+        assert.deepEqual(addresses.filter((u) => /wedding|dresses\b/i.test(u.split("?")[1] || "")), [], "their words are in no address");
         // One thing fails: three cases, assumptions that change the answer, and a map that follows.
         await page.getByRole("button", { name: "What if this failed? Electricity" }).click();
         await page.locator('.stage .node[data-id="mine:power"]').waitFor({ state: "attached", timeout: 10000 });
