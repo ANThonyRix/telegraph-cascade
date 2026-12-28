@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Added in the community continuation, December 2026. See CHANGES.md.
-// "Could this reach you?" for your own situation: routes from the incident record to things the miners said you
+// "Could this reach you?" for your own situation: routes from the incident record to things the AI services said you
 // rely on, the steps and evidence behind each, and a labelled what-if for demand moving to a different provider.
 import { el, div, span, btn, icon, date, details } from "./ui.js";
 import { chip, badge, section, evidenceItem, verificationLine, callCard } from "./panels.js";
-import { routesFor, traceLinks, pressure, mentionedProvider } from "./ripples.js";
+import { routesFor, traceLinks, pressure, mentionedProvider, aiName } from "./ripples.js";
 import { CASES, startCase } from "./cases.js";
 
 const daysOf = (n) => `${n} ${n === 1 ? "day" : "days"}`;
@@ -71,7 +71,7 @@ function routeList(r, ctx) {
       ? here.map(card)
       : named.length
         ? []
-        : [el("p", "muted", "No incident on record names an organisation the miners suggested for you. Cascade tracks a limited number of incidents, so this is not an all-clear.")]),
+        : [el("p", "muted", "No incident on record names an organisation the AI services suggested for you. Cascade tracks a limited number of incidents, so this is not an all-clear.")]),
     elsewhere.length ? details(`${elsewhere.length} named on other incidents`, ...elsewhere.map(card)) : null,
     industry.length ? el("h2", "sec-title", "Same kind of need, not a known link") : null,
     ...industry.map(same),
@@ -143,7 +143,7 @@ function pathView(r, ripple, ctx) {
         }),
       )
     : el("p", "notice", `${route.name} is on the ${route.origin} map, but no chain of reliance connects it to the origin. Its standing there: ${route.standing}.`);
-  const wording = said.map((s) => el("p", "behind", el("small", "muted", s.miner), ` “${s.what}”`));
+  const wording = said.map((s) => el("p", "behind", el("small", "muted", aiName(r, s.miner)), ` “${s.what}”`));
   const canModel = (r.needs || []).includes(route.need);
   return section(
     "Could this reach you?",
@@ -151,8 +151,8 @@ function pathView(r, ripple, ctx) {
     el("p", "", `${route.name}, through ${route.need.label.toLowerCase()}, on the ${route.origin} map.`),
     onRecord(g),
     whoNamed
-      ? el("small", "muted", `${whoNamed.by.join(" and ")} named ${route.name} for this.`)
-      : el("small", "muted", "The miners agreed on the kind of thing, not this name."),
+      ? el("small", "muted", `${whoNamed.by.length > 1 ? "Both AI services" : "One AI service"} named ${route.name} for this.`)
+      : el("small", "muted", "The AI services named this kind of thing, not this name."),
     ...wording,
     steps,
     route.standing === "possible" ? el("p", "muted", "A link alone is not an effect: no source says the incident reached it.") : null,

@@ -156,7 +156,7 @@ test("a missing or invalid spend cap refuses before reserving budget", async () 
   for (const cap of ["NaN", "0", "-1"]) {
     const r = await checkReport(args, { env: { ...env, CASCADE_MAX_ASK_USD: cap }, load, query: s.query });
     assert.equal(r.code, 429, cap);
-    assert.equal(r.body.limited, "Miner spending is disabled.");
+    assert.equal(r.body.limited, "Paid checks are switched off.");
   }
   assert.equal(s.calls.length, 0, "nothing was queried");
 });

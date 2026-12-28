@@ -9,9 +9,9 @@ import { reports } from "./assurance.js";
 const runs = new Map();
 const picked = new Map();
 const headings = {
-  passage: "Fourcast found a matching passage. Compare it with the original.",
-  conflict: "Fourcast reports a conflict. Read both sources before relying on this.",
-  unresolved: "Fourcast could not confirm this report. That does not mean it is false.",
+  passage: "An AI service found a matching passage. Compare it with the original.",
+  conflict: "An AI service reports a conflict. Read both sources before relying on this.",
+  unresolved: "An AI service could not confirm this report. That does not mean it is false.",
   unavailable: "No usable evidence check came back.",
 };
 const verdicts = {
@@ -31,11 +31,12 @@ function outcome(r) {
     rec.url && rec.sameSource ? el("small", "muted", "Same source, not independent confirmation.") : null,
     rec.url && !rec.sameSource ? el("small", "muted", "A different page from the original. Read both before relying on this.") : null,
     rec.date ? el("small", "muted", "Source publication: " + rec.date) : null,
-    el("strong", "", typeof w.score === "number" ? `Cognivern: ${w.score}/10 for wording` : "No usable wording check came back."),
+    el("strong", "", typeof w.score === "number" ? `A second AI service scored the wording ${w.score}/10` : "No usable wording check came back."),
     w.status && w.status !== "unavailable" ? el("small", "muted", verdicts[w.status] || "") : null,
     el("small", "muted", "This is not a probability or a check of the facts."),
     details(
-      "What was checked and by whom",
+      "How this works",
+      el("p", "muted", "Fourcast (miner #6309) looks for a published passage. Cognivern (miner #6898) checks the wording of the summary."),
       el("p", "q", r.report.event),
       el("p", "q", r.report.task),
       ...(w.checks || []).map((c) => div("check", el("small", "", `${c.passed ? "pass" : "miss"}: ${c.requirement}`), el("small", "muted", c.detail))),

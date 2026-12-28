@@ -51,7 +51,7 @@ export async function checkReport(args, { env = process.env, load = getCascade, 
   if (!report || guardClaims(g).issues.some((i) => i.id === findingId)) return bad;
   if (!paid(env)) return { code: 503, body: { ok: false, error: "No Telegraph connection. No checks sent." } };
   const askMax = config(env).maxAskUsd;
-  if (!Number.isFinite(askMax) || askMax <= 0) return { code: 429, body: { ok: false, limited: "Miner spending is disabled." } };
+  if (!Number.isFinite(askMax) || askMax <= 0) return { code: 429, body: { ok: false, limited: "Paid checks are switched off." } };
   const options = { env: { ...env, CASCADE_ALLOW_DIRECT: "0", CASCADE_MAX_ASK_USD: String(Math.min(askMax, COST.assurance / 2)) }, useCache: false };
   const run = await withBudget(
     COST.assurance,

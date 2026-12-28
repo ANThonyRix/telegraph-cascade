@@ -225,13 +225,14 @@ async function checkReportJourney(page, mobile) {
   assert.match(await box.innerText(), /Two checks through Telegraph, up to 0\.02 test USDC/);
   const [resp] = await Promise.all([page.waitForResponse((r) => r.url().includes("/api/investigate") && r.request().method() === "POST"), box.getByRole("button", { name: "Check this report" }).click()]);
   assert.ok(resp.ok());
-  await box.getByText("Fourcast could not confirm this report. That does not mean it is false.").waitFor({ timeout: 15000 });
+  await box.getByText("An AI service could not confirm this report. That does not mean it is false.").waitFor({ timeout: 15000 });
   assert.equal(asked.length, 1, "the submit sent exactly one request");
   assert.equal(asked[0].action, "check-report");
   assert.equal(asked[0].findingId, "f23", "the request was for the selected report");
-  assert.match(await box.innerText(), /Cognivern: 9\.8\/10 for wording/);
+  assert.match(await box.innerText(), /A second AI service scored the wording 9\.8\/10/);
   assert.match(await box.innerText(), /not a probability or a check of the facts/, "the trust boundary is stated");
-  await box.locator("details summary", { hasText: "What was checked and by whom" }).click();
+  assert.doesNotMatch(await box.innerText(), /miner|Fourcast|Cognivern/i, "names stay under How this works");
+  await box.locator("details summary", { hasText: "How this works" }).click();
   assert.match(await box.innerText(), /fourcast-sports-intelligence[\s\S]*cognivern-task-quality/, "both miners are named");
   await box.locator("details summary", { hasText: "Still open" }).click();
   assert.match(await box.innerText(), /Which customers have said this reached them\?/, "open questions are shown");
@@ -248,7 +249,7 @@ async function checkReportJourney(page, mobile) {
     await box.locator(":scope > summary").click();
   }
   assert.equal(await picker.inputValue(), f23, "the f23 selection survived the rebuild");
-  assert.match(await box.innerText(), /Cognivern: 9\.8\/10 for wording/, "the same check is still shown");
+  assert.match(await box.innerText(), /A second AI service scored the wording 9\.8\/10/, "the same check is still shown");
   assert.equal(asked.length, 1, "reopening asked nothing again");
   console.log("Report check journey passed", page.viewportSize(), asked.length);
   await page.unroute(/\/api\/investigate/);

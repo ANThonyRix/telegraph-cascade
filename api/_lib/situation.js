@@ -329,7 +329,7 @@ async function portDelays({ states, needs, env }) {
         source: null,
         url: null,
         asOf: null,
-        reason: r.ok ? "no wait-time figure was returned" : r.provenance?.error || "it did not answer",
+        reason: r.ok ? "no wait-time figure was returned" : "no answer came back",
         callId: r.provenance.id,
       };
     }

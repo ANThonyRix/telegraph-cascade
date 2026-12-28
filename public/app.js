@@ -13,7 +13,7 @@ import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { nextSteps, tell, follow, watchWords } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
-import { rippleMap } from "./ripples.js";
+import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
@@ -1562,7 +1562,6 @@ async function runAbout() {
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 // On a result, the two that answered are the first and second AI service. Their names and numbers are under
 // "How this works" and "Calls".
-const aiName = (r, name) => `${r.heard.findIndex((h) => h.miner === name) === 1 ? "Second" : "First"} AI service`;
 function aboutBrief() {
   const a = state.footprint.about;
   if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."));
@@ -1652,7 +1651,7 @@ function aboutBrief() {
       .filter((h) => h.partialNeeds?.length)
       .map((h) =>
         details(
-          `Other things to check: partial reply from ${h.miner}`,
+          `Other things to check: ${aiName(r, h.miner)}, partial reply`,
           el("p", "muted", "Only the list of possible needs was readable. These suggestions do not count as a second opinion and did not add names or links to the map."),
           ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
         ),

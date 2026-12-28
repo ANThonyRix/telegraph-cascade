@@ -190,3 +190,6 @@ export function rippleMap(r, route, g, inputs, days) {
     findings: [],
   };
 }
+
+/** What a screen calls one of the two general answers. Their own names are under "How this works". */
+export const aiName = (r, name) => `${r.heard.findIndex((h) => h.miner === name) === 1 ? "Second" : "First"} AI service`;
