@@ -644,3 +644,81 @@ button.company:hover {
     bottom: 8px;
   }
 }
+
+/* ---------- what could happen next, and how the providers compare ---------- */
+.next-block,
+.compare {
+  display: grid;
+  gap: 9px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.chances {
+  display: grid;
+  gap: 9px;
+}
+.chances.two {
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 18px;
+}
+.chance {
+  display: grid;
+  gap: 4px;
+}
+.chance-top,
+.compare-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.chance-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.chance-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.compare-top .chip {
+  flex: none;
+}
+.chip.agree {
+  color: var(--up);
+  border-color: color-mix(in srgb, var(--up) 45%, transparent);
+}
+.chip.part {
+  color: var(--maybe);
+  border-color: color-mix(in srgb, var(--maybe) 45%, transparent);
+}
+.compare ul.plain {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.side-table .trow {
+  grid-template-columns: 1fr 66px 62px 76px;
+}
+.price-table .trow {
+  grid-template-columns: 1fr 1fr 1.4fr;
+}
+.for-hack {
+  display: grid;
+  gap: 10px;
+}
+.for-hack h2 {
+  font-size: 18px;
+}
+@media (min-width: 900px) {
+  .doc-mode .for-hack .chances {
+    grid-template-columns: repeat(2, 1fr);
+    column-gap: 24px;
+  }
+}
