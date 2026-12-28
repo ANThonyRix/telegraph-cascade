@@ -33,7 +33,7 @@ import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
 import { withCompanyLinks } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
-import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts } from "../../public/core.js";
+import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts, settle } from "../../public/core.js";
 
 const hash = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const clean = (s) => String(s || "").replace(/\s+/g, " ").trim();
@@ -1723,7 +1723,7 @@ export class Investigation {
       calls: this.calls,
       gaps: GAPS,
     };
-    graph = withCompanyLinks(graph);
+    graph = settle(withCompanyLinks(graph));
     graph.stats = stats(graph);
     graph.stats.calls = this.calls.length;
     graph.stats.telegraphCalls = this.calls.filter((c) => c.routedThroughTelegraph && !c.reused).length;

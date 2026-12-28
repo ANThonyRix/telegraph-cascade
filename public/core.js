@@ -149,15 +149,25 @@ export function recomputeDepths(nodes, links) {
 // Revenue is "at stake" only for a company the incident reached: not one that may gain sales, nor possible exposure.
 export const revenueCounts = (n) => n.kind !== "market" && n.revenue?.aud > 0 && n.standing !== "possible" && !(n.tags || []).includes("possible beneficiary");
 
+export const beneficiary = (n) => (n.tags || []).includes("possible beneficiary");
+/** The figure published for what a beneficiary gained, if there is one. */
+export const gained = (n) => (beneficiary(n) && (n.money || []).find((m) => m.low != null && m.sign > 0)) || null;
+/** An amount that applies only if something happens ("if the disruption lasts ..."). It is not a loss or gain so far. */
+export const conditional = (m) => /\bif\b/i.test(m.measure || "");
+
 export function applyStanding({ nodes, links, findings = [] }) {
   const origin = nodes.find((n) => n.depth === 0);
   if (!origin) return { nodes, links };
   const counts = (n) => n.id !== origin.id && (n.kind === "organisation" || n.kind === "sector");
   const money = new Set(nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null).map((m) => m.findingId)));
+  // Being named as where shoppers may go is not being hit: such a company counts once a figure is published for it, or
+  // once it confirms an effect itself.
+  const onlyNamed = new Set(nodes.filter((n) => beneficiary(n) && !(n.money || []).some((m) => m.low != null)).map((n) => n.id));
   // Evidence of an effect: an effect a source states, or a published figure. A failed quote check is neither.
   const ties = new Map();
   for (const f of findings) {
     if (f.verification?.failed || f.status === "unaffected") continue;
+    if (onlyNamed.has(f.subject) && f.status !== "confirmed") continue;
     if (f.kind !== "effect" && !(f.kind === "demand" && (f.amount?.low != null || money.has(f.id)))) continue;
     if (!ties.has(f.subject)) ties.set(f.subject, []);
     ties.get(f.subject).push(f.object || origin.id);
@@ -189,6 +199,75 @@ export function applyStanding({ nodes, links, findings = [] }) {
       return { ...l, standing: possible ? "possible" : "consequence", depth: possible ? null : Math.max(...ends.map((n) => n?.depth ?? 0)) };
     }),
   };
+}
+
+// Trading words that can follow a company's name without making it another company: "Drakes Supermarkets" is Drakes.
+// The two are joined only when the same map also names the shorter one.
+const TRADING = / (supermarkets?|beverages|stores)$/;
+const union = (...lists) => [...new Set(lists.flatMap((l) => l || []))];
+
+export function mergeTwins(graph) {
+  const ids = new Set(graph.nodes.filter((n) => n.kind === "organisation").map((n) => n.id));
+  const into = new Map([...ids].filter((id) => TRADING.test(id) && ids.has(id.replace(TRADING, ""))).map((id) => [id, id.replace(TRADING, "")]));
+  if (!into.size) return graph;
+  const to = (id) => into.get(id) || id;
+  const byId = new Map(graph.nodes.filter((n) => !into.has(n.id)).map((n) => [n.id, { ...n }]));
+  for (const twin of graph.nodes.filter((n) => into.has(n.id))) {
+    const n = byId.get(into.get(twin.id));
+    for (const [key, value] of Object.entries(twin)) if (n[key] == null) n[key] = value;
+    n.status = strongest(n.status, twin.status);
+    n.money = [...(n.money || []), ...(twin.money || [])];
+    for (const key of ["tags", "open", "questionIds"]) n[key] = union(n[key], twin[key]);
+    n.timeline = [...(n.timeline || []), ...(twin.timeline || [])].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    n.firstSeen = [n.firstSeen, twin.firstSeen].filter(Boolean).sort()[0] || null;
+  }
+  // Only the links of a joined company can now repeat one another.
+  const joined = new Set(into.values());
+  const seen = new Map();
+  const links = [];
+  for (const l of graph.links) {
+    const link = { ...l, from: to(l.from), to: to(l.to) };
+    if (link.from === link.to) continue;
+    const key = joined.has(link.from) || joined.has(link.to) ? [link.kind, link.from, link.to].join("|") : null;
+    const had = key && seen.get(key);
+    if (had) {
+      had.evidence = [...(had.evidence || []), ...(link.evidence || [])];
+      had.findingIds = union(had.findingIds, link.findingIds);
+      had.status = strongest(had.status, link.status);
+      continue;
+    }
+    if (key) seen.set(key, link);
+    links.push(link);
+  }
+  return {
+    ...graph,
+    nodes: [...byId.values()],
+    links,
+    findings: graph.findings.map((f) => ({ ...f, subject: to(f.subject), object: to(f.object) })),
+    questions: (graph.questions || []).map((q) => (into.has(q.about) ? { ...q, about: to(q.about) } : q)),
+  };
+}
+
+/** A map under the present rules, whenever it was saved: one entry per company, standings and counts from its findings.
+ * Asks no miner. */
+export function settle(graph) {
+  if (!graph?.nodes || !graph.findings) return graph;
+  const merged = mergeTwins(graph);
+  const seen = applyStanding(merged);
+  return { ...merged, ...seen, stats: { ...graph.stats, ...stats({ ...seen, findings: merged.findings }) } };
+}
+
+/** Investor reaction in two groups: the company hit, the affected and the named beneficiaries; then companies that are
+ * only possible exposure, where nothing links the price to the hack. */
+export function marketGroups(graph) {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const shown = [],
+    aside = [];
+  for (const m of graph.nodes.filter((n) => n.kind === "market" && n.market)) {
+    const owner = byId.get(graph.links.find((l) => l.kind === "market" && l.to === m.id)?.from);
+    (owner && owner.standing === "possible" && !beneficiary(owner) ? aside : shown).push(m);
+  }
+  return { shown, aside };
 }
 
 /** Shortest chain of links from the origin to a node, for "how does this reach me". */
@@ -230,11 +309,15 @@ export const quoteCounts = (findings = []) => ({
   priceCrossChecks: findings.filter((f) => f.kind === "market" && f.verification?.matched && f.verification.independent).length,
 });
 
+// Raised when the counting rules change, so that counts saved under older rules are made again.
+export const RULES = 2;
+
 export function stats({ nodes, links, findings = [] }) {
   const count = (fn) => nodes.filter(fn).length;
   const money = nodes.flatMap((n) => n.money || []);
   return {
     ...quoteCounts(findings),
+    rules: RULES,
     nodes: nodes.length,
     links: links.length,
     organisations: count((n) => n.kind === "organisation"),

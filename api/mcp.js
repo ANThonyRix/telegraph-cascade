@@ -15,7 +15,7 @@ import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
 import { detonate, asksNoMiner, targets, SCENARIOS } from "./_lib/detonate.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
-import { pathTo, revenueCounts } from "../public/core.js";
+import { pathTo, revenueCounts, conditional } from "../public/core.js";
 
 const str = { type: "string" };
 const arr = { type: "array", items: { type: "string" } };
@@ -41,7 +41,7 @@ function summary(g, offset) {
       industry: n.industry || null,
       ticker: n.ticker || null,
       place: n.place ? { city: n.place.city, country: n.place.country, region: n.place.region } : null,
-      money: (n.money || []).map((m) => ({ low: m.low, high: m.high, sign: m.sign, measure: m.measure, basis: m.basis, estimatedBy: m.estimatedBy, source: m.evidence?.url })),
+      money: (n.money || []).map((m) => ({ low: m.low, high: m.high, sign: m.sign, measure: m.measure, ...(conditional(m) ? { conditional: true } : {}), basis: m.basis, estimatedBy: m.estimatedBy, source: m.evidence?.url })),
       revenue: revenueCounts(n) ? { aud: n.revenue.aud, period: n.revenue.period, yearEnd: n.revenue.yearEnd, reportedAfter: n.revenue.reportedAfter, basis: "reported annual revenue; at stake per day = aud / 365, a modelled upper bound", source: n.revenue.url } : null,
       open: n.open,
     })),

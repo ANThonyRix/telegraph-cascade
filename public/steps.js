@@ -2,7 +2,7 @@
 // The guided walk through one hack: what happened, who it reached, what it cost, who says so and what could follow.
 // Every sentence is built from the saved map. Where the map has no figure, the step says so.
 import { el, div, span, btn, icon, link, date, details } from "./ui.js";
-import { KINDS, audM, range } from "./core.js";
+import { KINDS, audM, range, beneficiary, gained, conditional } from "./core.js";
 import { badge, chip, section } from "./panels.js";
 
 export const STEPS = [
@@ -32,8 +32,13 @@ function relationOf(g, n) {
   if (/→/.test(text)) return `Linked through ${text.split("→")[0].trim()}`;
   return text || KINDS[n.kind] || "";
 }
+// A company that gained is said to have gained, with the published figure.
+const gainedLine = (n) => {
+  const m = n.standing !== "possible" && gained(n);
+  return m ? `Gained ${range(m)}: ${(m.measure || "extra sales").replace(/^./, (c) => c.toLowerCase())}` : null;
+};
 const place = (g, onPick) => (n) =>
-  btn(`company ${n.standing === "possible" ? "maybe" : ""}`, `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", relationOf(g, n)), n.standing === "possible" ? null : badge(n.status)), icon("right", 14));
+  btn(`company ${n.standing === "possible" ? "maybe" : ""}`, `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", gainedLine(n) || relationOf(g, n)), n.standing === "possible" ? null : badge(n.status)), icon("right", 14));
 
 export function affectedHead(g, meta) {
   const hit = reached(g).length,
@@ -46,7 +51,8 @@ export function affectedHead(g, meta) {
 export function affectedLists(g, onPick) {
   const row = place(g, onPick);
   const hit = reached(g).sort((a, b) => a.depth - b.depth);
-  const maybe = possible(g);
+  const maybe = possible(g).filter((n) => !beneficiary(n));
+  const winners = possible(g).filter(beneficiary);
   return [
     hit.length ? section("Who was affected", el("p", "muted", "Select a name to see how it is connected and who said so."), div("companies", ...hit.map(row))) : null,
     maybe.length
@@ -56,10 +62,18 @@ export function affectedLists(g, onPick) {
           details("Show them", div("companies", ...maybe.map(row))),
         )
       : null,
+    winners.length
+      ? section(
+          `${inWords(winners.length)} may have gained`,
+          el("p", "muted", "A source names them as where business may move. No figure has been published, so they are not counted as affected."),
+          details("Show them", div("companies", ...winners.map(row))),
+        )
+      : null,
   ];
 }
 
-const amounts = (g, sign) => g.nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null && m.sign === sign).map((m) => ({ n, m })));
+// Amounts so far. One that applies only if something happens is shown apart, as further loss.
+export const amounts = (g, sign) => g.nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null && m.sign === sign && !conditional(m)).map((m) => ({ n, m })));
 const isWeekly = (m) => /(per|a|each|every) week|weekly/i.test(m.measure || "");
 const surest = (a, b) => (b.m.basis === "confirmed") - (a.m.basis === "confirmed") || (a.n.depth ?? 9) - (b.n.depth ?? 9) || b.m.high - a.m.high;
 export const weeklyLoss = (g) => amounts(g, -1).find(({ n, m }) => n.depth === 0 && isWeekly(m)) || null;
@@ -76,7 +90,7 @@ function amountCard({ n, m }, onPick) {
   const who = m.estimatedBy ? `Estimated by ${m.estimatedBy.replace(/ itself$/, "")}.` : m.basis === "confirmed" ? "Reported by the company." : "";
   return div(
     `amount-card ${m.sign > 0 ? "gain" : "loss"}`,
-    div("amount-top", span("amount-big", (m.sign > 0 ? "+" : "−") + range(m)), badge(m.basis === "confirmed" ? "confirmed" : "estimated", m.basis)),
+    div("amount-top", span("amount-big", (m.sign > 0 ? "+" : "−") + range(m)), conditional(m) ? badge("conditional", "possible") : badge(m.basis === "confirmed" ? "confirmed" : "estimated", m.basis)),
     el("p", "", btn("inline-link", n.name, () => onPick(n.id)), `: ${m.measure || "financial effect"}. ${who}`),
     /^https:\/\//.test(e.url || "") ? link(e.url, icon("external", 13), `${e.publisher || "Source"}${e.publishedAt ? `, ${date(e.publishedAt)}` : ""}`) : null,
   );
@@ -89,6 +103,12 @@ export function amountCards(g, onPick) {
     won.length ? section("Who gained", ...won.map((x) => amountCard(x, onPick))) : null,
     lost.length + won.length > 1 ? el("small", "muted", "Sales and earnings are different measures, so these are not added together.") : null,
   ];
+}
+
+export const furtherAmounts = (g) => g.nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null && conditional(m)).map((m) => ({ n, m })));
+export function furtherCards(g, onPick) {
+  const later = furtherAmounts(g);
+  return later.length ? section("Possible further loss", el("p", "muted", "These apply only if what each one names happens. They are not losses so far."), ...later.map((x) => amountCard(x, onPick))) : null;
 }
 
 export function providersHead(g) {
