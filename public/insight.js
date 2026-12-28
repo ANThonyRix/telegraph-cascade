@@ -93,7 +93,8 @@ export function compareProviders(g) {
   const quotes = { match: 0, miss: 0, unread: 0, finders: new Set(), checkers: new Set() };
   for (const f of g.findings || []) {
     const e = (f.evidence || []).filter((x) => x?.quote);
-    if (!e.length || f.kind === "market") continue;
+    // Share price sessions and DNS records are not quotes from a company's documents.
+    if (!e.length || f.kind === "market" || f.kind === "infrastructure") continue;
     const rereads = e.map((x) => x.reread).filter(Boolean);
     const checked = f.verification?.by && !f.verification.sameReader;
     const by = [...rereads.map((r) => r.by), checked ? f.verification.by : null].filter((x) => x && x !== slug(f));

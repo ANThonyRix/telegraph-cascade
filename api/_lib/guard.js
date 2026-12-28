@@ -25,8 +25,18 @@ export function keepReason(prev, next) {
   const after = new Map(next.nodes.map((n) => [n.id, n]));
   // A second read that did not find a quote lowers its organisation on purpose.
   const checked = new Set((next.findings || []).filter((f) => f.verification?.failed).map((f) => f.subject));
+  // A provider that only the DNS cross-check saw comes and goes with that extra, so it never keeps a map back.
+  const dnsOnly = new Set(
+    prev.nodes
+      .filter((n) => n.kind === "provider")
+      .filter((n) => {
+        const own = (prev.findings || []).filter((f) => f.object === n.id);
+        return own.length && own.every((f) => f.evidence?.length && f.evidence.every((e) => e.publisher?.startsWith("SkyClaim DNS")));
+      })
+      .map((n) => n.id),
+  );
   const lost = prev.nodes.filter((n) => {
-    if (checked.has(n.id)) return false;
+    if (checked.has(n.id) || dnsOnly.has(n.id)) return false;
     const now = after.get(n.id);
     return !now || rank(now.status) > rank(n.status) || (now.money?.length || 0) < (n.money?.length || 0) || (n.market && !now.market) || (n.price && !now.price);
   });

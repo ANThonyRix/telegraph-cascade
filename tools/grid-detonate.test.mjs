@@ -2,7 +2,8 @@
 // Detonate power grid targets. Offline: they call no miner, because no miner documents who is supplied where.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detonate, targets } from "../api/_lib/detonate.js";
+import { Readable } from "node:stream";
+import { detonate, targets, asksNoMiner } from "../api/_lib/detonate.js";
 
 const run = (o) => detonate({ target: "grid:sa1", durationHours: 168, scenario: "baseline", env: {}, ...o });
 const you = (r) => r.nodes.filter((n) => n.depth === 1);
@@ -51,4 +52,34 @@ test("The wording never says that a site lost power, and the real event keeps it
     for (const n of you(await run({ states: ["SA"], scenario, backupHours: 5 }))) assert.match(n.relation, /^If your sites here lose supply|unknown/);
   const r = await run({});
   assert.deepEqual(r.observed.evidence.map((e) => e.noticeId), [146290, 146292]);
+});
+
+test("A grid run with no contract takes nothing from the day's limit, on the website or in MCP", async () => {
+  const env = { ...process.env };
+  Object.assign(process.env, { TELEGRAPH_API_KEY: "tgk_" + "g".repeat(24), CASCADE_DAILY_LIMIT_USD: "0" });
+  delete process.env.BLOB_READ_WRITE_TOKEN;
+  delete process.env.VERCEL;
+  try {
+    const call = async (handler, body) => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: "POST", url: "/api", headers: {} });
+      let raw = "";
+      const res = { statusCode: 200, setHeader: () => {}, write: (c) => (raw += c), end: (c = "") => (raw += c) };
+      await handler(req, res);
+      return { status: res.statusCode, json: JSON.parse(raw) };
+    };
+    const { default: web } = await import("../api/detonate.js");
+    const { default: mcp } = await import("../api/mcp.js");
+    const ran = await call(web, { target: "grid:nsw1", states: ["NSW"], backupHours: 8 });
+    assert.deepEqual([ran.status, ran.json.result.nodes[1].exposedFromDay], [200, 1]);
+    const tool = await call(mcp, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "cascade_detonate", arguments: { target: "grid:nsw1", states: ["NSW"], backupHours: 8 } } });
+    assert.match(tool.json.result.content[0].text, /you:nsw|Your sites in NSW/);
+    // A pasted contract is read by a miner, so it still needs budget.
+    assert.equal((await call(web, { target: "grid:nsw1", contract: "Service credits of 5%." })).status, 429);
+    assert.equal(asksNoMiner({ target: "Telstra" }), false);
+    assert.equal(asksNoMiner({ target: "grid:nsw1", contract: "Terms" }), false);
+    assert.equal(asksNoMiner({ target: "New South Wales and the ACT power grid" }), true);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k];
+    Object.assign(process.env, env);
+  }
 });
