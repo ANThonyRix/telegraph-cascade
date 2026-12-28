@@ -6,6 +6,7 @@ import path from "node:path";
 import { get, put } from "@vercel/blob";
 import { bounded } from "./io.js";
 import { keepReason } from "./guard.js";
+import { withCompanyLinks } from "./company-links.js";
 import { diff } from "../../public/core.js";
 
 const enabled = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
@@ -75,11 +76,11 @@ export async function latest(id) {
     try {
       const row = (await manifest()).incidents[id];
       const v = row ? await mapAt(id, row.version) : null;
-      if (v) return { ...v, storage: "blob" };
+      if (v) return { ...withCompanyLinks(v), storage: "blob" };
     } catch {}
-  if (memory.has(id)) return { ...memory.get(id), storage: "memory" };
+  if (memory.has(id)) return { ...withCompanyLinks(memory.get(id)), storage: "memory" };
   const s = snapshot(id);
-  return s ? { ...s, storage: "snapshot" } : null;
+  return s ? { ...withCompanyLinks(s), storage: "snapshot" } : null;
 }
 
 /** Version, time and size of the newest map, without reading the map itself. */

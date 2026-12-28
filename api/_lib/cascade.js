@@ -29,6 +29,7 @@ import { datedNotice, priorRead, priorQuote } from "./reuse.js";
 import { read } from "./io.js";
 import { placeOf, domainOf } from "./places.js";
 import { owns } from "./entities.js";
+import { withCompanyLinks } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
 import { STATUS, stats, strongest, recomputeDepths, applyStanding, quoteCounts } from "../../public/core.js";
 
@@ -1562,7 +1563,7 @@ class Investigation {
     const links = [...this.links.values()];
     const findings = this.findings;
     const standing = applyStanding({ nodes, links: [...this.links.values()], findings: this.findings });
-    const graph = {
+    let graph = {
       schema: "cascade/1",
       incidentId: this.seed.id,
       origin: this.origin,
@@ -1577,14 +1578,15 @@ class Investigation {
       calls: this.calls,
       gaps: GAPS,
     };
+    graph = withCompanyLinks(graph);
     graph.stats = stats(graph);
     graph.stats.calls = this.calls.length;
     graph.stats.telegraphCalls = this.calls.filter((c) => c.routedThroughTelegraph && !c.reused).length;
-    graph.stats.questions = this.questions.length;
+    graph.stats.questions = graph.questions.length;
     graph.stats.openQuestions = this.questions.filter((q) => q.status === "open").length;
     graph.stats.deferred = this.questions.filter((q) => q.status === "deferred" && q.capability !== "fundamentals").length;
-    Object.assign(graph.stats, quoteCounts(findings));
-    graph.version = hash([nodes.map((n) => [n.id, n.status]), links.map((l) => [l.id, l.status]), findings.map((f) => f.key)]).slice(0, 12);
+    Object.assign(graph.stats, quoteCounts(graph.findings));
+    graph.version = hash([graph.nodes.map((n) => [n.id, n.status]), graph.links.map((l) => [l.id, l.status]), graph.findings.map((f) => f.key)]).slice(0, 12);
     this.emit("done", { stats: graph.stats, version: graph.version });
     return graph;
   }

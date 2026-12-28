@@ -176,6 +176,64 @@
   },
   "https://www.relexsolutions.com/news/relex-chosen-by-woolworths-group-to-modernise-replenishment-platform/|relex chosen by woolworths group to modernise replenishment platform": {
    "result": "re-read and matched"
+  },
+  "https://announcements.asx.com.au/asxpdf/20261016/pdf/075d30txwr97cp.pdf|nearly 20 are brokers from other aggregators": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:38.700Z"
+  },
+  "https://afghomeloans.com.au/home-loans/alpha-home-loan/|afg home loans alpha products are provided by bendigo and adelaide bank limited": {
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:40.852Z"
+  },
+  "https://afghomeloans.com.au/home-loans/alpha-home-loan/|is funded by some well known australian companies including bendigo bank and pepper money": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:04:35.644Z"
+  },
+  "https://afgonline.com.au/afg-launches-afg-home-loans-bridge-in-partnership-with-bridgit/|has expanded its afg home loans offering with the launch of afg home loans bridge a white label bridging finance product funded by fintech bridgit": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:04:35.644Z"
+  },
+  "https://afgonline.com.au/afg-adds-rac-finance-to-commercial-lending-panel/|has appointed rac finance limited rac finance to its commercial lending panel": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:04:35.644Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20261224/pdf/07874wzcxy61sx.pdf|a secondary data environment hosted by amazon web services aws for our powerwrap solution": {
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:42.458Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf|the onboarding of bell potter onto scope progressed during the year": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:45.598Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf|multiyear renewals of its non custodial enterprise agreements with morgan stanley wealth management and jbwere": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:45.598Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20260831/pdf/073grzxlsbxqjp.pdf|onevue and praemium provide investment platforms to diversa trustees": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:45.598Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20250825/pdf/06n85pgg4kw2nq.pdf|euroz hartley a major broker adviser is a key new client that has chosen spectrum as their strategic product": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:49.114Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20250825/pdf/06n85pgg4kw2nq.pdf|has exclusively launched the morgans sma with praemium": {
+   "result": "page not readable",
+   "why": "Neither reader could extract this page",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:04:49.114Z"
   }
  }
 }

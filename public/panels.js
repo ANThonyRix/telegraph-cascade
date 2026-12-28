@@ -202,7 +202,7 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
 function whyPossible(graph, n) {
   if ((n.tags || []).includes("possible beneficiary")) return "Named as a possible beneficiary. No figure has been published, so it is not counted as affected.";
   const link = graph.links.find((l) => (l.from === n.id || l.to === n.id) && l.kind !== "infrastructure");
-  return `${link ? link.relation.replace(/\.$/, "") + ". " : ""}No source says this incident reached it.`;
+  return `${link ? link.relation.replace(/\.$/, "") + ". " : ""}${link?.note || "No source says this incident reached it."}`;
 }
 
 function explain(n) {
