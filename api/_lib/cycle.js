@@ -11,6 +11,9 @@ import { isMaterial } from "../../public/core.js";
 import { allowanceLeft, paced } from "./telegraph.js";
 import { runEstimate } from "./budget.js";
 
+// The job leaves out the DNS cross-check (#6769): the day's limit is tight, and notice checks need what the maps leave.
+// Live runs keep it.
+
 // Headline topics and up to six ASX lookups.
 const DISCOVERY_USD = 0.1;
 
@@ -61,7 +64,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       tracked++;
       await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
     }
-    const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env });
+    const graph = await investigate(seed, { previous, limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env, dnsCheck: false });
     const { change, entry, kept } = await save(graph);
     if (kept) {
       log.push({ step: "kept", id: seed.id, reason: kept.reason, calls: graph.stats.calls });

@@ -124,6 +124,12 @@ export function targets(cascades = loadCascades()) {
 
 const status = (exposedAt, horizon) => (exposedAt <= horizon ? "simulated" : "unknown");
 
+/** A power grid run with no contract asks no miner, so it needs no spending allowance and takes none. */
+export function asksNoMiner({ target, contract } = {}) {
+  if (typeof target !== "string" || (contract && typeof contract === "string")) return false;
+  return Boolean(targets().find((x) => x.id === target || plain(x.name) === plain(target))?.gridRegion);
+}
+
 export async function detonate({ target, durationHours = 168, scenario = "baseline", contract = "", states = [], backupHours = 0, env = process.env } = {}) {
   const horizon = HORIZON[durationHours];
   const sc = SCENARIOS[scenario];

@@ -5,7 +5,7 @@
 import { coast, states } from "./data/coast.js";
 import { svg, el, icon } from "./ui.js";
 import { geoLayout, ringLayout, arc, hash, WORLD } from "./layout.js";
-import { pathTo } from "./core.js";
+import { pathTo, conditional } from "./core.js";
 import { createMap } from "./map.js";
 import { placeFor } from "./places.js";
 
@@ -233,7 +233,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     return Math.max(6.5, Math.min(11, 6.5 + (cap - 8) * 1.6));
   }
   function moneyHalo(n) {
-    const m = (n.money || []).filter((x) => x.low != null);
+    const m = (n.money || []).filter((x) => x.low != null && !conditional(x));
     if (!m.length) return 0;
     const v = Math.max(...m.map((x) => Math.abs(x.high ?? x.low)));
     return Math.min(46, 9 + Math.sqrt(v) * 1.5);

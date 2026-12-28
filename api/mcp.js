@@ -12,10 +12,10 @@ import { takeRun } from "./_lib/limits.js";
 import { index, getCascade } from "./cascade.js";
 import { history, save, candidates } from "./_lib/store.js";
 import { investigate, seedFor, incidentById } from "./_lib/cascade.js";
-import { detonate, targets, SCENARIOS } from "./_lib/detonate.js";
+import { detonate, asksNoMiner, targets, SCENARIOS } from "./_lib/detonate.js";
 import { footprint } from "./_lib/footprint.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
-import { pathTo, revenueCounts } from "../public/core.js";
+import { pathTo, revenueCounts, conditional } from "../public/core.js";
 
 const str = { type: "string" };
 const arr = { type: "array", items: { type: "string" } };
@@ -41,7 +41,7 @@ function summary(g, offset) {
       industry: n.industry || null,
       ticker: n.ticker || null,
       place: n.place ? { city: n.place.city, country: n.place.country, region: n.place.region } : null,
-      money: (n.money || []).map((m) => ({ low: m.low, high: m.high, sign: m.sign, measure: m.measure, basis: m.basis, estimatedBy: m.estimatedBy, source: m.evidence?.url })),
+      money: (n.money || []).map((m) => ({ low: m.low, high: m.high, sign: m.sign, measure: m.measure, ...(conditional(m) ? { conditional: true } : {}), basis: m.basis, estimatedBy: m.estimatedBy, source: m.evidence?.url })),
       revenue: revenueCounts(n) ? { aud: n.revenue.aud, period: n.revenue.period, yearEnd: n.revenue.yearEnd, reportedAfter: n.revenue.reportedAfter, basis: "reported annual revenue; at stake per day = aud / 365, a modelled upper bound", source: n.revenue.url } : null,
       open: n.open,
     })),
@@ -143,8 +143,10 @@ async function call(name, a, req) {
       if (saved.kept) return { ...summary(saved.kept.map || graph), kept: saved.kept.reason, change: null };
       return { ...summary(graph), change: saved.change };
     }
-    case "cascade_detonate":
-      return budgeted(COST.detonate, () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 }), process.env, MCP);
+    case "cascade_detonate": {
+      const run = () => detonate({ target: a.target, durationHours: a.durationHours || 168, scenario: a.scenario || "baseline", contract: a.contract || "", states: a.states || [], backupHours: a.backupHours || 0 });
+      return asksNoMiner(a) ? run() : budgeted(COST.detonate, run, process.env, MCP);
+    }
     case "cascade_detonate_targets":
       return { targets: targets().map((t) => ({ id: t.id, name: t.name, kind: t.kind, evidence: t.evidence !== false })), scenarios: SCENARIOS };
     case "cascade_footprint":
