@@ -492,6 +492,13 @@ try {
     // The way in sits above the list of hacks.
     const box = page.getByLabel("Tell us what you do");
     assert.ok((await box.boundingBox()).y < (await page.locator(".case").first().boundingBox()).y);
+    if (mobile) {
+      // Tapping the box brings the button into view.
+      await box.tap();
+      await page.waitForTimeout(900);
+      const [button, foot] = [await page.getByRole("button", { name: "See what could affect me" }).boundingBox(), await page.locator("#step-foot").boundingBox()];
+      assert.ok(button.y + button.height <= foot.y, "the button is in view");
+    }
     await box.fill("I sell flowers in Geelong");
     await page.getByRole("button", { name: "See what could affect me" }).click();
     await page.waitForSelector(".brief.about", { timeout: 20000 });

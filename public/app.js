@@ -1331,6 +1331,8 @@ function askHere() {
   box.value = a.text;
   box.placeholder = "For example: I run a small cafe in Hobart";
   box.setAttribute("aria-label", "Tell us what you do");
+  // On a phone the sheet opens low. Tapping the box raises it, so the button and where the words go are in view.
+  box.onfocus = () => sheet.snap === "peek" && sheet.open("half");
   const ask = async () => {
     const text = box.value.trim();
     if (text.length < 5) return box.focus(), toast("Write a few words about what you do.");
@@ -2131,6 +2133,8 @@ async function boot({ keepCascade = false } = {}) {
   renderTimeline();
   paint({ fit: true });
   renderRight();
+  // My situation is a form over a blank map, so on a phone its sheet starts higher.
+  if (state.route === "footprint" && sheet.snap === "peek") sheet.open("half");
   // My situation is the visitor's own, so no company is named beside it.
   const about = state.route === "footprint" ? "" : ` · ${incidentMeta(id)?.organisation || "Cascade"}`;
   document.title = `${ROUTES[state.route].title}${about} | Telegraph Cascade`;
