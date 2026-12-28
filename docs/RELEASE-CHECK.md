@@ -5,6 +5,55 @@ the [community application](https://telegraph-cascade-community.vercel.app/),
 not a local fixture. The proposed changes build on [PR 26](https://github.com/ace-coderr/telegraph-cascade/pull/26)
 (`409bbb9`), not the production branch. Verify the deployed revision before repeating the checks.
 
+## Live testnet trial, 28 December
+
+[Four returned receipts and redacted results](cascade-trial-296.json) cover two
+questions on the integration branch, not a deployed preview. Local Cascade
+functions at `a16ca46` used Telegraph escrow once per provider: 0.01 test USDC
+each, 0.04 total. No direct fallback, refresh, local conditions or paid retry.
+Each returned miner, intent and amount matched. At capture, epoch 296 had no
+published block. A receipt is not proof of settlement or of the answer's truth.
+
+- **Check a report.** Fourcast 6309 found a [secondary article](https://www.pk-sharma.com/briefing/endeavour-group-asx-woolworths-third-party-cyber-impact)
+  quoting [Endeavour's disclosure](https://announcements.asx.com.au/asxpdf/20261210/pdf/077phyf9nbjsc8.pdf).
+  The disclosure says some systems were affected, trading continued and there
+  was no material financial impact to date. Two URLs, one underlying source.
+  Cognivern 6898 scored the wording 9.6/10: the 11-word summary named Endeavour
+  Group and was under 45 words. That is not an incident probability.
+- **Start from a situation.** A fictional theatre lighting rental business did
+  not mention fuel, road access, charging or spare parts. AsuraProof 6861
+  suggested all four. Ask how the business moves equipment before assuming it
+  has a fleet. A bank named by a model does not establish a customer relationship.
+  Miner 6274 returned malformed JSON. The [original result](screens/partial-before.png)
+  had just one usable answer. In the [offline replay](screens/partial-after.png)
+  at `12a764c`, six suggestions from the intact first list, including booking and
+  inventory software, appeared separately without adding providers, routes or
+  votes. The replay did not spend or change the original record.
+
+### From an incident to an earnings estimate
+
+1. [4 December](https://announcements.asx.com.au/asxpdf/20261204/pdf/077gx3xp5414tp.pdf):
+   Woolworths reported unauthorised database access. Its database held about
+   14 million records, not necessarily that many affected people. Customers
+   could still shop online and in stores. Do not attribute the sales loss here.
+2. [8 December incident, reported 14 December](https://announcements.asx.com.au/asxpdf/20261214/pdf/077t1md67r9rgq.pdf):
+   Woolworths isolated systems. Online sales stopped and distribution was
+   disrupted, although stores traded and distribution centres stayed open.
+   It reported about A$180 million less in group sales through 13 December,
+   **including** A$140 million in Australian Food (`f48` on the saved map).
+3. [15 December supplier disclosure](https://announcements.asx.com.au/asxpdf/20261215/pdf/077vcyp89z1rc9.pdf):
+   Inghams said disrupted ordering and distribution affected production and
+   supply (`f60`). It withdrew full-year guidance and **estimated** an
+   A$10-20 million impact on operating earnings (EBIT post AASB 16) for the
+   half ending 26 December (`f24`). Lower volume, more waste and wholesale
+   weakness were assumptions (`f61`), not separately measured losses.
+
+Do not add those amounts: one component is inside the group total, and a
+supplier's earnings estimate is not the retailer's lost sales. These steps
+come from the original announcements, not new miner deliveries. Watch order
+volumes, spoilage and the supplier's results expected 25 February 2027 before
+replacing the estimate with a reported outcome.
+
 ## What was checked
 
 The [original brief](https://discord.com/channels/1438396125609463881/1584592876313120849/1584593100708249701)
@@ -28,7 +77,7 @@ apply to every row.
 | 4.10 My Footprint | Production still opened with a company and supplier form. The proposed stack accepts a plain description. | Try a new activity without naming a provider. Check that a proposed supplier stays a suggestion and that the user can reject a bad assumption. Test a government service too. |
 | 4.11 Human and agent access | REST returned versioned graphs. The repository defines agent tools; the [webhook endpoint](https://telegraph-cascade-community.vercel.app/api/webhooks) returns sample deliveries. | Compare one version across UI, REST and an authorised agent client. Verify an actual signed delivery to an authorised receiver. A sample is not delivery. Check coverage of the new personal flows separately. |
 | 5 Complete lifecycle | A saved investigation connects evidence, follow-up questions, providers and receipts. | Run discovery, reassessment and delivery end to end on the merged release. Compare what changed and what stayed unknown. |
-| 6 Telegraph | Two of nine published maps had successful `telegraph-key` calls with receipts. The remaining seven contained direct or public data, not evidence of Telegraph execution. | Obtain approval for a new run. Match each response to its actual transport, miner, question, receipt and verification. Never relabel a direct fallback as a Telegraph answer. |
+| 6 Telegraph | Two of nine published maps had successful `telegraph-key` calls with receipts. The remaining seven contained direct or public data, not evidence of Telegraph execution. | The branch trial above is separate. Check the published delivery records and repeat on the merged build only with approval. Never relabel a direct fallback as a Telegraph answer. |
 
 ## A reproducible production trace
 
@@ -56,7 +105,7 @@ The receipt alone is not a correctness check.
 
 ## Local results and release order
 
-No new paid calls were made. Tests used scripted replies, not evidence that
+The following offline checks preceded the paid trial. They used scripted replies, not evidence that
 live providers will discover the same dependencies. The checks overlap; do not
 add the totals together.
 
@@ -76,8 +125,8 @@ add the totals together.
 - Targeted Chrome checks at 360x800 and 1280x850 covered the incident
   shortcut, search handoff without submission, named route, changing queue,
   surcharge and restoration of the real map. Desktop also checked menu
-  persistence across reload. The complete browser matrix, live investigation
-  and general usability are not signed off.
+  persistence across reload. The isolated browser suite later passed across four sizes and two themes.
+  This is not a participant test or verification of the deployed build.
 
 This branch depends on the changes in #26, including #12 and #20. Reconcile
 the shared situation and budget code with #22 before release. Keep the
@@ -96,7 +145,7 @@ receipts. A direct response or cache hit is not a new Telegraph delivery.
 
 ## Check a reported effect (opt-in)
 
-Each affected page carries a "Check a reported effect" box listing the saved
+An affected page with eligible findings carries a "Check a reported effect" box listing the saved
 public reports that are eligible to be checked again. Nothing is sent until the
 reader picks a report and presses "Check this report". One press sends at most
 two Telegraph calls (Fourcast #6309 looks for a published passage, Cognivern
