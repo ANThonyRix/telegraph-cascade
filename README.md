@@ -162,7 +162,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | Quincybob (thisyearnofear) | Miners #6309 `fourcast-sports-intelligence` and #6898 `cognivern-task-quality`; impact paths and the switching what-if on My situation, checking a reported effect, following chains past six steps, and the fix for a part counted as a group total |
 | ace-coderr | The Bazaarvoice incident, six fixes, this restoration. Miner #7039 `osuwon-footing` |
 | Spillway | Miner #7083 `spillway` |
-| AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money |
+| AdversarialEval (Ritapossible) | Miners #7054 `asx-announcements` and #7055 `asx-company-facts`; revenue at stake in Follow the money; on My situation, the pin at the town you named and a port wait only for goods that go by sea |
 | Truvian (mrnetwork0001) | Miners #7052 `truvian-asx-price` and #7065 `truvian-news-headlines` |
 | Countersign (ANThonyRix) | Miners #6762 `countersign-intel`, #6763 `countersign-enrich` and #6596 `countersign-maritime` |
 | defisensei-maxxing | Miner #7040 `sensei-disruption-cost`, and asking it on every incident which regulator reports may be due |

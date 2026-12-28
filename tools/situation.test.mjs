@@ -343,6 +343,24 @@ test("a situation names its town on the pin, and asks a port wait only for goods
 
 test("words that say goods go by sea", async () => {
   const { goesBySea } = await import("../api/_lib/situation.js");
-  for (const s of ["I import wine", "we export beef to Japan", "containers through the port", "I ship goods from Darwin", "my stock comes from overseas", "freight forwarder"]) assert.ok(goesBySea(s), s);
-  for (const s of ["I run a bakery in Perth", "dairy farm selling to a local processor", "I use FedEx for deliveries", "truck driver between Sydney and Melbourne", "my store is hosted on GoDaddy", "I sell seafood at a market"]) assert.ok(!goesBySea(s), s);
+  for (const s of ["I import wine", "we export beef to Japan", "containers through the port", "I ship goods from Darwin", "my stock comes from overseas", "sea freight forwarder", "ocean freight from China", "shipping freight", "shipping containers from abroad"]) assert.ok(goesBySea(s), s);
+  for (const s of ["I run a bakery in Perth", "dairy farm selling to a local processor", "I use FedEx for deliveries", "truck driver between Sydney and Melbourne", "my store is hosted on GoDaddy", "I sell seafood at a market", "I'm a truck driver carrying freight between Sydney and Melbourne", "road freight", "I run a cafe and buy takeaway containers", "we freeze soup in food containers"]) assert.ok(!goesBySea(s), s);
+});
+
+test("a truck driver and a cafe with takeaway containers are not asked about a port", async () => {
+  const body = { needs: [need("supplies", "takeaway containers"), need("transport", "road freight")], serves: [] };
+  const reply = (u) => (u.includes("omni-chat") ? chat(body) : { answer: JSON.stringify(body) });
+  for (const text of ["I'm a truck driver carrying freight between Sydney and Melbourne", "I run a cafe in Hobart and buy takeaway containers"]) {
+    const run = await withFetch(reply, () => situation({ text, env: {} }));
+    assert.ok(!run.asked.some((x) => x.u.includes("/port")), text);
+    assert.equal(run.r.delays.transport.status, "not-checked", text);
+  }
+});
+
+test("a category is not shown as an organisation, and a real name that looks like one is", async () => {
+  const who = (names) => readAnswer({ answer: JSON.stringify({ needs: [need("payments", "card payments", names)], serves: [] }) }).needs[0].who;
+  assert.deepEqual(who(["Banks of Australia", "Payment Gateways"]), []);
+  assert.deepEqual(who(["Major Banks", "Cloud Providers"]), []);
+  assert.deepEqual(who(["Bank of Queensland", "Meta Platforms"]), ["Bank of Queensland", "Meta Platforms"]);
+  assert.deepEqual(who(["Dairy Farmers", "Services Australia"]), ["Dairy Farmers", "Services Australia"]);
 });

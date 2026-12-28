@@ -79,10 +79,12 @@ export function promptFor(text, answers = []) {
 
 // "Telstra" and "Transport for NSW" name an organisation. "Fuel stations", "Banks" and "Local council" describe a kind of one.
 const GENERIC = /^(local|various|other|any|your|the)\b|^(banks?|councils?|customers?|tourists?|parents?|students?|farmers?|suppliers?|wholesalers?|residents?|families|passengers?|patients?|staff|government|police|schools?|utilities|couriers?|insurers?)$/i;
+// So do "Banks of Australia" and "Payment Gateways": a name does not end in one of these plurals.
+const CATEGORY = /\b(banks|gateways|providers|processors|suppliers|wholesalers|retailers|distributors|manufacturers|operators|authorities|telcos|insurers|vendors)( (of|in) australia)?$/i;
 const isName = (w) => {
   const words = w.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter((x) => /[a-z]/i.test(x));
   const capital = words.filter((x) => /^[A-Z0-9]/.test(x)).length;
-  return words.length > 0 && w.length > 1 && !GENERIC.test(w) && (words.length === 1 ? capital === 1 : capital > 1);
+  return words.length > 0 && w.length > 1 && !GENERIC.test(w) && !CATEGORY.test(w.replace(/\(.*?\)/g, "").trim()) && (words.length === 1 ? capital === 1 : capital > 1);
 };
 
 /** The text of either miner's answer. */
@@ -293,7 +295,9 @@ export function gridDelays(grid) {
 }
 
 // Words that say goods reach or leave the person by sea. Without them a port wait does not measure their delay.
-const BY_SEA = /\b(ports?|ship(s|ping|ped|ment|ments)?|import(s|ed|er|ers|ing)?|export(s|ed|er|ers|ing)?|overseas|container(s)?|customs|freight|sea|vessel(s)?|wharf|cargo|abroad)\b/i;
+// "Freight" and "containers" do not count on their own: road freight and food containers are common. A shipping word
+// beside them counts by itself.
+const BY_SEA = /\b(ports?|ship(s|ping|ped|ment|ments)?|import(s|ed|er|ers|ing)?|export(s|ed|er|ers|ing)?|overseas|customs|(sea|ocean)[\s-]?freight|sea|vessel(s)?|wharf|cargo|abroad)\b/i;
 /** True when what the person wrote says their goods pass through a port. */
 export const goesBySea = (said = "") => BY_SEA.test(said);
 
