@@ -5,6 +5,7 @@ import { ask as askTelegraph, withDeadline } from "./_lib/telegraph.js";
 import { input, read, readJSON, send } from "./_lib/io.js";
 import { SOURCES, UNAVAILABLE, available, describe } from "./_lib/sources.js";
 import { COST, withBudget } from "./_lib/budget.js";
+import { checkReport } from "./_lib/assurance.js";
 
 const extraction = "CONTENT_EXTRACTION_GENERAL",
   stock = "STOCK_PRICE_ASX_EQUITY",
@@ -376,6 +377,11 @@ async function handle(req, res) {
       req.method === "POST"
         ? await input(req)
         : Object.fromEntries(new URL(req.url, "https://cascade.local").searchParams);
+    if (args.action === "check-report") {
+      if (req.method !== "POST" || !/^application\/json(?:\s*;|$)/i.test(req.headers?.["content-type"] || "")) return send(res, { ok: false, error: "Use a JSON POST." }, 405);
+      const result = await checkReport(args);
+      return send(res, result.body, result.code);
+    }
     const done = await withBudget(COST.investigate, () => runCascadeInvestigation(args));
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
     send(res, done.value.payload, done.value.statusCode);

@@ -2,7 +2,7 @@
 // Starting from a person's own words: reading two miners' answers, lining them up, and keeping suggestions apart from facts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation } from "../api/_lib/situation.js";
+import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 
 const cascades = loadCascades();
@@ -48,7 +48,7 @@ test("a named organisation gets the saved map's standing, and a link alone is ne
   assert.equal(by.supplies.record.length, 0);
   for (const n of needs.flatMap((x) => x.names)) for (const r of n.record) {
     const node = cascades.find((g) => g.incidentId === r.incidentId).nodes.find((x) => x.id === r.node);
-    assert.equal(r.standing, node.depth === 0 ? "origin" : node.standing === "possible" ? "possible" : "affected");
+    assert.equal(r.standing, node.depth === 0 ? "origin" : node.standing === "consequence" && node.depth > 0 ? "affected" : "possible");
     if (r.standing === "possible") assert.match(r.says, /no source says/);
   }
 });
@@ -115,6 +115,24 @@ test("both miners get the same question, and one failing leaves the other's answ
   const none = await withFetch(() => new Response("no", { status: 500 }), () => situation({ text: "I groom cats from a trailer in Darwin", env: {} }));
   assert.equal(none.r.ok, false);
   assert.equal(none.r.needs.length, 0);
+});
+
+test("a broken downstream list cannot name a provider or cast a vote", async () => {
+  const broken = `{"needs":${JSON.stringify([need("software", "calendars", ["NAB"])])},"serves":[{"kind":"customers","what":"venues"},"kind":"community"}]}`;
+  assert.equal(readAnswer(chat(broken)), null);
+  const complete = { needs: [need("software", "bookings")], serves: [need("customers", "venues")] };
+  const { r } = await withFetch((u) => (u.includes("omni-chat") ? chat(broken) : { answer: JSON.stringify(complete) }), () => situation({ text: "I schedule costume fittings for dancers", env: {} }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.heard.map((h) => h.usable), [false, true]);
+  assert.deepEqual(r.heard[0].partialNeeds, [{ kind: "software", label: "Software and online services", what: "calendars" }]);
+  assert.equal(r.agreed, 0);
+  assert.equal(r.needs[0].agreed, null);
+  assert.deepEqual(r.needs[0].names, []);
+  assert.equal(r.needs[0].said.length, 1);
+  assert.deepEqual(r.serves.map((s) => s.kind), ["customers"]);
+});
+test("incomplete or nested needs never become partial suggestions", () => {
+  for (const text of ['{"needs":[{"kind":"power"', '{"needs":[broken],"serves":[', '{"needs":[{"kind":"community","what":"people"}],"serves":[', '{"data":{"needs":[{"kind":"power","what":"lights"}],"serves":[', '{"needs":[null],"serves":[']) assert.deepEqual(partialNeeds(chat(text)), []);
 });
 
 test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending the domain to general miners, and reports not-checked on failure", async () => {

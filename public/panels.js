@@ -179,6 +179,14 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
       : null,
     n.market ? marketCard(n) : null,
     graph.nodes.find((x) => x.depth === 0)?.id !== id ? section("How it connects to the origin", chain(graph, id, onPick)) : null,
+    // Component findings ("part of" a bigger figure): shown as already inside the total, never added to it.
+    findings.some((f) => f.component && !f.verification?.failed && f.amount?.low != null)
+      ? section(
+          "Included in the total",
+          ...findings.filter((f) => f.component && !f.verification?.failed && f.amount?.low != null).map((f) =>
+            details(`A${range(f.amount)} already included`, el("p", "", f.statement), ...(f.evidence || []).map((e) => evidenceItem(e)), verificationLine(f.verification))),
+      )
+      : null,
     findings.length
       ? section(
           `Evidence · ${findings.length}`,

@@ -11,13 +11,24 @@ import detonateHandler from "../api/detonate.js";
 import footprintHandler from "../api/footprint.js";
 import situationHandler from "../api/situation.js";
 import mcpHandler from "../api/mcp.js";
+import investigateHandler from "../api/investigate.js";
 import webhooksHandler from "../api/webhooks.js";
 import { computeBrierMetrics } from "../api/_lib/cascade-data.js";
 import { deliverChanges } from "../api/_lib/cycle.js";
 
-async function call(handler, { method = "GET", url = "/", body = null } = {}) {
+if (process.env.CASCADE_LIVE !== "1" || process.env.CASCADE_OFFLINE === "1") {
+  process.env.CASCADE_LIVE = "0";
+  process.env.TELEGRAPH_API_KEY = process.env.TELEGRAPH_PRIVATE_KEY = process.env.BLOB_READ_WRITE_TOKEN = "";
+  // Exercise the existing direct-provider fixtures, rejecting any unstubbed request.
+  process.env.CASCADE_ALLOW_DIRECT = "1";
+  globalThis.fetch = async () => {
+    throw Error("Offline verification");
+  };
+}
+
+async function call(handler, { method = "GET", url = "/", body = null, headers: reqHeaders = {} } = {}) {
   const chunks = body ? [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))] : [];
-  const req = Object.assign(Readable.from(chunks), { method, url, headers: {} });
+  const req = Object.assign(Readable.from(chunks), { method, url, headers: reqHeaders });
   let raw = "";
   const headers = {};
   const res = { statusCode: 200, setHeader: (k, v) => (headers[k.toLowerCase()] = v), write: (c) => (raw += c), end: (c = "") => (raw += c) };
@@ -190,6 +201,34 @@ assert.equal((await mcp("cascade_get_cascade", {})).error.code, -32602);
 assert.equal((await mcp("no_such_tool", {})).error.code, -32601);
 const caps = await mcp("cascade_capabilities", {});
 assert.ok(caps.miners.some((m) => m.slug === "osuwon-footing"));
+
+// Check-report: JSON POST only, never through a stray GET or injected argument; offline it sends nothing.
+// Credentials are blanked even if the caller exported real ones, so these cases can never reach a provider.
+{
+  const savedEnv = process.env;
+  try {
+    process.env = { ...savedEnv, TELEGRAPH_API_KEY: "", TELEGRAPH_PRIVATE_KEY: "", BLOB_READ_WRITE_TOKEN: "" };
+    const reportArgs = { action: "check-report", incidentId: "au-woolworths-dc", version: g.version, findingId: "f23" };
+    const asGet = await call(investigateHandler, { url: `/api/investigate?action=check-report&incidentId=au-woolworths-dc&version=${g.version}&findingId=f23` });
+    assert.equal(asGet.status, 405);
+    const noJson = await call(investigateHandler, { method: "POST", url: "/api/investigate", body: reportArgs });
+    assert.equal(noJson.status, 405);
+    const jsonPost = { method: "POST", url: "/api/investigate", headers: { "content-type": "application/json" } };
+    assert.equal((await call(investigateHandler, { ...jsonPost, body: { ...reportArgs, about: "I run a bottle shop" } })).status, 400);
+    assert.equal((await call(investigateHandler, { ...jsonPost, body: { ...reportArgs, findingId: "f-nope" } })).status, 400);
+    const offline = await call(investigateHandler, { ...jsonPost, body: reportArgs });
+    assert.equal(offline.status, 503);
+    assert.equal(offline.json.ok, false);
+    assert.match(offline.json.error, /No Telegraph connection/);
+    // MCP: explicit spend approval is required, and the body carries the same refusal.
+    assert.equal((await mcp("cascade_check_report", { incidentId: "au-woolworths-dc", version: g.version, findingId: "f23" })).error.code, -32602);
+    assert.equal((await mcp("cascade_check_report", { incidentId: "au-woolworths-dc", version: g.version, findingId: "f23", approveSpend: false })).error.code, -32602);
+    assert.equal((await mcp("cascade_check_report", { incidentId: "au-woolworths-dc", version: "deadbeef", findingId: "f23", approveSpend: true })).error, "Reload the latest map before checking.");
+    assert.equal((await mcp("cascade_check_report", { incidentId: "au-woolworths-dc", version: g.version, findingId: "f23", approveSpend: true })).ok, false);
+  } finally {
+    process.env = savedEnv;
+  }
+}
 
 // Webhooks: signed change sets and the preview sample
 let sent;

@@ -4,7 +4,7 @@
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";
 import { svg, el, icon } from "./ui.js";
-import { geoLayout, ringLayout, arc, hash, WORLD } from "./layout.js";
+import { geoLayout, ringLayout, arc, arcPoint, hash, WORLD } from "./layout.js";
 import { pathTo, conditional } from "./core.js";
 import { createMap } from "./map.js";
 import { placeFor } from "./places.js";
@@ -66,7 +66,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     root.dataset.zoom = view.k > 2.2 ? "close" : view.k > 1.3 ? "mid" : "far";
     const [x0, y0] = [-view.x / view.k, -view.y / view.k];
     const { r, s, ox, oy } = viewBoxSize();
-    map.draw([x0 - ox / s / view.k, y0 - oy / s / view.k, x0 + (r.width - ox) / s / view.k, y0 + (r.height - oy) / s / view.k], view.k * unit);
+    if (!graph?.mine) map.draw([x0 - ox / s / view.k, y0 - oy / s / view.k, x0 + (r.width - ox) / s / view.k, y0 + (r.height - oy) / s / view.k], view.k * unit);
     declutter();
   }
   let tween = null;
@@ -308,6 +308,13 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       svg("path", { d, class: "line", pathLength: 1, ...(width ? { "stroke-width": width } : {}) }),
       svg("path", { d, class: "flow", pathLength: 1 }),
     );
+    // A modelled map reads by direction, so each link gets an arrowhead at the middle of its arc, clear of the nodes.
+    if (graph?.mine) {
+      const a = pos.get(l.from)?.xy,
+        b = pos.get(l.to)?.xy;
+      const { x, y, angle } = arcPoint(a, b, hash(l.id), l.kind === "infrastructure" ? 0.08 : 0.2);
+      g.append(svg("path", { d: "M0,0 L-11,-4.2 L-11,4.2 Z", class: "arrowhead", transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle.toFixed(1)})` }));
+    }
     g.addEventListener("click", (e) => {
       e.stopPropagation();
       onSelect(l.to, { link: l.id });
@@ -336,9 +343,15 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   function render(g, { reveal = true, fitView = true, simulation = false, redraw = false } = {}) {
     const firstDraw = !graph || graph.incidentId !== g.incidentId || graph.origin !== g.origin;
     graph = g;
+    // A map you modelled yourself is drawn as a schematic: rings, arrows, no geography. The saved layout choice is
+    // left alone, so leaving the model puts the real map back exactly as it was.
+    const schematic = !!g.mine;
     banner.hidden = !simulation;
+    banner.querySelector("span").textContent = schematic ? "Simulation · connections, not locations" : "Simulation";
     root.classList.toggle("simulation", simulation);
-    pos = (layout === "geo" ? geoLayout : ringLayout)(g, { showProviders: layers.infrastructure, exposure: layers.exposure });
+    base.classList.toggle("no-geo", schematic);
+    // On a schematic every modelled node shows: a hidden-exposure choice from the real map must not empty it.
+    pos = (schematic || layout !== "geo" ? ringLayout : geoLayout)(g, { showProviders: layers.infrastructure, exposure: schematic ? true : layers.exposure });
     const depthOf = (l) => Math.max(g.nodes.find((n) => n.id === l.from)?.depth ?? 0, g.nodes.find((n) => n.id === l.to)?.depth ?? 0);
     const keepNodes = new Set();
     const prevNodes = nodeEls;
@@ -383,7 +396,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         else links.append(fresh);
         e = fresh;
         if (!firstDraw && !redraw) e.classList.add("entering");
-      } else for (const p of e.querySelectorAll("path")) p.setAttribute("d", linkPath(l));
+      } else for (const p of e.querySelectorAll("path:not(.arrowhead)")) p.setAttribute("d", linkPath(l));
       linkEls.set(l.id, e);
     }
     for (const [id, e] of prevLinks) if (!linkEls.has(id)) leave(e);
@@ -592,7 +605,8 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   }
   /** Morph between geographic and ring layouts. */
   function setLayout(next) {
-    if (next === layout || !graph) return;
+    // A modelled map has no geography, so its schematic layout is not switchable.
+    if (next === layout || !graph || graph.mine) return;
     const from = new Map([...pos].map(([k, v]) => [k, [...v.xy]]));
     layout = next;
     root.dataset.layout = next;
@@ -611,7 +625,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
       for (const [id, g] of linkEls) {
         const l = graph.links.find((x) => x.id === id);
         const d = l && linkPath(l);
-        if (d) for (const p of g.querySelectorAll("path")) p.setAttribute("d", d);
+        if (d) for (const p of g.querySelectorAll("path:not(.arrowhead)")) p.setAttribute("d", d);
       }
       if (t < 1) requestAnimationFrame(frame);
       else render(graph, { reveal: false, fitView: false });

@@ -13,8 +13,11 @@ import { MINERS, readPort } from "./capabilities.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { statePlace } from "./grid.js";
 import { listed } from "./entities.js";
-import { loadCascades } from "./detonate.js";
+import { INCIDENTS } from "./records.js";
 import { townIn } from "./conditions.js";
+import { latest, candidates } from "./store.js";
+import { withRereads } from "./quotes.js";
+import { applyStanding } from "../../public/core.js";
 
 /** The kinds of thing people rely on. Used to line up two answers that use different words. */
 export const KINDS = {
@@ -120,13 +123,30 @@ export function readAnswer(data) {
   return needs.length || serves.length ? { needs, serves, asks } : null;
 }
 
+// Only a complete first array is salvageable. A damaged tail cannot provide names, routes or corroboration.
+export function partialNeeds(data) {
+  const raw = String(textOf(data) || "").trim();
+  if (raw.length > 24000) return [];
+  const prefix = /^\{\s*"needs"\s*:\s*(\[[\s\S]*?\])\s*,\s*"serves"\s*:\s*\[/.exec(raw);
+  if (!prefix) return [];
+  try {
+    const items = JSON.parse(prefix[1]);
+    if (!Array.isArray(items) || !items.length || items.some((x) => !UP.includes(x?.kind) || !clip(x?.what, 60))) return [];
+    const read = readAnswer(JSON.stringify({ needs: items }));
+    return (read?.needs || []).map(({ kind, what }) => ({ kind, label: KINDS[kind], what }));
+  } catch {
+    return [];
+  }
+}
+
 // Where an organisation a miner named stands on the saved maps. The map's own words are used, never the miner's.
 function onRecord(name, cascades) {
   const asx = listed(name);
   return cascades.flatMap((g) => {
     const n = g.nodes.find((x) => x.kind === "organisation" && (plain(x.name) === plain(name) || (asx && x.ticker === asx.code)));
     if (!n) return [];
-    const standing = n.depth === 0 ? "origin" : n.standing === "possible" ? "possible" : "affected";
+    // Only a node the map itself counts as a consequence is called affected. A name a link merely touches stays possible.
+    const standing = n.depth === 0 ? "origin" : n.standing === "consequence" && n.depth > 0 ? "affected" : "possible";
     const says = { origin: `${n.name} is where this incident began`, possible: `${n.name} is linked to it, and no source says the incident reached it`, affected: `${n.name} was affected (${n.status})` }[standing];
     return [{ incidentId: g.incidentId, origin: g.seed.name, start: g.seed.start || null, node: n.id, standing, says }];
   });
@@ -157,7 +177,7 @@ export function combine(answers, cascades = []) {
           agreed: used.length > 1 ? said.length === used.length : null,
           said: said.map(({ miner, what, behind, ifLost }) => ({ miner, what, behind, ifLost })),
           names: [...names.values()],
-          alike: alike.filter((g) => !named.has(g.incidentId)).map((g) => ({ incidentId: g.incidentId, origin: g.seed.name, start: g.seed.start || null })).slice(0, 2),
+          alike: alike.filter((g) => !named.has(g.incidentId)).map((g) => ({ incidentId: g.incidentId, origin: g.seed.name, start: g.seed.start || null })),
         }];
       })
       // What both named comes first, then what touches an incident on record.
@@ -178,6 +198,34 @@ export function nextQuestions(answers, states, asked = []) {
     .filter((x) => !/\b(state|territory)\b|\bwhere (are|is|do you (live|operate))\b/i.test(x.q) && !IDLE.test(x.q))
     .sort((a, b) => Number(ON_THE_LIST.test(b.q)) - Number(ON_THE_LIST.test(a.q)));
   return [...(states.length ? [] : [where]), ...theirs].filter((x) => !done.has(plain(x.q))).slice(0, 2);
+}
+
+/** The saved maps a situation is lined up against: every recorded incident plus any monitor candidate already
+ *  investigated, each read under the present rules with its re-read quote checks. A map that cannot be read leaves a
+ *  gap in coverage, not a failed answer. */
+export async function situationMaps(read = latest, discovered = candidates) {
+  let extra = [];
+  let discoveredFailed = false;
+  try {
+    extra = await discovered();
+  } catch {
+    discoveredFailed = true;
+  }
+  const ids = new Set([...INCIDENTS, ...(Array.isArray(extra) ? extra : []).filter((c) => c.status === "investigated")].map((c) => c.id));
+  const rows = await Promise.all(
+    [...ids].map(async (id) => {
+      try {
+        const saved = await read(id);
+        if (!saved) return null;
+        const map = withRereads(saved);
+        return { ...map, ...applyStanding(map) };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const maps = rows.filter(Boolean);
+  return { maps, missed: rows.length - maps.length, total: ids.size, incomplete: discoveredFailed };
 }
 
 const STATE_PORTS = { NSW: "Sydney", ACT: "Sydney", VIC: "Melbourne", TAS: "Melbourne", QLD: "Brisbane", WA: "Fremantle", SA: "Adelaide", NT: "Darwin" };
@@ -308,15 +356,20 @@ export async function situation({ text, answers = [], domain = "", env = process
   const prompt = promptFor(about, added);
   const question = `What does this person rely on, and who relies on them: ${about}`;
   const keep = (data) => !!readAnswer(data);
-  const cascades = loadCascades();
-  const [one, two, power, domRes] = await Promise.all([
+  const maps = situationMaps();
+  const [one, two, power, coverage, domRes] = await Promise.all([
     ask(MINERS.general, { model: "gemini-router", max_tokens: 600, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
     ask(MINERS.secondOpinion, { question: prompt }, { question, env, timeout: 30_000, keep }),
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
-    clean ? domainExposure({ domain: clean, cascades, env }) : { dns: null, routes: [], calls: [] },
+    maps,
+    clean ? maps.then(({ maps: cascades }) => domainExposure({ domain: clean, cascades, env })) : { dns: null, routes: [], calls: [] },
   ]);
-  const heard = [one, two].map((r) => ({ miner: r.provenance.miner.name, id: r.provenance.miner.id, read: r.ok ? readAnswer(r.data) : null, ok: r.ok }));
-  const { needs, serves } = combine(heard, cascades);
+  const heard = [one, two].map((r) => {
+    const read = r.ok ? readAnswer(r.data) : null;
+    const hints = r.ok && !read ? partialNeeds(r.data) : [];
+    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, read, hints, ok: r.ok };
+  });
+  const { needs, serves } = combine(heard, coverage.maps);
   const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env }) : { delays: {}, call: null };
   const delays = { ...gridDelays(power.grid), ...portRes.delays };
   return {
@@ -332,7 +385,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     needs,
     serves,
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
-    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, why: h.read ? null : h.ok ? "Its answer could not be read" : "It did not answer" })),
+    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? "Only the list of possible needs could be read" : h.ok ? "Its answer could not be read" : "It did not answer" })),
     ask: nextQuestions(heard, states, added),
     grid: power.grid,
     gridRoutes: power.routes,
@@ -340,6 +393,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     dnsRoutes: domRes.routes,
     delays,
     calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call].filter(Boolean),
-    note: "The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.",
+    coverage: { maps: coverage.maps.length, missed: coverage.missed, incomplete: !!coverage.incomplete },
+    note: `The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
   };
 }

@@ -240,7 +240,7 @@ export const receiptUrl = (receipt, node) =>
     : null;
 
 function engineAnswer(body) {
-  const b = body?.result && typeof body.result === "object" && "result" in body.result ? body.result : body;
+  const b = body?.result && typeof body.result === "object" && "result" in body.result && !("evaluation" in body.result && "verdict" in body.result) ? body.result : body;
   return {
     data: b?.result,
     minerId: b?.miner_id ?? null,

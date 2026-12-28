@@ -6,10 +6,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { investigate } from "../api/_lib/cascade.js";
-import { amountOf, relevantSentences, readDependencies, readContracts, readPort } from "../api/_lib/capabilities.js";
+import { investigate, Investigation } from "../api/_lib/cascade.js";
+import { amountOf, relevantSentences, readDependencies, readContracts, readPort, readSpending, keyOf } from "../api/_lib/capabilities.js";
 import { mentions, listed } from "../api/_lib/entities.js";
-import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf } from "../public/core.js";
+import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf, settle, spendingAmount } from "../public/core.js";
 import { referenceLags, detonate } from "../api/_lib/detonate.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -622,6 +622,85 @@ test("Revenue is asked only of the listed companies the incident reached, and on
     const v = readRevenue({ asx_code: "BTL", revenue_aud: 1e9, revenue_currency: "AUD", revenue_year_end: "2026-06-30", ...bad });
     assert.ok(!v || v.code !== "BTL" || v.yearEnd >= "2026-11-30", JSON.stringify(bad));
   }
+});
+
+test("names in a disconnected path raise no disclosure or frontier questions", async () => {
+  const inv = new Investigation({ id: "t-disc", name: "Solo Co", display: "Solo Co", start: "2026-01-01" }, { limits: { placeLookups: 0, budgetMs: 60000 }, env: {}, directory: () => true });
+  inv.call = async () => ({
+    ok: true,
+    provenance: { id: "call-1" },
+    data: {
+      result: {
+        relies_on_it: [{ organisation: "Far Co", order: 2, path: [step("Left Co", "Right Co", "packing", "2026-01-02"), step("Right Co", "Far Co", "freight", "2026-01-03")] }],
+      },
+    },
+  });
+  inv.place = async () => {};
+  inv.node({ id: keyOf("Solo Co"), name: "Solo Co", kind: "organisation", status: "origin", depth: 0 });
+  await inv.dependencies({ id: "q0", capability: "dependencies", about: keyOf("Solo Co"), payload: { organisation: "Solo Co", depth: 2 }, depth: 0, reason: "test" });
+  // Left Co, Right Co and Far Co sit on the map but on no link back to the origin: nothing is followed.
+  assert.ok(!inv.questions.some((x) => x.capability === "disclosures"));
+  assert.ok(!inv.questions.some((x) => x.payload?.organisation === "Far Co"));
+});
+
+test("a 'part of' component reads its own labelled figure, never the group total", () => {
+  const quote = "Group sales to 13 December have been negatively impacted by approximately $180 million with an impact of approximately $140 million in Australian Food";
+  const amount = { low: 180, high: 180, currency: "AUD", unit: "million" };
+  assert.equal(spendingAmount("The part of the group sales lost, 8 to 13 December, that was in Australian Food", quote, amount).low, 140);
+  // Not a component: the first figure stands.
+  assert.equal(spendingAmount("Group sales lost, 8 to 13 December", quote, amount).low, 180);
+  // A component with no figure tied to its label, or no label at all, stays unknown rather than taking the total.
+  assert.equal(spendingAmount("The part of the group sales lost that was in New Zealand Food", quote, amount), null);
+  assert.equal(spendingAmount("The part of the group sales lost", quote, amount), null);
+  // Billions scale to millions; a single-figure quote is never re-read as a component.
+  assert.equal(spendingAmount("The part of the loss in US Food", "The group lost $2 billion with $1.5 billion in US Food", { low: 2e3, high: 2e3 }).low, 1500);
+  assert.equal(spendingAmount("The part of the loss in Australian Food", "Sales fell $180 million in Australian Food", amount).low, 180);
+});
+
+test("readSpending applies the component rule and settle lifts stored components out of node money", () => {
+  const quote = "Group sales to 13 December have been negatively impacted by approximately $180 million with an impact of approximately $140 million in Australian Food";
+  const sp = readSpending({
+    status: "evidence",
+    confirmed: [
+      { id: "f36", company: "Grocer Co", measure: "The part of the group sales lost, 8 to 13 December, that was in Australian Food", quote, publisher: "ASX", linked_to_incident: true, phase: "after" },
+      { id: "f37", company: "Grocer Co", measure: "Group sales lost, 8 to 13 December", quote, publisher: "ASX", linked_to_incident: true, phase: "after" },
+    ],
+  });
+  assert.equal(sp.confirmed[0].amount.low, 140);
+  assert.equal(sp.confirmed[1].amount.low, 180);
+  // A stored map read before the fix: the component's 140 is recovered and never summed into the 180 it belongs to.
+  const graph = {
+    incidentId: "t-spend",
+    nodes: [{ id: "grocer co", name: "Grocer Co", kind: "organisation", depth: 0, status: "origin", money: [{ low: 180, high: 180, sign: -1, measure: "Group sales lost", findingId: "f37" }, { low: 180, high: 180, sign: -1, measure: "The part of the group sales lost that was in Australian Food", findingId: "f36" }] }],
+    links: [],
+    findings: [
+      { id: "f36", kind: "demand", subject: "grocer co", statement: "Grocer Co: The part of the group sales lost, 8 to 13 December, that was in Australian Food.", status: "confirmed", amount: { low: 180, high: 180 }, evidence: [{ quote, publisher: "ASX" }] },
+      { id: "f37", kind: "demand", subject: "grocer co", statement: "Grocer Co: Group sales lost, 8 to 13 December.", status: "confirmed", amount: { low: 180, high: 180 }, evidence: [{ quote, publisher: "ASX" }] },
+    ],
+  };
+  const s = settle(graph);
+  const f36 = s.findings.find((f) => f.id === "f36");
+  assert.equal(f36.amount.low, 140);
+  assert.equal(f36.component, true);
+  assert.equal(s.findings.find((f) => f.id === "f37").amount.low, 180);
+  assert.deepEqual(s.nodes[0].money.map((m) => m.findingId), ["f37"]);
+  // The stored record itself is untouched.
+  assert.equal(graph.findings[0].amount.low, 180);
+  assert.equal(graph.nodes[0].money.length, 2);
+});
+
+test("a component whose source failed the check keeps no amount", () => {
+  const graph = {
+    incidentId: "t-spend2",
+    nodes: [{ id: "x co", name: "X Co", kind: "organisation", depth: 0, status: "origin", money: [{ low: 180, high: 180, sign: -1, measure: "The part of the loss in Online Retail", findingId: "f9" }] }],
+    links: [],
+    findings: [{ id: "f9", kind: "demand", subject: "x co", statement: "X Co: The part of the loss in Online Retail.", status: "confirmed", verification: { failed: true }, amount: { low: 180, high: 180 }, evidence: [{ quote: "Sales fell $180 million with $50 million in Online Retail", publisher: "ASX" }] }],
+  };
+  const s = settle(graph);
+  // A failed source is never promoted: amount null, and nothing left in the money ledger.
+  assert.equal(s.findings[0].amount, null);
+  assert.equal(s.findings[0].component, true);
+  assert.equal(s.nodes[0].money.length, 0);
 });
 
 test("the regulator answer is kept for 30 days, and asked for again after that", async () => {
