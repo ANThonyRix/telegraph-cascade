@@ -83,3 +83,17 @@ test("Every saved map passes the guard and yields a queue", () => {
     assert.ok(queue.every((i) => i.status === "unknown"), f);
   }
 });
+
+test("what a map still does not know is three plain questions, and never one it answers", async () => {
+  const { stillUnknown } = await import("../api/_lib/unknowns.js");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const maps = readdirSync("public/data/cascades").map((f) => JSON.parse(readFileSync(`public/data/cascades/${f}`))).filter((g) => g.nodes);
+  for (const g of maps) {
+    const said = stillUnknown(g);
+    assert.equal(said.length, 3, g.incidentId);
+    assert.ok(said.every((q) => q.endsWith("?") && !/[A-Z]{3,}_[A-Z]|intent|miner|falsif/i.test(q)), g.incidentId);
+  }
+  // Woolworths: Coles is shown with what it gained, and the lost sales per week are on the map.
+  const said = stillUnknown(maps.find((g) => g.incidentId === "au-woolworths-dc")).join(" ");
+  assert.doesNotMatch(said, /go somewhere else|cost each week|customers say/);
+});

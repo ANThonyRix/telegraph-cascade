@@ -117,6 +117,9 @@ async function walk(page) {
   assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
   // Woolworths reported two incidents: they are shown apart, and the lost sales belong to the second.
   assert.match(await page.locator(".panel.right").innerText(), /Two separate incidents[\s\S]*First incident: [\s\S]*14 million[\s\S]*Second incident: /);
+  // Behind "How Cascade knows this": what the map does not show yet, in plain words.
+  await page.locator(".panel.right summary", { hasText: "How Cascade knows this" }).click();
+  assert.match(await page.locator(".panel.right").innerText(), /What we still don.t know\s+[^\n]*\?/i);
   await page.goto(`${base}/money?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
   assert.match(await page.locator(".panel.right .brief-head").innerText(), /\$180M[\s\S]*second incident only, which began on 8 Dec/);

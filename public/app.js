@@ -607,6 +607,7 @@ function affectedBrief(g) {
       checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
       statusBar(g),
       section("Strongest evidence", ...topFindings(g).map(findingCard)),
+      stillUnknown(g),
       openQuestions(g),
       gapsSection(),
     ),
@@ -657,6 +658,11 @@ function findingCard(f) {
     el("p", "", f.statement.length > 220 ? f.statement.slice(0, 218) + "…" : f.statement),
     f.verification ? verificationLine(f.verification) : null,
   );
+}
+// The server works these out from the map. The saved copy used when it cannot be reached has none.
+function stillUnknown(g) {
+  if (!g.stillUnknown?.length) return null;
+  return section("What we still don't know", ...g.stillUnknown.map((q) => div("unknown", icon("question", 14), span("", q))));
 }
 function openQuestions(g) {
   const open = g.questions.filter((q) => q.status === "open");

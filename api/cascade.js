@@ -18,6 +18,7 @@ import { WRITES, runEstimate, whyNot, withBudget } from "./_lib/budget.js";
 import { transport, paced } from "./_lib/telegraph.js";
 import { withRereads } from "./_lib/quotes.js";
 import { guardClaims, consequenceQueue } from "./_lib/claim-guard.js";
+import { stillUnknown } from "./_lib/unknowns.js";
 
 export const config = { maxDuration: 200 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,7 +104,7 @@ export default async function handler(req, res) {
       const chain = pathTo(g, trace);
       return send(res, { ok: true, id, node: g.nodes.find((n) => n.id === trace) || null, chain });
     }
-    return shared(res, { ok: true, ...g });
+    return shared(res, { ok: true, ...g, stillUnknown: stillUnknown(g) });
   } catch (e) {
     return send(res, { ok: false, error: "Cascade unavailable" }, 500);
   }
