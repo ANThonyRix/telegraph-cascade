@@ -143,8 +143,8 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
   const money = (n.money || []).filter((m) => m.low != null || m.measure);
   const head = div(
     "insp-head",
-    div("row", span("eyebrow", `${KINDS[n.kind] || n.kind} · ${n.standing === "possible" ? "Possible exposure" : order(n.depth)}`), btn("icon-btn", "Close", onClose, icon("x", 16))),
-    el("h1", "", n.name),
+    div("row", el("h1", "", n.name), btn("icon-btn", "Close", onClose, icon("x", 18))),
+    el("small", "muted", `${KINDS[n.kind] || n.kind} · ${n.standing === "possible" ? "Possible exposure" : order(n.depth)}`),
     div("row wrap", n.standing === "possible" ? chip("Possible exposure") : badge(n.status), n.ticker ? chip(`ASX: ${n.ticker}`) : null, n.industry ? chip(n.industry) : null),
     el("p", "muted", n.standing === "possible" ? whyPossible(graph, n) : STATUS[n.status]?.label ? explain(n) : ""),
   );
@@ -252,28 +252,13 @@ export function section(title, ...kids) {
   return el("section", "sec", el("h2", "sec-title", title), ...items);
 }
 
+// The published amounts are shown as cards above this (steps.js); here is what else moved.
 export function moneyLedger(graph, onPick) {
-  const rows = [];
-  for (const n of graph.nodes)
-    for (const m of n.money || []) if (m.low != null) rows.push({ n, m });
-  const losses = rows.filter((r) => r.m.sign < 0);
-  const gains = rows.filter((r) => r.m.sign > 0);
   const markets = graph.nodes.filter((n) => n.kind === "market" && n.market);
-  const item = ({ n, m }) =>
-    btn(
-      `ledger-row ${m.sign > 0 ? "gain" : "loss"}`,
-      `Open ${n.name}`,
-      () => onPick(n.id),
-      span("amount mono", (m.sign > 0 ? "+" : "−") + range(m)),
-      span("", el("strong", "", n.name), el("small", "", `${m.measure || "effect"} · ${m.basis}${m.estimatedBy ? " by " + m.estimatedBy : ""}`)),
-      badge(m.basis === "confirmed" ? "confirmed" : "estimated", m.basis),
-    );
   return div(
     "ledger",
-    section("Losses and costs", ...(losses.length ? losses.map(item) : [el("p", "muted", "No quantified loss in the evidence yet.")])),
     section(
-      "Where demand may move",
-      ...(gains.length ? gains.map(item) : [el("p", "muted", "No quantified gain in the evidence.")]),
+      "Who else may gain",
       ...graph.nodes
         .filter((n) => (n.tags || []).includes("possible beneficiary") && !(n.money || []).some((m) => m.low != null))
         .map((n) => btn("ledger-row muted-row", `Open ${n.name}`, () => onPick(n.id), span("amount mono", "?"), span("", el("strong", "", n.name), el("small", "", "Named as a possible beneficiary, no figure")), badge("estimated"))),

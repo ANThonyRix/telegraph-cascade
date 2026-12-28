@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
-// Telegraph Cascade. One persistent map, panels that float over it, and every route a different lens on the
-// same cascade: Live, Detonate, Replay, Follow the money, My footprint, Forecast scores and Developers.
+// Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
+// reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
+import { createTide } from "./tide.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, providerRows, sharedServices } from "./steps.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
 const ROUTES = {
-  live: { title: "Live", icon: "radio", mode: true },
-  detonate: { title: "Detonate", icon: "bolt", mode: true },
-  replay: { title: "Replay", icon: "replay", mode: true },
-  money: { title: "Follow the money", short: "Money", icon: "money" },
-  footprint: { title: "My footprint", short: "Footprint", icon: "footprint" },
-  calibration: { title: "Forecast scores", short: "Scores", icon: "pulse" },
-  developers: { title: "Developers", short: "API", icon: "book" },
+  ...Object.fromEntries(STEPS.map((s) => [s.route, { title: s.title, icon: s.icon, step: true }])),
+  replay: { title: "Replay by date", icon: "replay" },
+  footprint: { title: "My company", icon: "pin" },
+  calibration: { title: "Forecast scores", icon: "pulse" },
+  developers: { title: "For developers", icon: "book" },
 };
 // Sector names as in section 8D of the Security of Critical Infrastructure Act 2018; ids match api/_lib/soci.js.
 const SOCI_CHOICES = [["communications", "Communications"], ["data-cloud", "Data storage or processing"], ["financial", "Financial services and markets"], ["water", "Water and sewerage"], ["energy", "Energy"], ["health", "Health care and medical"], ["research", "Higher education and research"], ["food-grocery", "Food and grocery"], ["transport", "Transport"], ["space", "Space technology"], ["defence", "Defence industry"]];
@@ -34,7 +34,8 @@ const state = {
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "" },
   footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null },
   live: { running: false, events: [], source: null },
-  query: "",
+  step: "live",
+  mapOptions: false,
 };
 // Stored profiles come from this browser only; anything malformed is reset rather than trusted.
 function normaliseProfile(p) {
@@ -52,18 +53,16 @@ function insets() {
     H = innerHeight;
   const shown = (e) => e && !e.hidden && getComputedStyle(e).display !== "none" && getComputedStyle(e).opacity !== "0";
   const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
-  const out = { top: (box(".topbar")?.bottom || 0) + 10, left: 10, right: 10, bottom: 10 };
+  const out = { top: 14, left: 14, right: 14, bottom: 14 };
   if (window.matchMedia("(max-width: 899px)").matches) {
     const sh = box("#sheet");
     if (sh && sh.left > W * 0.3) out.right = W - sh.left + 10;
     else if (sh) out.bottom = H - sh.top + 10;
-    const ui = box("#map-ui");
-    if (ui) out.top = Math.max(out.top, ui.bottom + 6);
   } else {
-    const l = box(".panel.left"),
-      r = box(".panel.right");
-    if (shown($(".panel.left")) && l && l.right > 0) out.left = l.right + 12;
-    if (shown($(".panel.right")) && r && r.left < W) out.right = W - r.left + 12;
+    const sh = box("#sheet");
+    if (sh) out.left = sh.right + 14;
+    const ui = box("#map-ui .tool-group");
+    if (ui && ui.height) out.bottom = H - ui.top + 8;
   }
   const t = box("#timeline");
   if (shown($("#timeline")) && t && t.height) out.bottom = Math.max(out.bottom, H - t.top + 8);
@@ -75,9 +74,10 @@ const stage = createStage($("#stage-host"), {
   insets,
 });
 const sheet = createSheet($("#sheet"), $("#sheet-head"), { onSnap: () => stage.fit(null, { ms: 400 }) });
+const tide = createTide($("#tide"));
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// ---------- routing with view transitions ----------
+// ---------- routing ----------
 function routeFromPath() {
   const p = location.pathname.replace(/^\/+|\/+$/g, "") || "live";
   return ROUTES[p] ? p : "live";
@@ -92,12 +92,8 @@ function routeLink(route, ...kids) {
 }
 function go(route, { id = state.incidentId, replace = false } = {}) {
   const url = href(route, id);
-  const run = () => {
-    history[replace ? "replaceState" : "pushState"](null, "", url);
-    return boot({ keepCascade: id === state.incidentId });
-  };
-  if (document.startViewTransition && !reduced()) document.startViewTransition(run);
-  else run();
+  history[replace ? "replaceState" : "pushState"](null, "", url);
+  return boot({ keepCascade: id === state.incidentId });
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-route]");
@@ -107,66 +103,86 @@ document.addEventListener("click", (e) => {
 });
 addEventListener("popstate", () => boot({ keepCascade: true }));
 
-// ---------- top bar ----------
-function topbar() {
-  const modes = $("#modes"),
-    views = $("#views");
-  modes.replaceChildren(
-    ...Object.entries(ROUTES)
-      .filter(([, r]) => r.mode)
-      .map(([k, r]) => {
-        const a = link(href(k), icon(r.icon, 15), span("", r.title));
-        a.dataset.route = k;
-        if (state.route === k) a.setAttribute("aria-current", "page");
-        return a;
-      }),
-  );
-  views.replaceChildren(
-    ...Object.entries(ROUTES)
-      .filter(([, r]) => !r.mode)
-      .map(([k, r]) => {
-        const a = link(href(k), icon(r.icon, 15), span("", r.short));
-        a.dataset.route = k;
-        a.title = r.title;
-        if (state.route === k) a.setAttribute("aria-current", "page");
-        return a;
-      }),
-  );
-  const s = $("#search-btn");
-  const kbd = el("kbd", "", navigator.platform?.includes("Mac") ? "⌘K" : "Ctrl K");
-  kbd.setAttribute("aria-hidden", "true");
-  s.replaceChildren(icon("search", 15), span("label", "Search"), kbd);
-  s.onclick = palette;
-  const menu = $("#menu-btn");
-  menu.replaceChildren(icon("menu", 18));
-  menu.onclick = () => {
-    const open = document.body.classList.toggle("menu-open");
-    menu.setAttribute("aria-expanded", String(open));
+// ---------- the rail: five steps, then the tools ----------
+const TOOLS = ["replay", "footprint", "calibration", "developers"];
+function buildRail() {
+  const item = (k) => {
+    const a = routeLink(k, icon(ROUTES[k].icon, 20), span("rail-word", ROUTES[k].title));
+    a.className = "rail-item";
+    return a;
   };
-  const theme = $("#theme-toggle");
-  const sync = () => {
-    const dark = document.documentElement.dataset.theme === "dark";
-    theme.setAttribute("aria-pressed", String(dark));
-    theme.replaceChildren(icon(dark ? "sun" : "moon", 17));
-  };
-  theme.onclick = () => {
+  const search = btn("rail-item", "Search", palette, icon("search", 20), span("rail-word", "Search"));
+  search.id = "search-btn";
+  const theme = btn("rail-item", "Dark theme", () => {
     const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = t;
     try {
       localStorage.setItem("cascade-theme", t);
     } catch {}
     sync();
+  }, span("rail-ico"), span("rail-word", "Dark theme"));
+  theme.id = "theme-toggle";
+  const sync = () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    theme.setAttribute("aria-pressed", String(dark));
+    theme.firstChild.replaceChildren(icon(dark ? "sun" : "moon", 20));
   };
   sync();
+  const net = div("rail-item net");
+  net.id = "net";
+  const menu = btn("rail-item menu-btn", "More", () => setMenu(!document.body.classList.contains("menu-open")), icon("menu", 20));
+  menu.id = "menu-btn";
+  menu.setAttribute("aria-label", "More");
+  menu.setAttribute("aria-expanded", "false");
+  const home = routeLink("live", icon("layers", 26), span("rail-word", "Cascade"));
+  home.className = "rail-item brand";
+  home.setAttribute("aria-label", "Telegraph Cascade home");
+  const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)));
+  const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
+  $("#rail").replaceChildren(home, steps, tools, menu);
+}
+function setMenu(open) {
+  document.body.classList.toggle("menu-open", open);
+  $("#menu-btn").setAttribute("aria-expanded", String(open));
+}
+function updateRail() {
+  setMenu(false);
+  for (const a of document.querySelectorAll("#rail a[data-route]")) {
+    a.href = href(a.dataset.route);
+    if (a.classList.contains("brand")) continue;
+    if (a.dataset.route === state.route) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  const i = stepOf(state.route);
+  const mark = document.querySelector(".rail-mark");
+  mark.hidden = i < 0;
+  mark.style.setProperty("--i", String(Math.max(0, i)));
+}
+// The one button that always says what comes next. On a tool page it leads back to the step you came from.
+function renderFoot() {
+  const i = stepOf(state.route);
+  const foot = $("#step-foot");
+  if (i < 0) {
+    const back = STEPS[stepOf(state.step)];
+    return foot.replaceChildren(nextLink(back.route, `Back to ${back.title.toLowerCase()}`));
+  }
+  const dots = div("step-dots", ...STEPS.map((_, k) => el("i", k === i ? "on" : "")));
+  dots.setAttribute("role", "img");
+  dots.setAttribute("aria-label", `Step ${i + 1} of ${STEPS.length}`);
+  foot.replaceChildren(dots, nextLink(STEPS[(i + 1) % STEPS.length].route, STEPS[i].next));
+}
+function nextLink(route, text) {
+  const a = routeLink(route, text);
+  a.className = "next";
+  return a;
 }
 function netStatus(feed) {
   const n = $("#net");
   const mode = state.index?.transport;
   const viaTelegraph = mode?.startsWith("telegraph");
   n.replaceChildren(
-    span(`dot ${viaTelegraph ? "ok" : "warn"}`),
-    span("", feed?.telegraph?.epoch ? `Epoch ${feed.telegraph.epoch}` : "Telegraph"),
-    span("muted net-mode", viaTelegraph ? "calls via Telegraph" : "calls go direct"),
+    span("rail-ico", span(`dot ${viaTelegraph ? "ok" : "warn"}`)),
+    span("rail-word", span("", viaTelegraph ? "Calls go through Telegraph" : "Calls go straight to miners"), feed?.telegraph?.epoch ? el("small", "", `Epoch ${feed.telegraph.epoch}`) : null),
   );
   n.title = viaTelegraph
     ? "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."
@@ -196,7 +212,7 @@ function mapUi() {
     b.setAttribute("aria-label", label);
     return b;
   };
-  const possible = ((state.route === "detonate" ? state.detonate.result : current())?.nodes || []).filter((n) => n.standing === "possible");
+  const possible = (current()?.nodes || []).filter((n) => n.standing === "possible");
   const allShown = stage.layers.exposure === true || (stage.layers.exposure == null && possible.every((n) => (n.linkSteps ?? 1) <= 1));
   const exposure = btn("tool", `Show possible exposure (${possible.length})`, () => {
     stage.setLayer("exposure", !allShown);
@@ -207,9 +223,9 @@ function mapUi() {
   exposure.setAttribute("aria-label", `Show possible exposure (${possible.length})`);
   const depthBtns = [
     { val: null, text: "All", aria: "All hops" },
-    { val: 1, text: "H1", aria: "H1 hops only" },
-    { val: 2, text: "H2", aria: "H2 max hops" },
-    { val: 3, text: "H3", aria: "H3 max hops" },
+    { val: 1, text: "1", aria: "H1 hops only" },
+    { val: 2, text: "2", aria: "H2 max hops" },
+    { val: 3, text: "3", aria: "H3 max hops" },
   ].map((d) => {
     const b = btn("tool depth-btn", d.aria, () => {
       state.maxDepth = d.val;
@@ -221,17 +237,24 @@ function mapUi() {
     b.setAttribute("aria-label", d.aria);
     return b;
   });
+  const options = details(
+    "Map options",
+    div("tool-group", layout, layerBtn("infrastructure", "Online services", "cloud")),
+    possible.length ? div("tool-group", exposure) : null,
+    div("depth-line", el("small", "", "Steps from the hack"), div("tool-group depth-group", ...depthBtns)),
+  );
+  options.className = "legend map-options";
+  options.open = state.mapOptions;
+  options.ontoggle = () => (state.mapOptions = options.open);
+  options.querySelector("summary").replaceChildren(icon("filter", 14), span("", "Map options"));
   ui.replaceChildren(
     div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
-    div("tool-group", layout, layerBtn("infrastructure", "Providers", "cloud"), ...(possible.length ? [exposure] : [])),
-    div("tool-group depth-group", ...depthBtns),
+    options,
     legend(),
   );
 }
 function legend() {
-  const g = state.route === "detonate" ? state.detonate.result : state.cascade;
-  const s = (state.asOf && state.route !== "detonate" ? current()?.stats : g?.stats) || {};
-  const item = (cls, text) => span(`lg ${cls}`, el("i"), text);
+    const item = (cls, text) => span(`lg ${cls}`, el("i"), text);
   const box = details(
     "Key",
     div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
@@ -241,7 +264,7 @@ function legend() {
   );
   box.className = "legend";
   const summary = box.querySelector("summary");
-  summary.replaceChildren(...[icon("info", 14), span("", "Key"), s.nodes ? span("muted", `${s.nodes} nodes · depth ${s.depth ?? 0}`) : null].filter(Boolean));
+  summary.replaceChildren(...[icon("info", 14), span("", "What the marks mean")]);
   return box;
 }
 
@@ -277,8 +300,10 @@ async function loadCascade(id) {
 const incidentMeta = (id) => seed.incidents.find((i) => i.id === id) || state.index?.incidents.find((i) => i.id === id) || null;
 
 // ---------- painting ----------
+// The Simulate step keeps the real map until a simulation has been run.
+const simulating = () => state.route === "detonate" && !!state.detonate.result;
 function current() {
-  if (state.route === "detonate") return state.detonate.result;
+  if (simulating()) return state.detonate.result;
   let g = state.cascade;
   if (!g) return null;
   if (state.asOf) g = projectAsOf(g, state.asOf);
@@ -293,7 +318,7 @@ function withYou(g, r) {
 }
 // Shading only where the organisation's own dated notices name an affected area (projected to the replay date).
 function regionsFor(g) {
-  if (!g || state.route === "detonate") return [];
+  if (!g || simulating()) return [];
   return [...new Set((g.findings || []).filter((f) => f.kind === "geography").flatMap((f) => f.regions || []))];
 }
 function paint({ fit = true, reveal = true, redraw = false } = {}) {
@@ -303,20 +328,16 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
   stage.setLayer("money", state.route === "money");
   if (g) {
     // The map a live run produced names every node, until another incident or view is opened.
-    stage.setLayer("names", state.route === "live" && !state.asOf && state.live.named === state.incidentId);
-    stage.render(g, { simulation: state.route === "detonate", fitView: fit, reveal, redraw });
+    stage.setLayer("names", !simulating() && !state.asOf && state.live.named === state.incidentId);
+    stage.render(g, { simulation: simulating(), fitView: fit, reveal, redraw });
     stage.setRegions(regionsFor(g));
     applyDim(g);
     if (state.selected && g.nodes.some((n) => n.id === state.selected)) stage.select(state.selected, { focus: false });
-  } else if (state.route === "detonate" && !selfStarts()) {
-    // No simulation has been asked for yet, so the map of another view does not stay behind it.
-    stage.render({ origin: "sim:none", nodes: [], links: [], findings: [] }, { simulation: true, fitView: false, reveal: false });
-    stage.setRegions([]);
   }
   mapUi();
 }
 function scenarioKeep(g, scenario = state.scenario) {
-  if (state.route !== "live" || scenario === "worst") return null;
+  if (state.route !== "detonate" || simulating() || scenario === "worst") return null;
   // Possible exposure is already drawn faint and is never counted, so a scenario does not dim it further.
   const keep = new Set(g.nodes.filter((n) => n.standing === "possible" || n.depth === 0 || n.kind === "provider" || n.kind === "market" || ["confirmed", "stated", "origin", "observed"].includes(n.status) || (scenario === "baseline" && n.status === "estimated")).map((n) => n.id));
   return keep;
@@ -348,7 +369,7 @@ function applyDim(g) {
   let keep = null;
   if (state.route === "money") {
     keep = new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "market" || (n.money || []).length || (n.tags || []).includes("possible beneficiary")).map((n) => n.id));
-  } else if (state.route === "detonate" && state.detonate.day != null) {
+  } else if (simulating() && state.detonate.day != null) {
     keep = new Set(g.nodes.filter((n) => n.depth === 0 || (n.exposedFromDay ?? 0) <= state.detonate.day).map((n) => n.id));
   } else {
     keep = scenarioKeep(g);
@@ -372,75 +393,48 @@ function select(id, { focus = true } = {}) {
   if (id) sheet.open("half");
 }
 
-// ---------- left panel ----------
+// ---------- the first half of the panel: the list of hacks, or the form of a tool ----------
 function renderLeft() {
   const r = state.route;
   if (r === "detonate") return detonateControls();
   if (r === "footprint") return footprintForm();
-  if (r === "calibration" || r === "developers") return left.replaceChildren(docNav());
-  return incidentList();
+  if (r === "live") return incidentList();
+  left.replaceChildren();
 }
 const clock = (at) => new Date(at).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit", hour12: false });
 function incidentList() {
-  const input = el("input");
-  input.type = "search";
-  input.placeholder = "Filter incidents";
-  input.value = state.query;
-  input.setAttribute("aria-label", "Filter incidents");
-  input.oninput = () => {
-    state.query = input.value;
-    list.replaceChildren(...rows());
+  const row = (i) => {
+    const meta = incidentMeta(i.id) || i;
+    const n = i.stats?.affected || 0;
+    const ico = i.discovered ? "spark" : meta.icon || "cloud";
+    const a = link(
+      href("affected", i.id),
+      span(`org-ico ${ico}`, icon(ico, 18)),
+      span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", i.discovered ? chip("Found by the monitor", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "", date(meta.updatedAt || i.updatedAt)))),
+      span(`case-hit ${n ? "" : "muted"}`, n ? `${n} affected` : "None confirmed"),
+    );
+    a.className = "case";
+    a.dataset.route = "affected";
+    a.dataset.id = i.id;
+    if (i.id === state.incidentId) a.setAttribute("aria-current", "true");
+    return a;
   };
-  // Replay shows the list as it stood: no incident reported later, and no status or counts from today.
-  const day = state.route === "replay" ? state.asOf : null;
-  const rows = () =>
-    (state.index?.incidents || [])
-      .filter((i) => !day || i.id === state.incidentId || (incidentMeta(i.id) || i).reportedAt <= day)
-      .filter((i) => `${i.organisation} ${i.title} ${day ? "" : i.status}`.toLowerCase().includes(state.query.toLowerCase()))
-      .map((i) => {
-        const meta = incidentMeta(i.id) || i;
-        const s = i.stats || {};
-        const ico = i.discovered ? "spark" : meta.icon || "cloud";
-        const a = link(href(state.route === "replay" || state.route === "money" ? state.route : "live", i.id), span(`org-ico ${ico}`, icon(ico, 18)), span("case-copy", el("strong", "", i.organisation), span("muted", meta.title || i.title), span("case-meta", day ? null : i.discovered ? chip("Discovered", "tg") : span(`status ${meta.status}`, el("i"), meta.status), el("time", "mono", date(day ? meta.reportedAt || i.reportedAt : meta.updatedAt || i.updatedAt))), i.generatedAt && !day ? el("small", "muted case-age", `Map updated ${date(i.generatedAt)}, ${clock(i.generatedAt)}`) : null), s.nodes && !day ? span("case-stats mono", span("", `${s.affected ?? s.organisations ?? s.nodes}`), el("small", "", s.affected != null ? "affected" : "orgs"), span("", `${s.possible ?? s.depth}`), el("small", "", s.possible != null ? "possible" : "deep")) : null);
-        a.className = "case";
-        a.dataset.route = state.route === "replay" || state.route === "money" ? state.route : "live";
-        a.dataset.id = i.id;
-        if (i.id === state.incidentId) a.setAttribute("aria-current", "true");
-        return a;
-      });
-  const list = div("case-list", ...rows());
-  const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated" && (!day || c.start <= day));
+  const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated");
   left.replaceChildren(
-    ...[
-    div("panel-head", el("h2", "", "Incidents"), span("count mono", String(day ? list.children.length : state.index?.incidents.length || 0))),
-    el("label", "search", icon("search", 15), input),
-    list,
+    head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start."),
+    div("case-list", ...(state.index?.incidents || []).map(row)),
     disc.length
       ? section(
           "Discovered by the monitor",
           ...disc.slice(0, 6).map((c) =>
-            div("case discovered", span("org-ico", icon("spark", 16)), span("case-copy", el("strong", "", c.organisation), span("muted", c.title), span("case-meta", chip("ASX notice"), el("time", "mono", date(c.start)))), c.notice?.url ? link(c.notice.url, icon("external", 13)) : null),
+            div("case discovered", span("org-ico", icon("spark", 16)), span("case-copy", el("strong", "", c.organisation), span("muted", c.title), span("case-meta", chip("ASX notice"), el("time", "", date(c.start)))), c.notice?.url ? link(c.notice.url, icon("external", 13)) : null),
           ),
         )
       : div("discover-note", icon("spark", 15), el("small", "", `The monitor reads Australian cyber headlines, ${throughTelegraph() ? "through Telegraph" : "asked at the miner's own endpoint"}, and adds an incident when the company's own ASX notice confirms it.`)),
-    ].filter(Boolean),
-  );
-}
-function docNav() {
-  return div(
-    "doc-nav",
-    el("h2", "", ROUTES[state.route].title),
-    el("p", "muted", state.route === "calibration" ? "How well past forecasts matched what happened." : "Everything on the map is available to agents and enterprise systems."),
-    ...["calibration", "developers"].map((k) => {
-      const a = link(href(k), icon(ROUTES[k].icon, 16), ROUTES[k].title);
-      a.dataset.route = k;
-      if (state.route === k) a.setAttribute("aria-current", "page");
-      return a;
-    }),
   );
 }
 
-// ---------- right panel ----------
+// ---------- the second half of the panel: the step itself, or the company you selected ----------
 // The ledger grows with the daily job, so it is read from the server; the baked copy is the fallback.
 let ledgerRead;
 function readLedger() {
@@ -459,74 +453,56 @@ function renderRight() {
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
-  else if (!g && r === "detonate" && !selfStarts())
-    body = div("brief sim", div("brief-head", span("eyebrow", "Simulation"), el("h1", "", "Choose what fails"), el("p", "muted", "Then press Run simulation. It asks miners through Telegraph, which costs test USDC, so it does not start by itself.")));
   else if (!g) body = div("loading", span("spinner"), el("p", "muted", "Loading the cascade…"));
   else if (state.selected && g.nodes.some((n) => n.id === state.selected))
     body = nodeInspector(g, state.selected, { onPick: (id) => select(id), onClose: () => select(null) });
-  else if (r === "detonate") body = detonateBrief(g);
+  else if (r === "detonate") body = simulating() ? detonateBrief(g) : div("brief");
   else if (r === "money") body = moneyBrief(g);
   else if (r === "footprint") body = footprintBrief(g);
   else if (r === "replay") body = replayBrief(g);
-  else body = liveBrief(g);
+  else if (r === "providers") body = providersBrief(g);
+  else body = affectedBrief(g);
   right.replaceChildren(body || el("p", "notice", "Nothing to show."));
-  right.scrollTop = 0;
-  sheetTabs();
+  // The tools with a form show it above the result; the first step is the list alone, until a company is selected.
+  $("#sheet").dataset.show = state.selected ? "right" : ["detonate", "footprint"].includes(r) ? "both" : r === "live" ? "left" : "right";
+  // Go back to the top only when something else is shown, not when a choice redraws the same step.
+  const now = [r, state.incidentId, state.selected].join("|");
+  if (now !== shownNow) $("#scroll").scrollTop = 0;
+  shownNow = now;
 }
-function sheetTabs() {
-  const tabs = $("#sheet-tabs");
-  const leftLabel = { detonate: "Disruption", footprint: "Your profile", calibration: "Reports", developers: "Reports" }[state.route] || "Incidents";
-  const rightLabel = state.selected ? "Details" : { money: "Money", footprint: "Routes", detonate: "Result" }[state.route] || "Brief";
-  const tab = (name, label) => {
-    const b = btn("sheet-tab", label, () => {
-      $("#sheet").dataset.tab = name;
-      sheetTabs();
-      sheet.open(sheet.snap === "peek" ? "half" : sheet.snap);
-    }, label);
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String($("#sheet").dataset.tab === name));
-    return b;
-  };
-  tabs.replaceChildren(tab("left", leftLabel), tab("right", rightLabel));
-}
+let shownNow = "";
 
-function liveBrief(g) {
+function affectedBrief(g) {
   const meta = incidentMeta(g.incidentId) || {};
   const s = g.stats || cascadeStats(g);
   const checks = quoteCounts(g.findings || []).priceCrossChecks;
-  const seen = sinceLastVisit(g);
-  const losses = g.nodes.flatMap((n) => (n.money || []).filter((m) => m.sign < 0 && m.low != null && n.depth === 0));
-  const downstream = g.nodes.flatMap((n) => (n.money || []).filter((m) => m.sign < 0 && m.low != null && n.depth > 0));
-  const gains = g.nodes.flatMap((n) => (n.money || []).filter((m) => m.sign > 0 && m.low != null));
+  const facts = div(
+    "row wrap",
+    meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null,
+    meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null,
+    g.seed?.start || meta.reportedAt ? chip(`Reported ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
+  );
+  const intro = affectedHead(g, meta);
+  intro.append(facts);
   return div(
     "brief",
-    div("brief-head", span("eyebrow", `${meta.sector || g.seed?.sector || "Incident"} · reported ${date(g.seed?.start || meta.reportedAt, true)}`), el("h1", "", g.seed?.name || meta.organisation), div("row wrap", meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null, meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null, chip(`v ${g.version}`, "mono"))),
-    meta.summary ? el("p", "summary", meta.summary) : null,
-    div(
-      "stats",
-      stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : "none confirmed by a source"),
-      stat("Possibly exposed", String(s.possible ?? 0), "relationship only"),
-      stat("Quantified", String(s.quantified || 0), "amounts with sources"),
-      stat("Verified quotes", String(s.verifiedQuotes ?? 0), "found again on the cited page"),
+    intro,
+    ...affectedLists(g, (id) => select(id)),
+    sinceLastVisit(g),
+    details(
+      "How Cascade knows this",
+      div("stats", stat("Quotes checked", String(s.verifiedQuotes ?? 0), "found again on the cited page"), stat("Amounts", String(s.quantified || 0), "with a source")),
+      // Counted from the findings, not the saved totals: older maps counted a price that shares its feeds with the closes.
+      checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
+      statusBar(g),
+      section("Strongest evidence", ...topFindings(g).map(findingCard)),
+      openQuestions(g),
+      gapsSection(),
     ),
-    // Counted from the findings, not the saved totals: older maps counted a price that shares its feeds with the closes.
-    checks ? el("small", "muted", `${checks} share price ${checks === 1 ? "cross-check is" : "cross-checks are"} counted separately from quotes.`) : null,
-    noneAffected(s),
-    statusBar(g),
-    seen,
-    scenarioPanel(g),
-    losses.length || gains.length || downstream.length
-      ? section(
-          "Follow the money",
-          div("stats three", stat("Origin loss", losses.length ? audM(Math.max(...losses.map((m) => m.high))) : "–", losses[0]?.measure), stat("Downstream", downstream.length ? `${downstream.length} figure${downstream.length > 1 ? "s" : ""}` : "–", downstream[0] ? range(downstream[0]) : null), stat("Displaced demand", gains.length ? audM(Math.max(...gains.map((m) => m.high))) : "–", gains[0]?.estimatedBy ? `estimate by ${gains[0].estimatedBy}` : null)),
-          routeLink("money", icon("money", 14), "Open the money view"),
-        )
-      : null,
-    liveControls(g),
-    section("Strongest evidence", ...topFindings(g).map(findingCard)),
-    openQuestions(g),
-    gapsSection(),
   );
+}
+function providersBrief(g) {
+  return div("brief", providersHead(g), weeklyCard(g, (id) => select(id)), providerRows(g, state.index?.capabilities), sharedServices(g, (id) => select(id)), liveControls(g));
 }
 function noneAffected(s) {
   if (s.affected || !s.possible) return null;
@@ -623,7 +599,8 @@ function scenarioPanel(g) {
       const b = btn("seg", v.label, () => {
         state.scenario = k;
         applyDim(current());
-        renderRight();
+        drawScenario();
+        tide.surge();
       }, v.label);
       b.setAttribute("aria-pressed", String(state.scenario === k));
       return b;
@@ -632,13 +609,13 @@ function scenarioPanel(g) {
   seg.style.setProperty("--i", String(["best", "baseline", "worst"].indexOf(state.scenario)));
   const h = H[state.scenario];
   return section(
-    "Scenario outlook",
+    `If the trouble at ${nameOf(g)} goes on`,
     seg,
-    div(
-      "stats two",
-      stat("Consequences counted", String(counted), { best: "confirmed and stated only", baseline: "plus named-source estimates", worst: "plus unverified news reports" }[state.scenario]),
-      weekly ? stat(`Further lost sales, ${h.weeks} wk`, audM(weekly.low * h.weeks), `${audM(weekly.low)} a week × ${h.weeks}`) : stat("Event probability", "Not estimated", "no calibrated model for this incident"),
-    ),
+    weekly
+      ? div("amount-card what-if", span("amount-big", audM(weekly.low * h.weeks)), el("p", "", `More lost sales if it lasts ${h.weeks} more week${h.weeks > 1 ? "s" : ""}, at ${audM(weekly.low)} a week.`))
+      : el("p", "notice", "No source gives a weekly loss for this one, so there is no amount to show."),
+    el("p", "", `${inWords(counted)} ${counted === 1 ? "company or group counts" : "companies or groups count"} as affected: ${{ best: "only those a source confirms or names", baseline: "those, plus estimates by a named source", worst: "those, plus news reports nobody has verified" }[state.scenario]}.`),
+    details("What each case counts",
     same.length
       ? el("p", "muted", same.length === 2 ? `All three scenarios count the same here (${counted}).` : `${H[state.scenario].label} and ${H[same[0]].label} count the same here (${counted}).`)
       : null,
@@ -659,7 +636,8 @@ function scenarioPanel(g) {
       weekly
         ? `Assumption, not a forecast: online services stay down ${h.weeks} more week${h.weeks > 1 ? "s" : ""}. The weekly rate is ${weekly.estimatedBy || "an analyst"}'s estimate (${weekly.evidence?.publisher || "source"}). Recalculate when restoration is announced. Probability not estimated.`
         : "Scenarios change which unconfirmed consequences are counted. Confirmed facts stay fixed. Probability not estimated.",
-    ),
+    )),
+    weekly ? el("small", "muted", "A what-if, not a forecast.") : null,
   );
 }
 
@@ -671,8 +649,8 @@ function liveControls(g) {
   const b = btn("btn primary", running ? "Investigating" : "Investigate now", runLive, icon(running ? "refresh" : "radio", 16), running ? "Investigating…" : throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", icon("arrow", 15));
   b.disabled = running || !meta;
   return section(
-    "Autonomous investigation",
-    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${routeSummary(calls)}. Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}.`),
+    "Ask them again",
+    el("p", "muted", `${g.stats?.questions ?? g.questions.length} questions, ${routeSummary(calls)}. Last run ${date(g.generatedAt, true)} ${new Date(g.generatedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })}. Map version ${g.version}.`),
     state.live.notice && state.live.noticeFor === g.incidentId ? el("p", "notice run-notice", state.live.notice) : null,
     b,
     state.live.events.length ? streamFeed() : null,
@@ -779,7 +757,7 @@ function runLive() {
     if (state.incidentId === id) {
       state.cascade = graph;
       // The incident list, the timeline and every node were drawn from the old map or the partial one.
-      if (["live", "replay", "money"].includes(state.route)) renderLeft();
+      if (state.route === "live") renderLeft();
       renderTimeline();
       paint({ fit: true, reveal: false, redraw: true });
       renderRight();
@@ -814,7 +792,7 @@ function replayBrief(g) {
   const s = g.stats || cascadeStats(g);
   return div(
     "brief",
-    div("brief-head", span("eyebrow", "Replay"), el("h1", "", g.seed?.name || meta.organisation), el("p", "muted", state.asOf ? `What was published by ${date(state.asOf, true)}. Nothing later is used.` : "Drag the timeline to see what was known on each day.")),
+    head(state.asOf ? `${nameOf(g)}, as known on ${date(state.asOf, true)}` : `Replay what happened at ${nameOf(g)}`, state.asOf ? "Only what was published by that day is shown. Drag the timeline under the map to move." : "Drag the timeline under the map to see what was known on each day."),
     div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
     noneAffected(s),
     section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", x.delta), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
@@ -837,9 +815,9 @@ function timelineDates(g) {
 }
 function renderTimeline() {
   const g = state.cascade;
-  const show = ["live", "replay", "money", "footprint"].includes(state.route) && g;
+  const show = state.route === "replay" && g;
   timeline.hidden = !show;
-  if (state.route === "detonate" && state.detonate.result?.nodes.some((n) => n.exposedFromDay)) return detonateTimeline();
+  if (simulating() && state.detonate.result.nodes.some((n) => n.exposedFromDay)) return detonateTimeline();
   if (!show) return timeline.replaceChildren();
   const t = timelineDates(g);
   if (!t) return timeline.replaceChildren();
@@ -861,14 +839,8 @@ function renderTimeline() {
     label.textContent = state.asOf ? date(state.asOf, true) : "Now";
     range.value = String(v);
     range.setAttribute("aria-valuetext", label.textContent);
-    if (state.route === "live" && state.asOf) {
-      history.replaceState(null, "", href("replay"));
-      state.route = "replay";
-      topbar();
-    }
     paint({ fit, reveal: false });
     renderRight();
-    if (state.route === "replay") renderLeft();
   };
   range.oninput = () => {
     stopPlay();
@@ -898,7 +870,7 @@ function renderTimeline() {
       play,
       div("track", ticks, range, div("track-labels mono", span("", date(t.start, true)), span("", "Today"))),
       label,
-      state.asOf ? btn("tool", "Return to live", () => { stopPlay(); state.asOf = null; go("live"); }, icon("radio", 14), span("", "Live")) : null,
+      state.asOf ? btn("tool", "Return to today", () => { stopPlay(); setDay(days); renderTimeline(); }, span("", "Today")) : null,
     ].filter(Boolean),
   );
 }
@@ -936,7 +908,7 @@ async function detonateControls() {
     select.append(og);
   }
   select.value = d.target;
-  const changed = () => (selfStarts() ? runDetonate() : d.result && toast("Press Run simulation to update the result."));
+  const changed = () => d.result && (selfStarts() ? runDetonate() : toast("Press Run simulation to update the result."));
   select.onchange = () => {
     d.target = select.value;
     changed();
@@ -963,16 +935,36 @@ async function detonateControls() {
   contract.value = d.contract;
   contract.setAttribute("aria-label", "Contract terms");
   contract.onchange = () => (d.contract = contract.value);
-  left.replaceChildren(
-    div("panel-head", el("h2", "", "Detonate"), badge("simulated", "Simulation")),
-    el("p", "muted", "Simulate a hypothetical disruption. Dependants come from evidence; timing comes from how real cascades unfolded. Simulations never change incident records."),
+  left.replaceChildren(...[
+    head("What if it goes on, or something else fails?", "These are what-ifs, not forecasts. They never change the record of a real hack."),
+    scenarioBox,
+    el("h2", "sec-title", "If something else fails"),
+    el("p", "muted", "Pick a company or service. Who relies on it comes from evidence, and the timing comes from how real cascades unfolded."),
     el("label", "field", span("", "What fails"), select),
     el("div", "field", span("", "For how long"), seg([[24, "24 hours"], [168, "7 days"], [720, "30 days"]], "hours", "Duration")),
     el("div", "field", span("", "Scenario"), seg([["best", "Best"], ["baseline", "Baseline"], ["worst", "Worst"]], "scenario", "Scenario")),
     el("label", "field", span("", "Your contract (optional)"), contract),
     btn("btn primary", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
-  );
-  if (!d.result && selfStarts()) runDetonate();
+    selfStarts() ? null : el("small", "muted", "It asks miners through Telegraph, which costs test USDC, so it does not start by itself."),
+  ].filter(Boolean));
+  drawScenario();
+}
+// The scenarios of the real hack sit above the form, and step aside while a simulation is on the map.
+const scenarioBox = div("scenario-box");
+function drawScenario() {
+  const g = state.cascade;
+  scenarioBox.replaceChildren(...[
+    state.route !== "detonate" || !g ? null : simulating()
+      ? btn("btn outline", "Back to the real map", () => {
+          state.detonate.result = null;
+          state.detonate.day = null;
+          select(null);
+          drawScenario();
+          renderTimeline();
+          paint();
+        }, icon("left", 15), `Back to the ${nameOf(g)} map`)
+      : scenarioPanel(g),
+  ].filter(Boolean));
 }
 // Calls through Telegraph are paid for, so a paying server simulates only when asked.
 const selfStarts = () => state.index?.transport === "direct-endpoint";
@@ -988,9 +980,13 @@ async function runDetonate() {
     d.result = { ...result, incidentId: "sim:" + result.target.id, seed: { name: result.target.name } };
     d.day = result.nodes.some((x) => x.exposedFromDay) ? result.horizonDays : null;
     state.selected = null;
+    renderTimeline();
+    drawScenario();
     paint();
     renderRight();
-    renderTimeline();
+    tide.surge();
+    right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+    sheet.open("half");
   } catch (e) {
     if (n === detSeq) toast(e.limited || "Simulation failed. Try again.");
   } finally {
@@ -1063,7 +1059,7 @@ function detonateBrief(g) {
   const later = g.nodes.filter((n) => n.depth > 0 && n.status !== "simulated" && n.status !== "documented");
   return div(
     "brief sim",
-    div("brief-head", span("eyebrow", `Simulation · ${{ 24: "24 hours", 168: "7 days", 720: "30 days" }[d.hours]} · ${g.scenarioLabel}`), el("h1", "", g.target.name), el("p", "muted", "Hypothetical. Not a forecast and not a real incident.")),
+    div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${{ 24: "24 hours", 168: "7 days", 720: "30 days" }[d.hours]} · ${g.scenarioLabel}`), el("p", "muted", "Hypothetical. Not a forecast and not a real incident.")),
     div("stats three", stat("Exposed", String(s.exposed ?? exposed.length), g.durationMatters === false ? (g.terms?.length ? "the same at every length" : "duration makes no difference") : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or unclear", String(s.pending ?? later.length)), stat("Deepest order", String(s.depth ?? 0))),
     g.terms?.length ? section("What the length changes: what is owed", ...g.terms.map(termCard)) : null,
     sameCount(g),
@@ -1083,7 +1079,8 @@ function detonateBrief(g) {
 function moneyBrief(g) {
   return div(
     "brief",
-    div("brief-head", span("eyebrow", "Follow the money"), el("h1", "", g.seed?.name), el("p", "muted", "Losses, displaced demand and investor reaction across the cascade, each with its source and basis.")),
+    moneyHead(g),
+    ...amountCards(g, (id) => select(id)),
     moneyLedger(g, (id) => select(id)),
   );
 }
@@ -1132,8 +1129,7 @@ function footprintForm() {
     save("cascade-footprint-v3", f);
   };
   left.replaceChildren(
-    div("panel-head", el("h2", "", "My footprint")),
-    el("p", "muted", "Describe your operations. Cascade finds every route by which a cascade could reach you, including through organisations you have never dealt with."),
+    head("Could a hack reach your company?", "Name the companies you buy from and sell to. Cascade looks for every path from a hacked company to yours."),
     field("orgName", "Organisation", "Your organisation (stays on this device)"),
     field("domain", "Website domain", "example.com.au"),
     field("suppliers", "Suppliers and providers", "Comma separated, e.g. Telstra, Inghams", true),
@@ -1152,7 +1148,6 @@ async function runFootprint() {
   const f = state.footprint.input;
   right.replaceChildren(div("loading", span("spinner"), el("p", "muted", "Tracing routes through every cascade…")));
   sheet.open("half");
-  $("#sheet").dataset.tab = "right";
   try {
     const { orgName, ...rest } = f;
     const r = await request("/api/footprint", { ...rest, orgName: "Your organisation" }, 45000);
@@ -1163,6 +1158,7 @@ async function runFootprint() {
     paint();
     renderRight();
     if (state.footprint.route) stage.select("you");
+    right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   } catch (e) {
     right.replaceChildren(el("p", "notice", e.limited || "The exposure check failed. Try again."));
   }
@@ -1171,7 +1167,7 @@ async function runFootprint() {
 const routeDates = (x) => [x.checkedAt ? `Checked live ${date(x.checkedAt, true)}` : "Live check date not given", x.mapDate ? `map saved ${date(x.mapDate, true)}` : "map date not given"].join(" · ");
 function footprintBrief(g) {
   const r = state.footprint.result;
-  if (!r) return div("brief", div("brief-head", span("eyebrow", "My footprint"), el("h1", "", "How could this reach you?")), el("p", "muted", "Fill in your profile and select Find my exposure. Routes appear here and on the map."), liveBrief(g));
+  if (!r) return div("brief");
   const pick = async (x) => {
     state.footprint.route = x;
     if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
@@ -1181,7 +1177,7 @@ function footprintBrief(g) {
   };
   return div(
     "brief",
-    div("brief-head", span("eyebrow", "My footprint"), el("h1", "", r.self.name), el("p", "muted", r.note)),
+    div("brief-head", el("h2", "", r.self.name), el("p", "muted", r.note)),
     div("stats three", stat("Direct routes", String(r.direct), "named suppliers or customers"), stat("Indirect routes", String(r.indirect), "shared providers, power grid, regions, industries"), stat("Your providers", String(r.self.providers?.length || 0), (r.self.providers || []).slice(0, 3).join(", ") || "add a domain")),
     r.sharedCheck && !r.sharedCheck.answered ? el("p", "notice", "The SaaS and CDN check did not answer, so shared providers come from the public DNS comparison alone.") : null,
     section(
@@ -1256,7 +1252,7 @@ function calibrationDoc() {
   const { metrics = {}, ledger = [] } = seed.calibration || {};
   return div(
     "doc",
-    div("brief-head", span("eyebrow", "Evaluation"), el("h1", "", "Forecast scores"), el("p", "muted", "Each forecast keeps its issue date, inputs and outcome. Unresolved forecasts stay open and are not scored.")),
+    div("brief-head", el("h1", "", "How good are Cascade's forecasts?"), el("p", "lead", "Each forecast keeps its issue date, inputs and outcome. Unresolved forecasts stay open and are not scored.")),
     ...(metrics.groups || []).map((g) =>
       section(
         g.label,
@@ -1299,7 +1295,7 @@ function developersDoc() {
   const caps = state.index?.capabilities || [];
   return div(
     "doc",
-    div("brief-head", span("eyebrow", "Humans and agents get the same intelligence"), el("h1", "", "Developers"), el("p", "muted", "REST, server-sent events, MCP and signed webhooks. Everything the map shows comes from these endpoints.")),
+    div("brief-head", el("h1", "", "Use Cascade from your own code"), el("p", "lead", "REST, server-sent events, MCP and signed webhooks. Everything the map shows comes from these endpoints.")),
     section("Try it", ...examples.map(([t, c]) => div("example", el("strong", "", t), el("pre", "", c)))),
     section(
       "Run an MCP call here",
@@ -1335,10 +1331,13 @@ function palette() {
     const acts = [
       ...Object.entries(ROUTES).map(([k, r]) => ({ label: `Go to ${r.title}`, hint: "View", run: () => go(k) })),
       { label: stage.layout === "geo" ? "Arrange by order (rings)" : "Arrange by location (map)", hint: "Layout", run: () => (stage.setLayout(stage.layout === "geo" ? "rings" : "geo"), mapUi()) },
-      { label: throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", hint: "Action", run: () => (state.route === "live" ? runLive() : go("live")) },
+      { label: throughTelegraph() ? "Investigate now through Telegraph" : "Investigate now", hint: "Action", run: async () => {
+        if (state.route !== "providers") await go("providers");
+        runLive();
+      } },
     ];
     const nodes = (g?.nodes || []).map((n) => ({ label: n.name, hint: `${KINDS[n.kind] || n.kind} · ${n.depth === 0 ? "origin" : n.standing === "possible" ? "possible exposure" : n.depth != null ? "order " + n.depth : "provider"} · ${n.status}`, run: () => select(n.id) }));
-    const incs = (state.index?.incidents || []).map((i) => ({ label: i.organisation, hint: `Incident · ${i.title}`, run: () => go("live", { id: i.id }) }));
+    const incs = (state.index?.incidents || []).map((i) => ({ label: i.organisation, hint: `Incident · ${i.title}`, run: () => go("affected", { id: i.id }) }));
     return [...nodes, ...incs, ...acts].filter((x) => !q || `${x.label} ${x.hint}`.toLowerCase().includes(q)).slice(0, 12);
   };
   let active = 0;
@@ -1407,22 +1406,24 @@ async function boot({ keepCascade = false } = {}) {
   const id = ids.includes(params.get("id")) ? params.get("id") : state.incidentId || ids[0];
   if (params.has("id") && !ids.includes(params.get("id"))) toast("Incident not found. Showing the first one.");
   if (state.route !== "replay") state.asOf = null;
-  topbar();
+  if (stepOf(state.route) >= 0) state.step = state.route;
+  updateRail();
+  renderFoot();
+  tide.surge();
   if (!keepCascade || id !== state.incidentId || !state.cascade) await openIncident(id);
   state.selected = params.get("node") || null;
   if (state.route === "replay" && !state.asOf && state.cascade) {
     const t = timelineDates(state.cascade);
     state.asOf = t?.ticks.find((d) => d > t.start) || t?.start || null;
   }
-  $("#sheet").dataset.tab = ["detonate", "footprint"].includes(state.route) ? "left" : "right";
   renderLeft();
   renderTimeline();
   paint({ fit: true });
   renderRight();
-  document.title = `${ROUTES[state.route].title} · ${state.route === "detonate" ? "Simulation" : incidentMeta(id)?.organisation || "Cascade"} | Telegraph Cascade`;
+  document.title = `${ROUTES[state.route].title} · ${incidentMeta(id)?.organisation || "Cascade"} | Telegraph Cascade`;
 }
 
-topbar();
+buildRail();
 mapUi();
 boot().catch((e) => {
   console.error(e);

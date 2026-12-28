@@ -96,6 +96,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/affected",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/providers",
+      "destination": "/index.html"
+    },
+    {
       "source": "/detonate",
       "destination": "/index.html"
     },

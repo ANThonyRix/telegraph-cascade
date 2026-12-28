@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+// The guided walk through one hack: what happened, who it reached, what it cost, who says so and what could follow.
+// Every sentence is built from the saved map. Where the map has no figure, the step says so.
+import { el, div, span, btn, icon, link, date, details } from "./ui.js";
+import { KINDS, audM, range } from "./core.js";
+import { badge, chip, section } from "./panels.js";
+
+export const STEPS = [
+  { route: "live", title: "Current hacks", icon: "shield", next: "See who it reached" },
+  { route: "affected", title: "Affected companies", icon: "graph", next: "See what it has cost" },
+  { route: "money", title: "Loss so far", icon: "coin", next: "See who says so" },
+  { route: "providers", title: "Providers and further loss", icon: "list", next: "Try a scenario" },
+  { route: "detonate", title: "Simulate", icon: "filter", next: "Follow another hack" },
+];
+export const stepOf = (route) => STEPS.findIndex((s) => s.route === route);
+
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+export const inWords = (n) => WORDS[n] || String(n);
+const count = (n, one, many = `${one}s`) => `${inWords(n)} ${n === 1 ? one : many}`;
+
+export function head(title, lead, ...more) {
+  return div("brief-head", el("h1", "", title), lead ? el("p", "lead", lead) : null, ...more);
+}
+export const nameOf = (g) => g?.seed?.name || g?.nodes?.find((n) => n.depth === 0)?.name || "this organisation";
+export const reached = (g) => g.nodes.filter((n) => n.depth > 0 && n.standing !== "possible" && !["market", "provider"].includes(n.kind));
+export const possible = (g) => g.nodes.filter((n) => n.standing === "possible");
+
+function relationOf(g, n) {
+  const l = g.links.find((x) => x.to === n.id && x.kind !== "infrastructure") || g.links.find((x) => x.from === n.id && x.kind !== "infrastructure");
+  const text = l?.relation || "";
+  // Links found inside a notice are saved as "A → B"; say that in words.
+  if (/→/.test(text)) return `Linked through ${text.split("→")[0].trim()}`;
+  return text || KINDS[n.kind] || "";
+}
+const place = (g, onPick) => (n) =>
+  btn(`company ${n.standing === "possible" ? "maybe" : ""}`, `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", relationOf(g, n)), n.standing === "possible" ? null : badge(n.status)), icon("right", 14));
+
+export function affectedHead(g, meta) {
+  const hit = reached(g).length,
+    maybe = possible(g).length;
+  const title = hit ? `${count(hit, "other was", "others were")} affected after ${nameOf(g)} was hit` : `No one else is confirmed affected by what happened at ${nameOf(g)}`;
+  const press = reached(g).filter((n) => n.status === "reported").length;
+  const caution = press ? el("p", "muted", `${press === hit ? "All of them rest" : `${inWords(press)} of them ${press === 1 ? "rests" : "rest"}`} on news reports that nobody has confirmed.`) : null;
+  return head(title, meta.summary || (maybe ? "Its suppliers and partners are on the map, faint, because no source says they were hurt." : "Cascade has found no link to another company yet."), caution);
+}
+export function affectedLists(g, onPick) {
+  const row = place(g, onPick);
+  const hit = reached(g).sort((a, b) => a.depth - b.depth);
+  const maybe = possible(g);
+  return [
+    hit.length ? section("Who was affected", el("p", "muted", "Select a name to see how it is connected and who said so."), div("companies", ...hit.map(row))) : null,
+    maybe.length
+      ? section(
+          `${inWords(maybe.length)} ${hit.length ? "more " : ""}could be exposed`,
+          el("p", "muted", "They are linked to it, but no source says that this hack affected them. They are not counted."),
+          details("Show them", div("companies", ...maybe.map(row))),
+        )
+      : null,
+  ];
+}
+
+const amounts = (g, sign) => g.nodes.flatMap((n) => (n.money || []).filter((m) => m.low != null && m.sign === sign).map((m) => ({ n, m })));
+const isWeekly = (m) => /(per|a|each|every) week|weekly/i.test(m.measure || "");
+const surest = (a, b) => (b.m.basis === "confirmed") - (a.m.basis === "confirmed") || (a.n.depth ?? 9) - (b.n.depth ?? 9) || b.m.high - a.m.high;
+export const weeklyLoss = (g) => amounts(g, -1).find(({ n, m }) => n.depth === 0 && isWeekly(m)) || null;
+
+export function moneyHead(g) {
+  const [top] = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
+  if (!top) return head(`No one has published a loss for ${nameOf(g)} yet`, "Cascade shows an amount only when a source states it, so it does not guess one here.");
+  const what = /sales/i.test(top.m.measure) ? "lost sales" : /earnings|ebit|profit/i.test(top.m.measure) ? "lost earnings" : "losses";
+  const title = top.m.basis === "confirmed" ? `${top.n.name} has reported ${range(top.m)} in ${what}` : `${top.n.name} may have ${range(top.m)} in ${what}`;
+  return head(title, "These are the amounts that a company or a named analyst has published.");
+}
+function amountCard({ n, m }, onPick) {
+  const e = m.evidence || {};
+  const who = m.estimatedBy ? `Estimated by ${m.estimatedBy.replace(/ itself$/, "")}.` : m.basis === "confirmed" ? "Reported by the company." : "";
+  return div(
+    `amount-card ${m.sign > 0 ? "gain" : "loss"}`,
+    div("amount-top", span("amount-big", (m.sign > 0 ? "+" : "−") + range(m)), badge(m.basis === "confirmed" ? "confirmed" : "estimated", m.basis)),
+    el("p", "", btn("inline-link", n.name, () => onPick(n.id)), `: ${m.measure || "financial effect"}. ${who}`),
+    /^https:\/\//.test(e.url || "") ? link(e.url, icon("external", 13), `${e.publisher || "Source"}${e.publishedAt ? `, ${date(e.publishedAt)}` : ""}`) : null,
+  );
+}
+export function amountCards(g, onPick) {
+  const lost = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
+  const won = amounts(g, 1).sort(surest);
+  return [
+    ...lost.map((x) => amountCard(x, onPick)),
+    won.length ? section("Who gained", ...won.map((x) => amountCard(x, onPick))) : null,
+    lost.length + won.length > 1 ? el("small", "muted", "Sales and earnings are different measures, so these are not added together.") : null,
+  ];
+}
+
+export function providersHead(g) {
+  const w = weeklyLoss(g);
+  return w
+    ? head(`About ${range(w.m)} more for each week it lasts`, `That is an estimate${w.m.estimatedBy ? ` by ${w.m.estimatedBy}` : ""}. Below is everyone who supplied a fact on this map.`)
+    : head(`Who supplied the facts about ${nameOf(g)}`, "No source gives a weekly loss, so Cascade does not state one. Below is everyone it asked.");
+}
+export const weeklyCard = (g, onPick) => {
+  const w = weeklyLoss(g);
+  return w ? amountCard(w, onPick) : null;
+};
+/** One row for each provider that was asked, with what it does and how many of its calls answered. */
+export function providerRows(g, capabilities = []) {
+  const by = new Map();
+  for (const c of g.calls || []) {
+    const name = c.miner?.slug || c.provider || "Data source";
+    const row = by.get(name) || { name, id: c.miner?.id, builder: c.miner?.builder, calls: 0, ok: 0 };
+    row.calls += 1;
+    if (c.ok !== false) row.ok += 1;
+    by.set(name, row);
+  }
+  const rows = [...by.values()].sort((a, b) => b.calls - a.calls);
+  if (!rows.length) return el("p", "muted", "No provider has been asked about this one yet.");
+  return section(
+    `${count(rows.length, "provider")} answered`,
+    div(
+      "companies",
+      ...rows.map((p) => {
+        const role = capabilities.find((x) => p.id && x.id === p.id)?.role;
+        return div("company provider", span("company-copy", el("strong", "", p.name.replace(/ \(.*\)$/, "")), role ? el("small", "", role) : null, p.builder ? el("small", "", `Built by ${p.builder}`) : null), span("tally", el("strong", "", String(p.ok)), el("small", "", p.ok === p.calls ? (p.calls === 1 ? "answer" : "answers") : `of ${p.calls} answered`)));
+      }),
+    ),
+  );
+}
+/** Online services that two or more companies on the map both use: one failure there would reach them all. */
+export function sharedServices(g, onPick) {
+  const orgs = new Map(g.nodes.filter((n) => n.kind === "organisation").map((n) => [n.id, n.name]));
+  const rows = g.nodes
+    .filter((n) => n.kind === "provider")
+    .map((n) => ({ n, users: [...new Set(g.links.filter((l) => l.from === n.id || l.to === n.id).map((l) => orgs.get(l.from === n.id ? l.to : l.from)).filter(Boolean))] }))
+    .filter((x) => x.users.length > 1)
+    .sort((a, b) => b.users.length - a.users.length);
+  if (!rows.length) return null;
+  return section(
+    "Services they share",
+    el("p", "muted", "If one of these failed, it could reach every company listed beside it."),
+    div("companies", ...rows.map(({ n, users }) => btn("company", `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", users.join(", "))), chip(`${users.length}`, "mono"), icon("right", 14)))),
+  );
+}

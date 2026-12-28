@@ -38,10 +38,11 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
 | `api/_lib/capabilities.js`, `api/_lib/footprint.js`, `api/_lib/telegraph.js`, `tools/grid.test.mjs` | A malformed grid answer leaves that region unknown, keeps the other routes and is not cached (Chrysolite) |
 | `api/_lib/telegraph.js`, `tools/telegraph.test.mjs`, `tools/footprint.test.mjs` | With an account key, each call sets aside the miner's current listed price, not a flat 0.01, then is corrected to its cost; a price above the per-call maximum is refused before sending, and an unreadable one reserves that maximum. The flat figure was found by onchaindc |
+| `public/index.html`, `public/app.js`, `public/steps.js`, `public/shell.css`, `public/tide.js`, `public/styles.css`, `public/panels.js`, `public/sheet.js`, `public/ui.js`, `vercel.json`, `tools/e2e_verify.mjs` | Guided flow, after Ahmed's feedback: five steps (current hacks, affected companies, loss so far, providers and further loss, simulate) in one panel, so the map stays readable. The menu is a slim bar on the left, and along the bottom on a phone. New pages `/affected` and `/providers`; every earlier page is still there. Headlines are built from the saved map, and say so where no figure was published. No change to the API, the data or the calls to miners |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files
 
-`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `tools/standing.test.mjs`, `tools/webhooks.test.mjs`, `tools/retry.test.mjs`, `api/_lib/soci.js`, `docs/TELEGRAPH_SETUP.md`, `tools/soci.test.mjs`, `tools/apply_standing.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`.
+`api/_lib/guard.js`, `api/_lib/limits.js`, `api/_lib/site.js`, `api/_lib/sources.js`, `tools/guard.test.mjs`, `tools/limits.test.mjs`, `tools/sources.test.mjs`, `tools/standing.test.mjs`, `tools/webhooks.test.mjs`, `tools/retry.test.mjs`, `api/_lib/soci.js`, `docs/TELEGRAPH_SETUP.md`, `tools/soci.test.mjs`, `tools/apply_standing.mjs`, `docs/SOURCES_WANTED.md`, `DEPLOY.md`, `CHANGES.md`, `public/steps.js`, `public/shell.css`, `public/tide.js`.
 
 `LICENSE` and `NOTICE` are unchanged.
