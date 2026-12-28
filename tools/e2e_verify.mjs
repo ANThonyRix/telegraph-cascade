@@ -88,6 +88,11 @@ async function walk(page) {
   await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);
   assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
+  // Woolworths reported two incidents: they are shown apart, and the lost sales belong to the second.
+  assert.match(await page.locator(".panel.right").innerText(), /Two separate incidents[\s\S]*First incident: [\s\S]*14 million[\s\S]*Second incident: /);
+  await page.goto(`${base}/money?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  assert.match(await page.locator(".panel.right .brief-head").innerText(), /\$180M[\s\S]*second incident only, which began on 8 Dec/);
   // Yahoo's daily closes are public data: named, but not counted as a provider.
   await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
   await settle(page);

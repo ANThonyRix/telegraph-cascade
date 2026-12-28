@@ -6,7 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { applyStanding, beneficiary, conditional, hedge, hedged, leftOut, marketGroups, mergeTwins, settle } from "../public/core.js";
-import { amounts, furtherAmounts, weeklyLoss } from "../public/steps.js";
+import { amounts, furtherAmounts, incidentOn, weeklyLoss } from "../public/steps.js";
+import { INCIDENTS } from "../api/_lib/records.js";
 import { latest, snapshot } from "../api/_lib/store.js";
 
 const origin = { id: "org:shop", kind: "organisation", name: "Shop", depth: 0, status: "origin", money: [] };
@@ -119,4 +120,16 @@ test("No saved map counts anyone on an assumption or an uncertain statement", ()
     }
   }
   assert.equal(snapshot("au-woolworths-dc").stats.affected, 3);
+});
+
+test("Woolworths' two incidents stay apart, and its lost sales belong to the second", () => {
+  const meta = INCIDENTS.find((i) => i.id === "au-woolworths-dc");
+  assert.deepEqual(meta.events.map((e) => [e.at, !!e.loss]), [["2026-12-04", false], ["2026-12-08", true]]);
+  assert.ok(meta.events.every((e) => e.source.at >= e.at && e.source.url.startsWith("https://announcements.asx.com.au/")));
+  assert.deepEqual(["2026-12-04", "2026-12-08", "2026-12-14"].map((d) => incidentOn(meta, d)), ["First incident", "Second incident", null]);
+  // The saved figure says the same in Woolworths' own words.
+  const origin = snapshot("au-woolworths-dc").nodes.find((n) => n.depth === 0);
+  assert.match(origin.money.find((m) => m.basis === "confirmed").evidence.quote, /^Since the second incident commenced on 8 December/);
+  // An organisation that reported one incident is shown as before.
+  assert.ok(INCIDENTS.filter((i) => i !== meta).every((i) => !i.events && incidentOn(i, i.reportedAt) === null));
 });

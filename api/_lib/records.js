@@ -124,6 +124,23 @@ const records = [
       ["In-store rewards", "Available", "w23"],
       ["Direct supplier deliveries", "Reported", "w18"],
     ],
+    // Woolworths told the ASX about two incidents. Each is dated and sourced to its own notice, and "loss" says which one
+    // the sales figure belongs to.
+    events: [
+      {
+        at: "2026-12-04",
+        title: "Customer database accessed",
+        text: "Criminals got into a database of about 14 million customer records. Stores and online shopping ran as usual.",
+        source: { label: "Woolworths notice to the ASX", url: "https://announcements.asx.com.au/asxpdf/20261204/pdf/077gx3xp5414tp.pdf", at: "2026-12-04" },
+      },
+      {
+        at: "2026-12-08",
+        title: "More systems hit, online shopping shut down",
+        text: "Online shopping stopped, and distribution centres and stores were disrupted. The lost sales are from this incident only.",
+        source: { label: "Woolworths notice to the ASX", url: "https://announcements.asx.com.au/asxpdf/20261214/pdf/077t1md67r9rgq.pdf", at: "2026-12-14" },
+        loss: true,
+      },
+    ],
     unknowns: [
       "When will online orders resume in each region?",
       "How much demand moved to other retailers or in-store purchases?",
