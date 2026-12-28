@@ -256,6 +256,12 @@ export class Investigation {
       deadline: Math.min(this.started + this.limits.budgetMs + 8_000, opts.deadline ?? Infinity),
       ...(opts.timeout ? { timeout: opts.timeout } : {}),
     });
+    // Refused because the run's money is used up: nothing was sent, so the question is left out, not failed.
+    if (!r.ok && /spending allowance is used up|Daily limit reached for Telegraph spending/.test(r.provenance.error || "")) {
+      this.callCount--;
+      question.deferred = "money";
+      return { ok: false, skipped: "money", provenance: { error: "Left out: this run's spending limit was reached" } };
+    }
     // An extra: a run that could not read it is no less complete, so it never counts against saving the map.
     if (capability === "fundamentals" || capability === "dnsCheck" || capability === "obligations") r.provenance.optional = true;
     this.calls.push(r.provenance);
@@ -475,7 +481,7 @@ export class Investigation {
     try {
       const done = await this[q.capability](q);
       q.status = q.deferred ? "deferred" : done?.status || "answered";
-      q.answer = q.deferred ? "Deferred to the next run (call limit)" : done?.answer || null;
+      q.answer = q.deferred ? `Deferred to the next run (${q.deferred === "money" ? "spending" : "call"} limit)` : done?.answer || null;
     } catch (e) {
       q.status = "failed";
       q.answer = String(e?.message || e).slice(0, 200);

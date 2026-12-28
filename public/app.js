@@ -692,6 +692,7 @@ function affectedBrief(g) {
       section("Strongest evidence", ...topFindings(g).map(findingCard)),
       stillUnknown(g),
       openQuestions(g),
+      leftOutSection(g),
       gapsSection(),
     ),
   );
@@ -746,6 +747,12 @@ function findingCard(f) {
 function stillUnknown(g) {
   if (!g.stillUnknown?.length) return null;
   return section("What we still don't know", ...g.stillUnknown.map((q) => div("unknown", icon("question", 14), span("", q))));
+}
+// What a run did not get to before its call, money or time limit.
+function leftOutSection(g) {
+  const out = g.questions.filter((q) => q.status === "deferred");
+  if (!out.length) return null;
+  return section(`Left out of the last run · ${out.length}`, el("p", "muted", "The run reached its limit first."), ...out.slice(0, 6).map((q) => div("unknown", icon("question", 14), span("", q.text))), out.length > 6 ? el("small", "muted", `${out.length - 6} more in the API`) : null);
 }
 function openQuestions(g) {
   const open = g.questions.filter((q) => q.status === "open");

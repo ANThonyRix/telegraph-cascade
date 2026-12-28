@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { investigate, Investigation } from "../api/_lib/cascade.js";
+import { withAllowance } from "../api/_lib/telegraph.js";
 import { amountOf, relevantSentences, readDependencies, readContracts, readPort, readSpending, keyOf } from "../api/_lib/capabilities.js";
 import { mentions, listed } from "../api/_lib/entities.js";
 import { projectAsOf, pathTo, diff, isMaterial, marketAsOf, forecastsAsOf, settle, spendingAmount } from "../public/core.js";
@@ -719,4 +720,24 @@ test("the regulator answer is kept for 30 days, and asked for again after that",
   const old = structuredClone(second.g);
   call(old).readOn = new Date(Date.now() - 31 * 86_400_000).toISOString();
   assert.ok(!call((await run({}, seed, old)).g).reused);
+});
+
+test("a question the money limit refused is left out, not a failed call", async () => {
+  const original = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    sent.push(new URL(url).pathname);
+    return json({ miner: { registration_id: 7083, activation_status: "active", min_price_usdc: "10000", validation: [{ routable: true }] } });
+  };
+  try {
+    const inv = new Investigation({ id: "t-money", name: "Solo Co", display: "Solo Co", start: "2026-01-01" }, { limits: { placeLookups: 0, budgetMs: 60000 }, env: { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24) }, directory: () => false });
+    const q = { id: "q0", text: "What was spent?", capability: "spending" };
+    const r = await withAllowance({ usd: 0, spent: 0 }, () => inv.call("spending", { organisation: "Solo Co" }, q));
+    assert.equal(r.skipped, "money");
+    assert.equal(q.deferred, "money");
+    assert.deepEqual([inv.calls.length, inv.callCount], [0, 0]);
+    assert.ok(!sent.some((p) => p.startsWith("/engine/ask/")), "nothing paid was sent");
+  } finally {
+    globalThis.fetch = original;
+  }
 });
