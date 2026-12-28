@@ -265,6 +265,23 @@ button.rail-item:hover {
   width: 26px;
   background: var(--pick);
 }
+button.next {
+  border: 0;
+  font: inherit;
+  font-weight: 620;
+  cursor: pointer;
+}
+button.next:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.back-link {
+  margin-right: auto;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--ink);
+  text-decoration: underline;
+}
 .next {
   padding: 12px 20px;
   border-radius: 99px;
@@ -482,6 +499,11 @@ button.company:hover {
   .step-foot {
     padding: 8px 18px 4px;
     border-top: 1px solid var(--line);
+  }
+  /* The bottom button asks here, so the form's own button would be a second one. */
+  .ask-home.typed > .btn,
+  .btn.primary.about-go {
+    display: none;
   }
   .credit {
     padding: 3px 12px 5px;

@@ -214,9 +214,25 @@ function updateRail() {
   mark.style.setProperty("--i", String(Math.max(0, i)));
 }
 // The one button that always says what comes next. On a tool page it leads back to the step you came from.
+// On a phone, where the visitor is asking about themselves, the button asks, and it takes over from the one in the form.
+const phone = matchMedia("(max-width: 899px)");
+phone.addEventListener("change", () => renderFoot());
 function renderFoot() {
   const i = stepOf(state.route);
   const foot = $("#step-foot");
+  const asks = (label, inForm) => {
+    const b = btn("next", label, () => $(inForm)?.click(), label);
+    b.disabled = state.footprint.about.busy;
+    return b;
+  };
+  if (phone.matches && state.route === "footprint") {
+    const back = STEPS[stepOf(state.step)];
+    const small = nextLink(back.route, `Back to ${back.title.toLowerCase()}`);
+    small.className = "back-link";
+    return foot.replaceChildren(small, asks("Show what I depend on", ".about-go"));
+  }
+  if (phone.matches && state.route === "live" && !state.selected && $(".ask-home textarea")?.value.trim())
+    return foot.replaceChildren(asks("See what could affect me", ".ask-home .btn"));
   if (i < 0) {
     const back = STEPS[stepOf(state.step)];
     return foot.replaceChildren(nextLink(back.route, `Back to ${back.title.toLowerCase()}`));
@@ -554,6 +570,7 @@ function renderRight() {
   const now = [r, state.incidentId, state.selected].join("|");
   if (now !== shownNow) $("#scroll").scrollTop = 0;
   shownNow = now;
+  renderFoot();
 }
 let shownNow = "";
 
@@ -1333,6 +1350,11 @@ function askHere() {
   box.setAttribute("aria-label", "Tell us what you do");
   // On a phone the sheet opens low. Tapping the box raises it, so the button and where the words go are in view.
   box.onfocus = () => sheet.snap === "peek" && sheet.open("half");
+  box.oninput = () => {
+    a.text = box.value;
+    form.classList.toggle("typed", !!box.value.trim());
+    renderFoot();
+  };
   const ask = async () => {
     const text = box.value.trim();
     if (text.length < 5) return box.focus(), toast("Write a few words about what you do.");
@@ -1352,6 +1374,7 @@ function askHere() {
     btn("btn primary", "See what could affect me", ask, icon("target", 16), "See what could affect me", icon("arrow", 15)),
     el("small", "muted", PRIVACY),
   );
+  form.classList.toggle("typed", !!box.value.trim());
   return form;
 }
 const DOMAIN_RE = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
@@ -1395,7 +1418,7 @@ function aboutForm() {
     el("label", "field", span("", "What do you do?"), box),
     examples,
     el("label", "field", span("", "Website domain (optional)"), dom),
-    btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
+    btn("btn primary about-go", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
     el("small", "muted", PRIVACY),
     details(
       "How this works",

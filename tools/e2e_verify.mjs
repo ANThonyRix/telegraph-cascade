@@ -498,8 +498,11 @@ try {
       await page.waitForTimeout(900);
       const [button, foot] = [await page.getByRole("button", { name: "See what could affect me" }).boundingBox(), await page.locator("#step-foot").boundingBox()];
       assert.ok(button.y + button.height <= foot.y, "the button is in view");
+      assert.match(await page.locator("#step-foot").innerText(), /See who it reached/);
     }
     await box.fill("I sell flowers in Geelong");
+    // On a phone the bottom button takes over once something is typed, and there is only one of it.
+    if (mobile) assert.equal(await page.locator("#step-foot").innerText(), "See what could affect me");
     await page.getByRole("button", { name: "See what could affect me" }).click();
     await page.waitForSelector(".brief.about", { timeout: 20000 });
     assert.equal(new URL(page.url()).pathname, "/footprint");
@@ -512,6 +515,11 @@ try {
     await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
     await page.getByLabel("What you do").waitFor();
     await page.waitForTimeout(900);
+    assert.equal(await page.getByRole("button", { name: "Show what I depend on" }).count(), 1);
+    if (mobile) {
+      assert.ok(await page.locator("#step-foot").getByRole("button", { name: "Show what I depend on" }).isVisible(), "the bottom button asks");
+      assert.ok((await page.locator("#step-foot").getByRole("link", { name: "Back to current hacks" }).boundingBox()).height < 60, "back is a small link");
+    }
     assert.equal(await page.locator(".stage .node:not(.leaving)").count(), 0, "no company is on the map");
     const examples = page.locator(".examples button");
     assert.equal(await examples.count(), 3);
