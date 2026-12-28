@@ -112,9 +112,16 @@ addEventListener("popstate", () => boot({ keepCascade: true }));
 
 // ---------- the rail: five steps, then the tools ----------
 const TOOLS = ["replay", "footprint", "calibration", "developers"];
+// One word under each icon of the phone's bar. The full name stays what the link is called.
+const SHORT = { live: "Hacks", affected: "Affected", money: "Loss", providers: "Sources", detonate: "Simulate", footprint: "Me" };
+const short = (word) => {
+  const s = span("rail-short", word);
+  s.setAttribute("aria-hidden", "true");
+  return s;
+};
 function buildRail() {
   const item = (k) => {
-    const a = routeLink(k, icon(ROUTES[k].icon, 20), span("rail-word", ROUTES[k].title));
+    const a = routeLink(k, icon(ROUTES[k].icon, 20), span("rail-word", ROUTES[k].title), SHORT[k] ? short(SHORT[k]) : null);
     a.className = "rail-item";
     return a;
   };
@@ -137,7 +144,7 @@ function buildRail() {
   sync();
   const net = div("rail-item net");
   net.id = "net";
-  const menu = btn("rail-item menu-btn", "More", () => setMenu(!document.body.classList.contains("menu-open")), icon("menu", 20));
+  const menu = btn("rail-item menu-btn", "More", () => setMenu(!document.body.classList.contains("menu-open")), icon("menu", 20), short("More"));
   menu.id = "menu-btn";
   menu.setAttribute("aria-label", "More");
   menu.setAttribute("aria-expanded", "false");

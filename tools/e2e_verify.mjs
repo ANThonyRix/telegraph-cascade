@@ -489,6 +489,14 @@ try {
     // My situation is in the menu itself, on a phone too.
     assert.ok(await page.locator("#rail").getByRole("link", { name: "My situation" }).isVisible(), "My situation is in the main menu");
     assert.equal(await page.locator("#rail").getByRole("link", { name: "My situation" }).count(), 1);
+    if (mobile) {
+      // A word under each icon, and each fits its own space on the narrowest phone.
+      await page.setViewportSize({ width: 360, height: h });
+      const words = await page.locator(".rail-short:visible").evaluateAll((all) => all.map((s) => ({ word: s.textContent, fits: s.getBoundingClientRect().width <= s.parentElement.getBoundingClientRect().width })));
+      assert.deepEqual(words.map((x) => x.word), ["Hacks", "Affected", "Loss", "Sources", "Simulate", "Me", "More"]);
+      assert.deepEqual(words.filter((x) => !x.fits), [], "every word fits at 360 px");
+      await page.setViewportSize({ width: w, height: h });
+    }
     // The way in sits above the list of hacks.
     const box = page.getByLabel("Tell us what you do");
     assert.ok((await box.boundingBox()).y < (await page.locator(".case").first().boundingBox()).y);
