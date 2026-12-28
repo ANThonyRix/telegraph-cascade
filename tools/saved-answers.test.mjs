@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// The same question is answered from what was saved, and nothing a person wrote is kept. Offline: storage is a stand-in.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+
+const files = new Map();
+globalThis.answersBlob = {
+  get: async (name) => (files.has(name) ? { statusCode: 200, stream: new Response(files.get(name)).body } : null),
+  put: async (name, body) => void files.set(name, body),
+  head: async () => ({}),
+};
+const fake = "data:text/javascript,export const get=(...a)=>globalThis.answersBlob.get(...a);export const put=(...a)=>globalThis.answersBlob.put(...a);export const head=(...a)=>globalThis.answersBlob.head(...a);";
+registerHooks({ resolve: (spec, context, next) => (spec === "@vercel/blob" ? { url: fake, shortCircuit: true } : next(spec, context)) });
+const { recall, remember, forget, KEPT_FOR, PARTIAL_FOR } = await import("../api/_lib/saved-answers.js");
+
+const env = { BLOB_READ_WRITE_TOKEN: "local-test-only", CRON_SECRET: "test-only" };
+const asked = { text: "I am Jane Citizen and I sell flowers in Geelong", answers: [{ q: "Which state?", a: "VIC" }], domain: "janeflowers.example.com.au" };
+const result = (usable = true) => ({
+  ok: true,
+  about: asked.text,
+  answers: asked.answers,
+  domain: asked.domain,
+  states: ["VIC"],
+  needs: [{ kind: "power", what: "electricity", who: ["Jane Citizen Flowers"] }],
+  serves: [],
+  heard: [{ miner: "First", usable: true }, { miner: "Second", usable }],
+  dns: { domain: asked.domain, status: "checked" },
+  calls: [{ miner: { id: "1" }, question: `What does this person rely on: ${asked.text}`, request: { question: asked.text }, costUsd: 0.01 }],
+});
+
+test("The same question gets the saved answer for three hours, whatever its case and spacing", async () => {
+  files.clear();
+  const at = Date.now();
+  await remember(asked, result(), env, at);
+  const again = await recall({ ...asked, text: "  I am jane citizen and I SELL flowers in Geelong.  " }, env, at + 60_000);
+  assert.equal(again.needs[0].what, "electricity");
+  assert.equal(again.dns.domain, asked.domain);
+  assert.equal(again.reusedAt, new Date(at).toISOString());
+  assert.ok(again.calls.every((c) => c.cached));
+  assert.equal(await recall({ ...asked, text: "I sell flowers in Ballarat" }, env, at), null);
+  assert.equal(await recall({ ...asked, answers: [] }, env, at), null);
+  assert.equal(await recall({ ...asked, domain: "" }, env, at), null);
+  assert.equal(await recall(asked, env, at + KEPT_FOR), null);
+});
+
+test("What is stored holds no name, word, answer or domain of the visitor's", async () => {
+  files.clear();
+  await remember(asked, result(), env);
+  const [[name, body]] = [...files];
+  assert.match(name, /^cascade\/answers\/[a-f0-9]{32}\.json$/);
+  for (const private_ of ["Jane", "Citizen", "flowers", "Geelong", "janeflowers", "electricity"]) assert.ok(!(name + body).includes(private_), private_);
+  assert.equal(await recall(asked, { ...env, CRON_SECRET: "another" }), null, "and cannot be read without the server's secret");
+});
+
+test("With one miner silent the answer is kept for ten minutes only, and a failed store is no error", async () => {
+  files.clear();
+  forget();
+  const at = Date.now();
+  await remember(asked, result(false), {}, at);
+  assert.ok(await recall(asked, {}, at + PARTIAL_FOR - 1));
+  assert.equal(await recall(asked, {}, at + PARTIAL_FOR), null);
+  const put = globalThis.answersBlob.put;
+  globalThis.answersBlob.put = async () => {
+    throw Error("down");
+  };
+  await remember(asked, result(), env);
+  globalThis.answersBlob.put = put;
+});
+
+test("The address answers a repeated question without asking anyone again", async () => {
+  const { Readable } = await import("node:stream");
+  const { default: handler } = await import("../api/situation.js");
+  forget();
+  const answer = JSON.stringify({ needs: [{ kind: "power", what: "electricity", who: [], behind: "", if_lost: "work stops" }], serves: [] });
+  const real = globalThis.fetch;
+  let asks = 0;
+  globalThis.fetch = async (u) => {
+    asks++;
+    const body = String(u).includes("omni-chat") ? { choices: [{ message: { content: answer } }] } : { answer };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const post = async (text) => {
+    let out = "";
+    const req = Object.assign(Readable.from([JSON.stringify({ text })]), { method: "POST", url: "/api/situation", headers: { "content-type": "application/json" }, socket: {} });
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (out += s), end: (s) => (out += s || "") };
+    await handler(req, res);
+    return JSON.parse(out);
+  };
+  try {
+    const first = await post("I mend nets in a shed");
+    assert.equal(first.ok, true);
+    assert.equal(first.reusedAt, undefined);
+    const before = asks;
+    assert.ok(before > 0);
+    const [second, third] = [await post("I mend nets in a shed"), await post("  i mend NETS in a shed.")];
+    assert.equal(asks, before, "nobody was asked again");
+    assert.deepEqual([!!second.reusedAt, third.needs[0].kind, third.about], [true, "power", "i mend NETS in a shed."]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

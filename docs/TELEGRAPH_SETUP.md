@@ -25,7 +25,7 @@ For option 1. The money on the testnet is a test token.
 
 1. Open Vercel, then the project `telegraph-cascade-community`, then Settings, then Environment Variables.
 2. Add `TELEGRAPH_API_KEY` (option 1) or `TELEGRAPH_PRIVATE_KEY` (option 2). Choose Production only and mark it Sensitive.
-3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.00), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25), `CASCADE_JOB_RESERVE_USD` (kept for the daily job until it has run; unset, it follows the next map) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
+3. Optional: `CASCADE_DAILY_LIMIT_USD` (most for one day, default 1.50), `CASCADE_MCP_DAILY_USD` (the part of it MCP may use, default 0.25), `CASCADE_JOB_RESERVE_USD` (kept for the daily job until it has run; unset, it follows the next map) and `CASCADE_MAX_ASK_USD` (most for one call, default 0.05).
 4. Check that the project has a private Blob store (Storage tab; the free one is enough). The day's spend is counted there, and without it every paid request is refused.
 5. Redeploy the latest deployment so the new values are read.
 
@@ -41,9 +41,9 @@ Do not send the key in a chat, and do not put it in a file in the repository.
 
 All of the above draw on one count, kept in Blob storage and shared by every server instance. Before anything is asked, the most it may cost is set aside; if that does not fit, it does not start and says why. A live run then shows the saved map. What is not used is given back. A run cut off part way stays counted in full.
 
-- At most 12 paid runs or requests a day, which keeps the count inside Blob's free allowance.
+- At most 30 paid runs or requests a day, and about 1,300 storage writes a month outside the daily job, which keeps inside Blob's free 2,000. That is about 300 questions about a visitor's own situation a month.\n- A visitor may ask about their own situation three times a day. The same question within three hours is answered from what was saved, encrypted, and is not paid for.
 - MCP may use 0.25 of the limit, in at most 3 runs.
-- Part of the limit, and one of the 12 runs, are kept for the daily job until it has run: what the map whose turn it is may need, never under 0.40 or over 0.75. With the saved maps that is up to 0.59, which leaves everything else 0.41 before 05:00 UTC. If the job does not run that day, that part stays unused.
+- Part of the limit, and one of the 30 runs, are kept for the daily job until it has run: what the map whose turn it is may need, never under 0.40 or over three quarters of the limit. With the saved maps that is up to 0.59, which leaves everything else 0.91 before 05:00 UTC. If the job does not run that day, that part stays unused.
 - The job takes the maps in turn, the longest waiting first. One the day's money did not cover keeps its place and goes first next time.
 - The daily job takes what is left when it starts (05:00 UTC). Maps that do not fit wait for their turn. It can use all of it, leaving nothing for visitors afterwards.
 - The daily job needs `CRON_SECRET` set on the deployment. Without it the schedule is refused and nothing runs.
@@ -82,7 +82,7 @@ Each miner Cascade asks listed 0.01 test USDC a call on 27 December 2026. Before
 | Notice checks on the tracked cases | up to about 40 | up to about 0.40 |
 | Share price forecasts | 1 each, none listed yet | 0 |
 
-A full day of the job can reach the whole 1.00. It runs the maps first and shortens the notice checks to fit.
+A full day of the job can reach 1.00, and never more, so the rest of the daily limit stays for visitors. It runs the maps first and shortens the notice checks to fit.
 
 A request costs at most: notice, price or website check 0.05; footprint 0.06; detonate 0.05.
 

@@ -1445,6 +1445,7 @@ function aboutBrief() {
     nextSection(r),
     section(
       "How this was asked",
+      r.reusedAt ? el("p", "muted", `This is the answer saved at ${r.reusedAt.slice(11, 16)} UTC for the same question. Nobody was asked or paid again.`) : null,
       el("p", "", heard.length > 1 ? `${listOf(heard.map((h) => h.miner))} were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : `Only ${heard[0]?.miner} gave an answer that could be read, so nothing here has a second opinion.`),
       ...r.heard.filter((h) => !h.usable).map((h) => el("p", "muted", `${h.miner}: ${h.why.charAt(0).toLowerCase()}${h.why.slice(1)}.`)),
       el("small", "muted", "Agreement means two models think alike. It is not proof, and none of this is medical, safety or financial advice."),

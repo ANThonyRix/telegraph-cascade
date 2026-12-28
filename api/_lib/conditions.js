@@ -8,7 +8,7 @@ import { ask } from "./telegraph.js";
 import { MINERS, readGridPrice, readStorm } from "./capabilities.js";
 import { GRID_NAMES, GRID_REGIONS, capitalOf } from "./grid.js";
 import { readState, updateShared } from "./blob.js";
-import { COST, withBudget } from "./budget.js";
+import { COST, WRITES, withBudget } from "./budget.js";
 
 const HOURS = 48;
 const HOUR = 3_600_000;
@@ -63,7 +63,7 @@ async function read(place, key, env, options, now) {
   const calls = [];
   let limited = null;
   if (due.length) {
-    const done = await withBudget(COST.conditions, () =>
+    const askThem = () =>
       Promise.all(due.map(async (k) => {
         const [miner, payload, question, readAnswer] = asks[k];
         const r = await ask(miner, payload, { question, env, timeout: 20_000, useCache: false });
@@ -71,7 +71,10 @@ async function read(place, key, env, options, now) {
         calls.push(r.provenance);
         if (value) found[k] = { value, readAt: new Date().toISOString(), call: r.provenance };
         else failed[k] = new Date(now).toISOString();
-      })), env, options).catch(() => ({ ran: false, message: "The check could not be made." }));
+      }));
+    // Inside a request that has already set money aside for this, no second run is counted.
+    const done = await (options.within ? askThem().then(() => ({ ran: true })) : withBudget(COST.conditions, askThem, env, { ...options, writes: WRITES.conditions }))
+      .catch(() => ({ ran: false, message: "The check could not be made." }));
     if (!done.ran) limited = done.message;
     await keep(key, found, failed, env);
   }

@@ -2,7 +2,7 @@
 // The day's paid spend, kept in private Blob storage so that every server instance sees one figure.
 // Before anything that may pay a miner, the most it may cost is set aside; telegraph.js pays for nothing outside
 // such an allowance. What is not used is given back. If a run is cut off, the whole amount stays counted.
-//   CASCADE_DAILY_LIMIT_USD   default 1.00 (test USDC): live runs, API requests, MCP and the daily job together
+//   CASCADE_DAILY_LIMIT_USD   default 1.50 (test USDC): live runs, API requests, MCP and the daily job together
 //   CASCADE_MCP_DAILY_USD     default 0.25: the most of it that MCP may use
 //   CASCADE_JOB_RESERVE_USD   kept back from everything else until the daily job has run; 0 keeps none. Unset, it is
 //                             what the map whose turn it is may need, from 0.40 to three quarters of the limit
@@ -11,9 +11,17 @@ import { readState, updateShared } from "./blob.js";
 import { latest, turnOrder } from "./store.js";
 import { INCIDENTS } from "./records.js";
 
-// Each reservation writes the count twice. Twelve a day keeps writes well inside Blob's free 2,000 a month.
-export const MAX_RESERVATIONS = 12;
+export const MAX_RESERVATIONS = 30;
 export const MCP_RESERVATIONS = 3;
+/** The most times a day one visitor may have their own situation asked about. A reused answer is not counted. */
+export const VISITOR_SITUATIONS = 3;
+// Blob's free plan allows 2,000 writes a month, and past it storage stops for 30 days. The daily job needs about 20 a
+// day, so everything else stops at 1,300 a month, counted as each request is set aside: 30 is for a busy day, not all.
+export const MONTH_WRITES = 1300;
+/** Writes one request may cause: the count twice, and what it saves. */
+export const WRITES = { other: 2, conditions: 3, situation: 4, map: 7 };
+/** The most the daily job takes, so that a higher daily limit is room for visitors and not more notice checks. */
+export const JOB_MOST = 1;
 /** The most one request to each of these may cost. */
 export const COST = { investigate: 0.05, footprint: 0.06, detonate: 0.05, situation: 0.04, situationDns: 0.06, conditions: 0.02 };
 const cents = (v) => Math.round(v * 10_000) / 10_000;
@@ -28,7 +36,7 @@ export function runEstimate(map) {
   return cents(Math.max(15, Math.ceil((calls || 27) * 1.5)) * PRICE_USD);
 }
 
-const blank = () => ({ usd: 0, runs: 0, mcp: { usd: 0, runs: 0 } });
+const blank = () => ({ usd: 0, runs: 0, writes: 0, mcp: { usd: 0, runs: 0 } });
 const RESET = "The count resets at 00:00 UTC.";
 
 // So that small spends cannot keep a large map waiting, the job's part covers the map whose turn it is.
@@ -45,8 +53,10 @@ export async function jobReserve(env = process.env) {
   return cents(Math.min(Math.max(0.4, turn.need), limit * 0.75));
 }
 
-function refusal(state, usd, env, share, job, reserve) {
+function refusal(state, usd, env, { share, job, reserve, visitor, writes }) {
   const limit = config(env).dailyLimitUsd;
+  if (visitor && (state.visitors?.[visitor] || 0) >= VISITOR_SITUATIONS) return `You have used your ${VISITOR_SITUATIONS} runs of your own situation for today. ${RESET}`;
+  if (!job && (state.before || 0) + (state.writes || 0) + writes > MONTH_WRITES) return "This month's paid requests have been used, which keeps storage inside its free plan. They start again on the 1st.";
   // Until the daily job has run, part of the money and one of the runs are kept for it.
   const held = job || state.job ? 0 : reserve;
   const kept = held ? `, and ${held.toFixed(2)} of it is kept for the daily job until it has run (05:00 UTC)` : "";
@@ -67,6 +77,15 @@ const NO_SAVE = "Paid requests are paused: today's spend could not be read or sa
 // Refusals that will not change soon are remembered, so repeated requests cost no storage operations.
 const refused = new Map();
 
+// Writes counted earlier this month: the last day that has a count carries the total up to it.
+async function monthBefore(day) {
+  for (let n = Number(day.slice(8)) - 1; n > 0; n--) {
+    const s = await readState(`cascade/spend/${day.slice(0, 8)}${String(n).padStart(2, "0")}.json`);
+    if (s) return (s.before || 0) + (s.writes || 0);
+  }
+  return 0;
+}
+
 // Applies `edit` to today's count. Returns a refusal, or null once the change is saved. With `dry`, only looks.
 async function change(day, env, edit, dry = false) {
   if (!env.BLOB_READ_WRITE_TOKEN) {
@@ -84,16 +103,16 @@ async function change(day, env, edit, dry = false) {
       return NO_SAVE;
     }
   }
-  const saved = await updateShared(name, edit, blank);
+  const saved = await updateShared(name, edit, async () => ({ ...blank(), before: await monthBefore(day) }));
   return saved === undefined ? NO_SAVE : saved;
 }
 
 const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // Sets money aside. With `upTo`, takes what is left, up to `usd`.
-async function claim(day, usd, env, { share, upTo = false, dry = false, job = false } = {}) {
+async function claim(day, usd, env, { share, upTo = false, dry = false, job = false, visitor = null, writes = WRITES.other } = {}) {
   const reserve = job ? 0 : await jobReserve(env);
-  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}`;
+  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}|${visitor || ""}|${writes}`;
   const hit = refused.get(key);
   if (hit && Date.now() < hit.until) return { message: hit.message };
   let granted = 0;
@@ -104,11 +123,13 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
       const left = cents(config(env).dailyLimitUsd - state.usd);
       granted = upTo ? Math.min(usd, left) : usd;
       // Less than a nickel is not worth a run.
-      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, share, job, reserve);
+      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, { share, job, reserve, visitor, writes });
       if (no) return no;
       state.usd = cents(state.usd + granted);
       state.runs++;
       if (job) state.job = true;
+      else state.writes = (state.writes || 0) + writes;
+      if (visitor) state.visitors = { ...state.visitors, [visitor]: (state.visitors?.[visitor] || 0) + 1 };
       if (share === "mcp") (state.mcp.usd = cents(state.mcp.usd + granted)), state.mcp.runs++;
       return null;
     },

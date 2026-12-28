@@ -35,7 +35,7 @@ export const updateShared = (name, edit, initial, attempts = 10) =>
       try {
         const before = await tagOf(name);
         const value = await readState(name);
-        const state = value ?? initial();
+        const state = value ?? (await initial());
         const refused = edit(state);
         if (refused) return refused;
         let etag = null;

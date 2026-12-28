@@ -65,7 +65,7 @@ export function config(env = process.env) {
     apiKey: /^(anjoman|tgk)_[A-Za-z0-9_-]{20,}$/.test(apiKey) ? apiKey : null,
     allowDirect: env.CASCADE_ALLOW_DIRECT !== "0",
     maxAskUsd: Number(env.CASCADE_MAX_ASK_USD || 0.05),
-    dailyLimitUsd: Number(env.CASCADE_DAILY_LIMIT_USD || 1),
+    dailyLimitUsd: Number(env.CASCADE_DAILY_LIMIT_USD || 1.5),
     // How requests made with an account key are spaced: one under Telegraph's limit, over a little more than its minute.
     perMinute: Number(env.TELEGRAPH_KEY_PER_MINUTE || KEY_LIMIT - 1),
     minuteMs: Number(env.TELEGRAPH_KEY_MINUTE_MS || 61_000),

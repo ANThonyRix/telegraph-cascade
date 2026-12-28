@@ -13,7 +13,7 @@ import { INCIDENTS } from "./_lib/records.js";
 import { send } from "./_lib/io.js";
 import { MINERS, GAPS } from "./_lib/capabilities.js";
 import { takeRun, liveLimits } from "./_lib/limits.js";
-import { runEstimate, whyNot, withBudget } from "./_lib/budget.js";
+import { WRITES, runEstimate, whyNot, withBudget } from "./_lib/budget.js";
 import { transport, paced } from "./_lib/telegraph.js";
 import { withRereads } from "./_lib/quotes.js";
 
@@ -140,13 +140,17 @@ async function stream(req, res, id) {
   }
   const seed = inc ? seedFor(inc) : seedFromCandidate(cand);
   try {
-    const done = await withBudget(cost, () =>
-      investigate(seed, {
-        previous: before,
-        // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
-        limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
-        onEvent: (e) => !closed && write(e.type, e),
-      }),
+    const done = await withBudget(
+      cost,
+      () =>
+        investigate(seed, {
+          previous: before,
+          // With an account key, requests are spaced to Telegraph's limit, so a large map takes minutes.
+          limits: { budgetMs: paced() ? 150_000 : 60_000, maxCalls: 90 },
+          onEvent: (e) => !closed && write(e.type, e),
+        }),
+      process.env,
+      { writes: WRITES.map },
     );
     if (!done.ran) {
       write("result", { graph: before, limited: done.message });
