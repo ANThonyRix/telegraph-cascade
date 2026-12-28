@@ -40,6 +40,22 @@ const gainedLine = (n) => {
 const place = (g, onPick) => (n) =>
   btn(`company ${n.standing === "possible" ? "maybe" : ""}`, `Open ${n.name}`, () => onPick(n.id), span("company-copy", el("strong", "", n.name), el("small", "", gainedLine(n) || relationOf(g, n)), n.standing === "possible" ? null : badge(n.status)), icon("right", 14));
 
+const ORDINALS = ["First", "Second", "Third", "Fourth"];
+/** "Second incident" for a date one of them began on, when the organisation reported more than one. */
+export const incidentOn = (meta, day) => {
+  const i = meta?.events?.length > 1 ? meta.events.findIndex((e) => e.at === day) : -1;
+  return i < 0 ? null : `${ORDINALS[i] || `Number ${i + 1}`} incident`;
+};
+/** When one organisation reported more than one incident, each is shown apart, with its own date and notice. */
+export function incidentsApart(g, meta) {
+  const events = meta?.events || [];
+  if (events.length < 2) return null;
+  return section(
+    `${inWords(events.length)} separate incidents`,
+    el("p", "muted", `${nameOf(g)} reported these one after the other. This map covers ${events.length === 2 ? "both" : "all of them"}.`),
+    ...events.map((e) => div("finding", div("row", el("strong", "", `${incidentOn(meta, e.at)}: ${e.title}`), el("time", "mono", date(e.at, true))), el("p", "", e.text), link(e.source.url, icon("external", 13), `${e.source.label}, ${date(e.source.at)}`))),
+  );
+}
 export function affectedHead(g, meta) {
   const hit = reached(g).length,
     maybe = possible(g).length;
@@ -93,12 +109,13 @@ const isWeekly = (m) => /(per|a|each|every) week|weekly/i.test(m.measure || "");
 const surest = (a, b) => (b.m.basis === "confirmed") - (a.m.basis === "confirmed") || (a.n.depth ?? 9) - (b.n.depth ?? 9) || b.m.high - a.m.high;
 export const weeklyLoss = (g) => amounts(g, -1).find(({ n, m }) => n.depth === 0 && isWeekly(m)) || null;
 
-export function moneyHead(g) {
+export function moneyHead(g, meta) {
   const [top] = amounts(g, -1).filter(({ m }) => !isWeekly(m)).sort(surest);
   if (!top) return head(`No one has published a loss for ${nameOf(g)} yet`, "Cascade shows an amount only when a source states it, so it does not guess one here.");
   const what = /sales/i.test(top.m.measure) ? "lost sales" : /earnings|ebit|profit/i.test(top.m.measure) ? "lost earnings" : "losses";
   const title = top.m.basis === "confirmed" ? `${top.n.name} has reported ${range(top.m)} in ${what}` : `${top.n.name} may have ${range(top.m)} in ${what}`;
-  return head(title, "These are the amounts that a company or a named analyst has published.");
+  const from = top.n.depth === 0 && meta?.events?.length > 1 && meta.events.find((e) => e.loss);
+  return head(title, "These are the amounts that a company or a named analyst has published.", from ? el("p", "muted", `The lost sales are from the ${incidentOn(meta, from.at).toLowerCase()} only, which began on ${date(from.at)}.`) : null);
 }
 function amountCard({ n, m }, onPick) {
   const e = m.evidence || {};

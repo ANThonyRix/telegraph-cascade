@@ -9,6 +9,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/cascade.js`, `api/_lib/entities.js` | Whole-word name matching, share codes checked, failed quote checks lower the finding |
 | `public/core.js`, `public/app.js`, `public/stage.js`, `public/styles.css` | Replay cut-off, live result kept on screen and named, run limit and kept-map notices, offline source pages shown as text |
 | `api/_lib/store.js`, `api/cascade.js`, `api/_lib/cycle.js`, `api/mcp.js`, `tools/bake_cascades.mjs` | Failed reads and failed runs replace nothing; live run caps; fewer storage reads |
+| `api/_lib/records.js`, `public/steps.js`, `public/app.js`, `public/data/cascade-seed.js`, `tools/rules.test.mjs`, `tools/e2e_verify.mjs` | Correction from onchaindc: Woolworths reported two incidents, on 4 and 8 December 2026. They are now shown apart, each with its own notice, and the lost sales are tied to the second only |
 | `api/investigate.js`, `api/_lib/telegraph.js`, `api/live-feed.js`, `api/market.js` | One table of sources; unavailable instead of stand-in values |
 | `api/_lib/capabilities.js`, `api/_lib/places.js`, `api/incidents.js`, `docs/QUICKSTART.md` | Old site links replaced |
 | `api/signals.js`, `api/_lib/signals.js`, `api/detonate.js`, `vercel.json` | Caching; the daily job does nothing without storage on Vercel |

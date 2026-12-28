@@ -6,7 +6,7 @@ import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, s
 import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
-import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
+import { STEPS, stepOf, inWords, head, nameOf, affectedHead, incidentOn, incidentsApart, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
@@ -514,7 +514,7 @@ function affectedBrief(g) {
     "row wrap",
     meta.status ? span(`status ${meta.status}`, el("i"), meta.status) : null,
     meta.severity ? chip(`${meta.severity} priority`, meta.severity) : null,
-    g.seed?.start || meta.reportedAt ? chip(`Reported ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
+    g.seed?.start || meta.reportedAt ? chip(`${meta.events?.length > 1 ? "First reported" : "Reported"} ${date(g.seed?.start || meta.reportedAt, true)}`) : null,
     g.generatedAt ? el("small", "muted map-age", updated(g.generatedAt)) : null,
   );
   const intro = affectedHead(g, meta);
@@ -522,6 +522,7 @@ function affectedBrief(g) {
   return div(
     "brief",
     intro,
+    incidentsApart(g, meta),
     ...affectedLists(g, (id) => select(id)),
     sinceLastVisit(g),
     details(
@@ -835,7 +836,7 @@ function replayBrief(g) {
     head(state.asOf ? `${nameOf(g)}, as known on ${date(state.asOf, true)}` : `Replay what happened at ${nameOf(g)}`, state.asOf ? "Only what was published by that day is shown. Drag the timeline under the map to move." : "Drag the timeline under the map to see what was known on each day."),
     div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
     noneAffected(s),
-    section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", x.delta), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
+    section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", [incidentOn(incidentMeta(g.incidentId), x.at), x.delta].filter(Boolean).join(": ")), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
     ledger.length
       ? section(
           `Regional forecast at ${date(lastIssue, true)}`,
@@ -1159,7 +1160,7 @@ function detonateBrief(g) {
 function moneyBrief(g) {
   return div(
     "brief",
-    moneyHead(g),
+    moneyHead(g, incidentMeta(g.incidentId)),
     ...amountCards(g, (id) => select(id)),
     moneyLedger(g, (id) => select(id)),
   );
