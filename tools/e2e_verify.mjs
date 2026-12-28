@@ -399,7 +399,7 @@ try {
         await page.getByLabel("Days you could carry on without it").fill("30");
         assert.match(await page.locator(".case-out").innerText(), /You carry on/);
         await page.getByLabel("What fails").selectOption("payments");
-        assert.match(await page.locator(".case-out").innerText(), /Starting baseline \(port wait\) from Countersign Maritime/);
+        assert.match(await page.locator(".case-out").innerText(), /Starting baseline \(port wait\) from a live reading/);
         await page.getByLabel("What fails").selectOption("fuel");
         assert.match(await page.locator(".case-out").innerText(), /Delay figure: not checked/);
         await page.locator('.stage .node[data-id="mine:fuel"]').waitFor({ state: "attached", timeout: 10000 });
@@ -503,6 +503,10 @@ try {
     await page.getByRole("button", { name: "See what could affect me" }).click();
     await page.waitForSelector(".brief.about", { timeout: 20000 });
     assert.equal(new URL(page.url()).pathname, "/footprint");
+    // The result says "AI services". Names and numbers are under "How this works" and "Calls", which start closed.
+    const said = await page.locator(".brief.about").innerText();
+    assert.match(said, /AI services/);
+    assert.doesNotMatch(said, /miner|#\d{4}/i);
     assert.deepEqual([sent.length, sent[0].text, sent[0].domain], [1, "I sell flowers in Geelong", undefined]);
     // Before there is an answer the map is Australia alone, examples only fill the box, and the form is in plain words.
     await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });

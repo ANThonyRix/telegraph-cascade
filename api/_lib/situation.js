@@ -332,6 +332,6 @@ export async function situation({ text, answers = [], domain = "", env = process
     dnsRoutes: domRes.routes,
     delays,
     calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call].filter(Boolean),
-    note: "The two miners answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.",
+    note: "The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.",
   };
 }

@@ -238,7 +238,7 @@ function relies(graph, contracts, l) {
 }
 
 const contractNote = (c) =>
-  `Published contracts and lists (from MONEY OWED, #${MINERS.contracts.id}) show who uses it. They are listed, and not counted as hit in any case.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is listed separately." : ""}${c.partial.map((p) => ` It gives ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
+  `Published contracts and lists show who uses it. They are listed, and not counted as hit in any case.${c.links.some((l) => l.unclear) ? " A tenant at a wharf the list says is not used for commercial shipping is listed separately." : ""}${c.partial.map((p) => ` It gives ${p.shown} of ${p.total} ${p.what}.`).join("")}`;
 
 // Loss of supply in a grid region. No public source lists who is supplied where, so the only dependants drawn are the
 // states the user says they operate in. Everyone else stays an open question, as for the Port of Melbourne.
@@ -558,7 +558,7 @@ async function portOutage(graph, t, { horizon, sc, lags, env, ask }) {
     );
   if (!seen.size && !tenants.length) {
     graph.openQuestions.push(
-      `Neither ${MINERS.port.slug} (#${MINERS.port.id}) nor ${MINERS.contracts.slug} (#${MINERS.contracts.id}) could say who relies on ${t.name}.`,
+      `No outside service could say who relies on ${t.name}.`,
     );
   }
 }

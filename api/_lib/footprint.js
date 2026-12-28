@@ -221,9 +221,9 @@ export async function domainExposure({ domain, cascades = loadCascades(), env = 
           checkedAt: read.checkedAt,
           callId: enrich.provenance.id,
           directStatement: ({ prov, cascade }) =>
-            `Public DNS or HTTP headers on ${clean} via Countersign Enrich (#6763) show ${prov.provider} (${prov.categories.join(", ")}), which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
+            `Public DNS or HTTP headers on ${clean} (read by a website check) show ${prov.provider} (${prov.categories.join(", ")}), which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
           sharedStatement: ({ prov, orgNode }) =>
-            `Public DNS or HTTP headers on ${clean} via Countersign Enrich (#6763) (${prov.categories.join(", ")}) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
+            `Public DNS or HTTP headers on ${clean} (${prov.categories.join(", ")}), read by a website check, and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
         }),
       );
     }
@@ -272,7 +272,7 @@ export async function domainExposure({ domain, cascades = loadCascades(), env = 
           crossCheck = {
             status: cmp.status,
             disagreed: cmp.disagreed,
-            result: cmp.result.replace(/Osuwon Footing \(#7039\)/g, "Countersign Enrich (#6763)").replace(/Footing \(#7039\)/g, "Countersign Enrich (#6763)"),
+            result: cmp.result.replace(/Osuwon Footing \(#7039\)/g, "the website check").replace(/Footing \(#7039\)/g, "the website check"),
           };
         }
         const byName = new Map(parsed.providers.map((provider) => [plain(provider), { provider }]));
@@ -285,9 +285,9 @@ export async function domainExposure({ domain, cascades = loadCascades(), env = 
             checkedAt,
             callId: dnsRes.provenance.id,
             directStatement: ({ prov, cascade }) =>
-              `Public DNS (NS) on ${clean} via SkyClaim DNS (#6769) shows ${prov.provider}, which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
+              `Public DNS (NS) on ${clean} (a DNS lookup) shows ${prov.provider}, which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
             sharedStatement: ({ prov, orgNode }) =>
-              `Public DNS (NS) on ${clean} via SkyClaim DNS (#6769) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
+              `Public DNS (NS) on ${clean} (a DNS lookup) and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
           }),
         );
       }
@@ -302,7 +302,7 @@ export async function domainExposure({ domain, cascades = loadCascades(), env = 
   const note = !anyChecked
     ? "Neither domain check answered just now, so public DNS and service exposure is not checked, not an all-clear."
     : providers.length
-      ? "Checked live via Countersign Enrich (#6763) and SkyClaim DNS (#6769). A shared provider is exposure to check, not evidence of a common attack."
+      ? "Checked live with two outside lookups. A shared provider is exposure to check, not evidence of a common attack."
       : "Checked live in public DNS. No tracked provider on Cascade's saved maps matched; that is not an all-clear.";
 
   return {
@@ -466,7 +466,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
           onlyDns: [],
           resolver: null,
           checkedAt: null,
-          result: `Not checked: SkyClaim DNS (#6769) lookup for ${self.domain} (${dnsRes.provenance?.error || "lookup failed"}).`,
+          result: `Not checked: the DNS lookup for ${self.domain} (${dnsRes.provenance?.error || "lookup failed"}).`,
           callId: dnsRes.provenance.id,
         };
       } else {
@@ -489,7 +489,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
         if (extraProviders.length) {
           self.providers = [...new Set([...(self.providers || []), ...extraProviders])];
           const byName = new Map(extraProviders.map((provider) => [plain(provider), { provider }]));
-          const noteDisagree = cmp.disagreed ? " (disagreeing with Osuwon Footing #7039; both kept for review)" : "";
+          const noteDisagree = cmp.disagreed ? " (disagreeing with the website check; both kept for review)" : "";
           routes.push(
             ...matchProviderRoutes({
               cascades,
@@ -499,9 +499,9 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
               checkedAt,
               callId: dnsRes.provenance.id,
               directStatement: ({ domain: d, prov, cascade }) =>
-                `Public DNS (NS) on ${d} via SkyClaim DNS (#6769)${noteDisagree} shows ${prov.provider}, which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
+                `Public DNS (NS) on ${d} (a DNS lookup)${noteDisagree} shows ${prov.provider}, which is the origin of the ${cascade.seed.name} cascade. A shared provider is exposure, not evidence of a common attack.`,
               sharedStatement: ({ prov, orgNode }) =>
-                `Public DNS (NS) on ${self.domain} via SkyClaim DNS (#6769)${noteDisagree} and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
+                `Public DNS (NS) on ${self.domain} (a DNS lookup)${noteDisagree} and ${orgNode.name} (${orgNode.depth === 0 ? "origin" : orgNode.standing === "possible" ? "possible exposure" : "step " + orgNode.depth}) both use ${prov.provider}. A shared provider is exposure, not evidence of a common attack.`,
             }),
           );
         }
@@ -522,7 +522,7 @@ export async function footprint({ orgName = "", domain = "", suppliers = [], cus
         onlyDns: [],
         resolver: null,
         checkedAt: null,
-        result: `Not checked: SkyClaim DNS (#6769) returned an unreadable answer for ${self.domain}.`,
+        result: `Not checked: the DNS lookup returned an unreadable answer for ${self.domain}.`,
         callId: dnsRes.provenance.id,
       };
     }

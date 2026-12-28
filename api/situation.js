@@ -72,6 +72,6 @@ async function handle(req, res) {
   const done = await asking.get(id);
   if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
   const { ok, ...rest } = done.value;
-  send(res, ok ? { ok, ...rest } : { ok, error: "Neither miner gave an answer that could be read. Try again in a minute.", ...rest }, ok ? 200 : 502);
+  send(res, ok ? { ok, ...rest } : { ok, error: "Neither AI service gave an answer that could be read. Try again in a minute.", ...rest }, ok ? 200 : 502);
 }
 export default (req, res) => withDeadline(38_000, () => handle(req, res));

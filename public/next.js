@@ -32,10 +32,10 @@ export function nextSteps(result) {
       const why = hit
         ? `${hit.name} was ${hit.standing === "origin" ? "where an incident on record began" : "affected by an incident on record"}, and you may rely on it.`
         : on.length
-          ? `By the miners' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
+          ? `By the AI services' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
           : n.agreed
-            ? "Both miners named it."
-            : `${n.said[0].miner} named it.`;
+            ? "Both AI services named it."
+            : "One AI service named it.";
       return { kind: n.kind, label: n.label, what: n.said[0].what, why, do: DO[n.kind], score: (hit ? 4 : 0) + Math.min(3, on.length) + (n.agreed ? 1.5 : 0) - i / 100 };
     })
     .sort((a, b) => b.score - a.score)

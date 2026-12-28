@@ -130,7 +130,7 @@ export function caseMap(result, a) {
     ],
     links: [
       ...(c.thing.back ? [] : [link(c.thing.kind, "you", `You rely on ${c.thing.said[0].what}`, hit ? {} : { status: "unknown", standing: "possible" })]),
-      ...c.also.flatMap((x) => [link(x.from, x.kind, `${x.miner}: relies on ${x.words}`), link(x.kind, "you", `You rely on ${x.label.toLowerCase()}`, hit ? {} : { status: "unknown", standing: "possible" })]),
+      ...c.also.flatMap((x) => [link(x.from, x.kind, `An AI service says it relies on ${x.words}`), link(x.kind, "you", `You rely on ${x.label.toLowerCase()}`, hit ? {} : { status: "unknown", standing: "possible" })]),
       ...rest.map((n) => link(n.kind, "you", `You rely on ${n.said[0].what}`, { status: "unknown", standing: "possible" })),
       ...c.notice.map((n) => link("you", n.kind, `${n.said[0].what} rely on you`)),
     ],
