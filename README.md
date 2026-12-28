@@ -5,7 +5,7 @@
 
 # Telegraph Cascade
 
-> **Community continuation.** This is a community continuation of zkasuran's Telegraph Cascade, restored on 27 December 2026 while the original is offline (its site, telegraph-cascade.vercel.app, and its repository, github.com/zkasuran/telegraph-cascade, no longer load). The design and the original code are zkasuran's, used under the Apache License 2.0. See [who built what](#who-built-what) and [what changed](#what-changed).
+> **Community continuation.** This is a community continuation of zkasuran's Telegraph Cascade, restored on 27 December 2026 when the original site and repository were offline. The [original site](https://telegraph-cascade.vercel.app) is back; the repository, github.com/zkasuran/telegraph-cascade, still does not load. The design and the original code are zkasuran's, used under the Apache License 2.0. See [who built what](#who-built-what) and [what changed](#what-changed).
 
 Follow an Australian cyber incident through every organisation, industry, region and market it reaches. Each step on the map carries its evidence, the question that found it and the Telegraph miner that answered.
 
@@ -172,7 +172,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 | NFT KING (nftkingiii) | The guided five-step design, the whole-world map, head office places and the phone menu names. Miner #7082 Hindcast, which settles the share price forecasts |
 | onchaindc | Miner #6272 `nightshift-netmonitor`; found that the job's flat price can exceed what is left of a limit, and rechecked the shared spending limit |
 | MONEY OWED | Miner #7116 `moneyowed-supplier-links`, asked for public contracts |
-| AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), currently offline. The share price is now read from Truvian's #7052; agreeing with ASX's quote is not counted as verification, because #7052 reads ASX's feed |
+| AsuraProof | The four miners the original also used (#6659, #6664, #6835, #7046), offline at the time of the restoration and answering again when checked on 28 December 2026. This app does not use them. The share price is now read from Truvian's #7052; agreeing with ASX's quote is not counted as verification, because #7052 reads ASX's feed |
 
 ## What changed
 
@@ -181,7 +181,7 @@ bash verify.sh               # unit, contract, evidence ledger and browser gates
 - A failed quote check lowers the finding and removes its amount.
 - A failed storage read never replaces the version list, and a failed or partial run never replaces a good map.
 - A live run stays on screen when it finishes, with every node named.
-- Sources that are down show as unavailable instead of an old or stand-in value. `txlens` replaces the offline second reader.
+- Sources that are down show as unavailable instead of an old or stand-in value. `txlens` replaces the second reader, which was offline at the restoration.
 - Daily and per-visitor limits on live runs, fewer storage reads, and more caching.
 - Links to the old site are replaced by one setting, `CASCADE_SITE_URL`.
 
