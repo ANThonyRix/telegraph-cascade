@@ -3,6 +3,8 @@
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
+import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { loadCascades } from "../api/_lib/detonate.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
@@ -14,6 +16,15 @@ const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}
 if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => r.text()).catch(() => {});
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
+// What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
+function situationReply({ text, answers }) {
+  const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
+  const read = readAnswer({ answer: JSON.stringify({ needs: [row("payments", "card payments", ["National Australia Bank"]), row("power", "lights and a sewing machine")], serves: [row("customers", "couples with a date set")] }) });
+  const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
+  const states = answers.map((a) => a.a);
+  const lines = combine(heard, loadCascades());
+  return { ok: true, about: text, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], calls: [], note: "" };
+}
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
   [360, 640, true],
@@ -282,6 +293,30 @@ try {
         assert.equal(await page.locator(".sim-banner:not([hidden])").count(), 0, "the real map comes back without the simulation label");
         // Footprint: a named supplier traces a route through a cascade.
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+        // Your own situation: plain words in, follow-up answered, and suggestions kept apart from what is on record.
+        const sent = [];
+        await page.route("**/api/situation", async (route) => {
+          sent.push(route.request().postDataJSON());
+          await route.fulfill({ json: situationReply(sent.at(-1)) });
+        });
+        await page.getByLabel("What you do").fill("I repair wedding dresses from home");
+        await page.getByRole("button", { name: "Show what I depend on" }).click();
+        await page.waitForSelector(".brief.about", { timeout: 20000 });
+        await page.waitForFunction(() => {
+          const top = document.querySelector(".brief.about h2").getBoundingClientRect().top;
+          return top >= 0 && top < innerHeight * 0.8;
+        }, null, { timeout: 5000 });
+        assert.match(await page.locator(".panel.right").innerText(), /I repair wedding dresses from home/);
+        assert.match(await page.locator(".panel.right").innerText(), /with no source/);
+        await page.getByRole("button", { name: "VIC", exact: true }).last().click();
+        await page.getByRole("button", { name: "Update with my answers" }).click();
+        await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });
+        assert.deepEqual(sent[1].answers, [{ q: "Which state or territory are you in?", a: "VIC" }]);
+        await page.locator(".brief.about .route.action", { hasText: "National Australia Bank" }).first().click();
+        await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
+        assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
+        await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+        await page.locator("details.known summary").click();
         await page.locator('input[aria-label="Suppliers and providers"]').fill("Inghams");
         await page.locator('input[aria-label="Suppliers and providers"]').dispatchEvent("change");
         await page.getByRole("button", { name: "Find my exposure" }).click();
@@ -351,6 +386,7 @@ try {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await page.goto(base + "/footprint", { waitUntil: "domcontentloaded" });
+    await page.locator("details.known summary").click();
     const box = page.locator('input[aria-label="Suppliers and providers"]');
     await box.fill("Inghams");
     await box.dispatchEvent("change");

@@ -13,7 +13,7 @@ export function regionPlace(region) {
 }
 
 // Where to draw "your sites": inside the state, because the service does not ask for addresses.
-const INSIDE = { NSW: [-32.2, 147.6], ACT: [-35.45, 149.0], VIC: [-36.9, 143.6], QLD: [-23.8, 148.2], SA: [-32.6, 138.9], TAS: [-41.9, 146.6] };
+const INSIDE = { NSW: [-32.2, 147.6], ACT: [-35.45, 149.0], VIC: [-36.9, 143.6], QLD: [-23.8, 148.2], SA: [-32.6, 138.9], TAS: [-41.9, 146.6], WA: [-29.5, 119.5], NT: [-19.5, 133.6] };
 export const statePlace = (state) => ({ city: null, country: "Australia", lat: INSIDE[state][0], lon: INSIDE[state][1], region: state, basis: "Drawn inside the state you selected. Your sites' actual locations are not known." });
 
 // A real, partial loss of supply, kept beside the simulation so that its scale can be compared.

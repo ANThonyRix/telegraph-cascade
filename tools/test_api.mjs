@@ -9,6 +9,7 @@ import cascadeHandler from "../api/cascade.js";
 import incidentsHandler from "../api/incidents.js";
 import detonateHandler from "../api/detonate.js";
 import footprintHandler from "../api/footprint.js";
+import situationHandler from "../api/situation.js";
 import mcpHandler from "../api/mcp.js";
 import webhooksHandler from "../api/webhooks.js";
 import { computeBrierMetrics } from "../api/_lib/cascade-data.js";
@@ -146,6 +147,8 @@ for (const bad of [{ backupHours: -1 }, { backupHours: "x" }, { states: "VIC" },
 // Footprint catalogue and input bounds
 const fp = await call(footprintHandler, { url: "/api/footprint" });
 assert.ok(fp.json.catalog.states.includes("QLD"));
+assert.equal((await call(situationHandler, { url: "/api/situation" })).json.ok, true);
+for (const body of ["[1,2", {}, { text: "hi" }, { text: 7 }, { text: "x".repeat(301) }]) assert.equal((await call(situationHandler, { method: "POST", body })).status, 400);
 const fpBad = await call(footprintHandler, { method: "POST", body: "[1,2" });
 assert.equal(fpBad.status, 400);
 // Offline, the grid endpoint is not called; the route must still answer, with the grid marked unknown.

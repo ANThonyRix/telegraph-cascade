@@ -1442,6 +1442,46 @@ pre {
 .route p {
   font-size: 13px;
 }
+.known {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.known[open] > * + * {
+  margin-top: 12px;
+}
+.about-words {
+  font-size: 15px;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+}
+.strand {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.strand .row {
+  justify-content: space-between;
+}
+.strand .chip.agreed {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.textlink {
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.said {
+  display: grid;
+  gap: 2px;
+}
+.said p {
+  font-size: 13.5px;
+}
+.said .behind {
+  font-size: 13px;
+}
 .grid-event {
   display: grid;
   gap: 4px;

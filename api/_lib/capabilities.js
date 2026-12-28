@@ -192,6 +192,34 @@ export const MINERS = {
     role: "Independent DNS-over-HTTPS record lookup (NS, MX, TXT, A) to cross-check Osuwon Footing (#7039) provider records",
     ttl: 3600,
   },
+  // Two general models from different builders, asked the same thing so that their answers can be compared. What they
+  // say is general knowledge without a source: it is shown as unchecked and never becomes a fact on an incident map.
+  general: {
+    id: "6274",
+    slug: "openai",
+    name: "Telegraph general model",
+    builder: "Telegraph",
+    docs: null,
+    intent: "CHAT_COMPLETION_GENERAL",
+    endpoint: "/chat",
+    method: "POST",
+    direct: "https://omni-chat.13.237.89.59.sslip.io/openai-miner/v1/chat/completions",
+    role: "What a person or business in a described situation relies on, and who relies on them",
+    ttl: 3600,
+  },
+  secondOpinion: {
+    id: "6861",
+    slug: "asuraproof-chat-engine",
+    name: "AsuraProof Chat Engine",
+    builder: "zkasuran",
+    docs: "https://github.com/zkasuran/telegraph-s2-part2",
+    intent: "CHAT_COMPLETION_GENERAL",
+    endpoint: "/chat-engine",
+    method: "GET",
+    direct: "https://asuraproof.vercel.app/chat-engine",
+    role: "A second, separate answer to the same question, to show where the two agree and differ",
+    ttl: 3600,
+  },
   // Not registered on Telegraph yet, so it has no miner id and is asked at its public endpoint, labelled as such.
   // When it is registered, set id, slug and intent here and remove `registered`; nothing else changes.
   grid: {
