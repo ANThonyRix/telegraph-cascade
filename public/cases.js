@@ -87,7 +87,6 @@ export function workOut(result, given, which = given.case) {
 }
 export const allCases = (result, a) => Object.keys(CASES).map((k) => workOut(result, a, k));
 
-const toward = (from, to) => Math.max(-4, Math.min(4, (to - from) / 2));
 /** The case as a map: what stopped, what stops with it, you, and who would notice. The rest of what you rely on is faint. */
 export function caseMap(result, a) {
   const c = workOut(result, a);
@@ -100,15 +99,14 @@ export function caseMap(result, a) {
   const rest = result.needs.filter((n) => !down.has(n.kind));
   const far = Math.max(0, ...c.also.map((x) => x.step));
   const place = result.place || null;
-  // Only the person has a place. What failed is drawn a little inland of them, and the rest around those two.
-  const beside = place?.lat != null ? { country: "Australia", lat: place.lat + toward(place.lat, -25), lon: place.lon + toward(place.lon, 133) } : null;
+  // Only the person has a place, and only when they gave one. Nothing modelled is given a made-up position.
   return {
     incidentId: "mine",
     origin: c.thing.kind,
     mine: true,
     seed: { name: c.thing.label },
     nodes: [
-      node(c.thing.kind, c.thing.label, 0, { place: beside }),
+      node(c.thing.kind, c.thing.label, 0),
       ...c.also.map((x) => node(x.kind, x.label, x.step)),
       { id: "you", name: "You", kind: "organisation", place, tags: ["you"], ...(hit ? { status: "simulated", depth: far + 1 } : faint) },
       ...rest.map((n) => node(n.kind, n.label, null, faint)),

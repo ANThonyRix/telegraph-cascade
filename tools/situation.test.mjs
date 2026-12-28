@@ -48,7 +48,7 @@ test("a named organisation gets the saved map's standing, and a link alone is ne
   assert.equal(by.supplies.record.length, 0);
   for (const n of needs.flatMap((x) => x.names)) for (const r of n.record) {
     const node = cascades.find((g) => g.incidentId === r.incidentId).nodes.find((x) => x.id === r.node);
-    assert.equal(r.standing, node.depth === 0 ? "origin" : node.standing === "possible" ? "possible" : "affected");
+    assert.equal(r.standing, node.depth === 0 ? "origin" : node.standing === "consequence" && node.depth > 0 ? "affected" : "possible");
     if (r.standing === "possible") assert.match(r.says, /no source says/);
   }
 });

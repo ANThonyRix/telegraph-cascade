@@ -60,3 +60,23 @@ test("every result names a node or hack that exists", () => {
 test("every example leads somewhere, whatever hack is open", () => {
   for (const { id } of incidents) for (const q of examples(incidents, id)) assert.ok(ask(q, id).length, q);
 });
+
+test("a first-person description becomes a personal check, even naming a known incident", () => {
+  for (const q of ["I run a bakery in Cairns", "I'm a florist supplying theatres", "We use couriers for our deliveries", "Our shop depends on card payments", "My cafe sells breakfast"]) {
+    const top = ask(q)[0];
+    assert.equal(top.route, "footprint", q);
+    assert.equal(top.label, "Check how this could affect me");
+    assert.equal(top.description, q);
+  }
+  // Naming a real incident inside a first-person sentence still lands on the personal check, not the incident page.
+  const named = ask("I bank with National Australia Bank for payroll")[0];
+  assert.equal(named.route, "footprint");
+  assert.equal(named.description, "I bank with National Australia Bank for payroll");
+});
+test("a normal informational question is never mistaken for a personal description", () => {
+  for (const q of ["what should I watch next after the bunnings hack", "who was affected by the woolworths hack?"]) {
+    const top = ask(q)[0];
+    assert.notEqual(top.route, "footprint", q);
+    assert.ok(!top.description, q);
+  }
+});

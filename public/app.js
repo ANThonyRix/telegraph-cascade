@@ -12,6 +12,8 @@ import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, mone
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
 import { nextSteps, tell, follow, watchWords } from "./next.js";
+import { ripplePanel, newRipple } from "./ripple-panel.js";
+import { rippleMap } from "./ripples.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
@@ -37,7 +39,7 @@ const state = {
   maxDepth: null,
   playing: null,
   detonate: { target: null, hours: 168, scenario: "baseline", result: null, day: null, targets: null, contract: "", backup: "" },
-  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", answers: {}, result: null, error: null, busy: false, run: 0 } },
+  footprint: { input: normaliseProfile(getStorage("cascade-footprint-v3", {})), result: null, route: null, about: { text: "", answers: {}, result: null, error: null, busy: false, run: 0, ripple: null } },
   live: { running: false, events: [], source: null },
   step: "live",
   mapOptions: false,
@@ -290,19 +292,24 @@ function mapUi() {
     b.setAttribute("aria-label", d.aria);
     return b;
   });
-  const options = details(
-    "Map options",
-    div("tool-group", layout, layerBtn("infrastructure", "Online services", "cloud")),
-    possible.length ? div("tool-group", exposure) : null,
-    div("depth-line", el("small", "", "Steps from the hack"), div("tool-group depth-group", ...depthBtns)),
-  );
-  options.className = "legend map-options";
-  options.open = state.mapOptions;
-  options.ontoggle = () => (state.mapOptions = options.open);
-  options.querySelector("summary").replaceChildren(icon("filter", 14), span("", "Map options"));
+  // A modelled map has no geography: its layout is fixed and the saved-map options do not apply.
+  const options = mine()
+    ? null
+    : details(
+        "Map options",
+        div("tool-group", layout, layerBtn("infrastructure", "Online services", "cloud")),
+        possible.length ? div("tool-group", exposure) : null,
+        div("depth-line", el("small", "", "Steps from the hack"), div("tool-group depth-group", ...depthBtns)),
+      );
+  if (options) {
+    options.className = "legend map-options";
+    options.open = state.mapOptions;
+    options.ontoggle = () => (state.mapOptions = options.open);
+    options.querySelector("summary").replaceChildren(icon("filter", 14), span("", "Map options"));
+  }
   ui.replaceChildren(
     div("tool-group", btn("tool icon-only", "Zoom in", () => stage.zoom(1.5), icon("plus", 16)), btn("tool icon-only", "Zoom out", () => stage.zoom(1 / 1.5), icon("minus", 16)), btn("tool icon-only", "Show the whole cascade", () => stage.fitAll(), icon("reset", 16))),
-    options,
+    ...(options ? [options] : []),
     legend(),
   );
 }
@@ -355,11 +362,14 @@ const incidentMeta = (id) => seed.incidents.find((i) => i.id === id) || state.in
 // ---------- painting ----------
 // The Simulate step keeps the real map until a simulation has been run.
 const simulating = () => state.route === "detonate" && !!state.detonate.result;
-// A case worked out for your own situation takes the map while it is open.
-const mine = () => (state.route === "footprint" && state.footprint.about.result && state.footprint.about.cases) || null;
+// A case worked out for your own situation, or a modelled switch between providers, takes the map while it is open.
+const mine = () => (state.route === "footprint" && state.footprint.about.result && (state.footprint.about.cases || state.footprint.about.ripple?.model)) || null;
 function current() {
   if (simulating()) return state.detonate.result;
-  if (mine()) return caseMap(state.footprint.about.result, mine());
+  if (mine()) {
+    const a = state.footprint.about;
+    return a.cases ? caseMap(a.result, a.cases) : rippleMap(a.result, a.ripple.route, a.ripple.g, a.ripple.inputs, a.ripple.days[a.ripple.case]);
+  }
   let g = state.cascade;
   if (!g) return null;
   if (state.asOf) g = projectAsOf(g, state.asOf);
@@ -385,7 +395,8 @@ function paint({ fit = true, reveal = true, redraw = false } = {}) {
   if (g) {
     // The map a live run produced names every node, until another incident or view is opened.
     stage.setLayer("names", !simulating() && !mine() && !state.asOf && state.live.named === state.incidentId);
-    stage.render(g, { simulation: simulating() || !!mine(), fitView: fit, reveal, redraw });
+    // A modelled map is cheap to rebuild and its labels carry the figures, so it redraws on every change.
+    stage.render(g, { simulation: simulating() || !!mine(), fitView: fit, reveal, redraw: redraw || !!g.mine });
     stage.setRegions(regionsFor(g));
     stage.setRegions(simulating() ? g.regions || [] : [], "simulated");
     applyDim(g);
@@ -423,6 +434,8 @@ function depthAllowed(g, keep) {
   return allow;
 }
 function applyDim(g) {
+  // A modelled map keeps every node lit: saved-map dim rules do not apply to it.
+  if (mine()) return stage.dim(null);
   let keep = null;
   if (state.route === "money") {
     keep = new Set(g.nodes.filter((n) => n.depth === 0 || n.kind === "market" || (n.money || []).length || (n.tags || []).includes("possible beneficiary")).map((n) => n.id));
@@ -532,6 +545,68 @@ function renderRight() {
 }
 let shownNow = "";
 
+// Handlers behind the "Could this reach you?" section on your own situation. All ripple state lives in
+// state.footprint.about.ripple, in memory only; picking a route loads the saved incident through the cache.
+function rippleCtx() {
+  const a = state.footprint.about;
+  const close = () => {
+    a.ripple = null;
+    stage.select(null);
+    paint();
+    renderRight();
+  };
+  const pick = async (route, model) => {
+    a.cases = null;
+    a.ripple = newRipple(route);
+    const rip = a.ripple;
+    state.footprint.route = null;
+    stage.select(null);
+    renderRight();
+    try {
+      // The path view opens only once the map it walks is in hand; the what-if model follows after.
+      rip.g = route.incidentId === state.incidentId && state.cascade ? state.cascade : await loadCascade(route.incidentId);
+    } catch {
+      toast(`The saved map for ${route.origin || "that incident"} could not be loaded.`);
+      if (a.ripple === rip && state.route === "footprint") close();
+      return;
+    }
+    if (a.ripple !== rip || state.route !== "footprint") return;
+    rip.model = model;
+    paint();
+    renderRight();
+  };
+  return {
+    incidentId: state.incidentId,
+    ripple: a.ripple,
+    missed: a.result?.coverage?.missed || 0,
+    incomplete: !!a.result?.coverage?.incomplete,
+    pick: (route) => pick(route, false),
+    model: (route) => pick(route, true),
+    async viewMap(route) {
+      const at = $("#scroll").scrollTop;
+      const r = a.result;
+      state.footprint.route = { incidentId: route.incidentId, via: route.node, viaName: route.name, route: "suggested", place: r.place, statement: `Possible connection via ${route.name}; not verified` };
+      a.ripple = null;
+      a.cases = null;
+      if (route.incidentId !== state.incidentId) await openIncident(route.incidentId);
+      paint();
+      renderRight();
+      stage.select("you");
+      $("#scroll").scrollTop = at;
+    },
+    showPath() {
+      if (!a.ripple) return;
+      a.ripple.model = false;
+      paint();
+      renderRight();
+    },
+    changed() {
+      paint({ fit: false });
+    },
+    close,
+  };
+}
+
 function affectedBrief(g) {
   const meta = incidentMeta(g.incidentId) || {};
   const s = g.stats || cascadeStats(g);
@@ -548,6 +623,12 @@ function affectedBrief(g) {
   return div(
     "brief",
     intro,
+    btn("btn outline", "How could this affect me?", async () => {
+      // The note lands on the your-situation step with the incident still in view.
+      state.footprint.context = { id: g.incidentId, name: nameOf(g) };
+      await go("footprint");
+      left.querySelector("textarea")?.focus();
+    }, icon("target", 15), "How could this affect me?"),
     ...affectedLists(g, (id) => select(id)),
     sinceLastVisit(g),
     details(
@@ -1292,7 +1373,7 @@ function footprintForm() {
   known.classList.add("known");
   // Someone who filled this in before finds it open.
   known.open = !!(state.footprint.result || f.domain || f.suppliers.length || f.customers.length);
-  left.replaceChildren(head("What does your day depend on?", "Say what you do, in your own words. Cascade works out what you rely on, who relies on you, and what has already happened to any of them."), ...aboutForm(), known);
+  left.replaceChildren(head("What does your day depend on?", "Say what you do, in your own words. Cascade works out what you rely on, who relies on you, and what has already happened to any of them."), state.footprint.context ? el("p", "muted", `You came here from the ${state.footprint.context.name} incident.`) : null, ...aboutForm(), known);
 }
 
 // ---------- your own situation ----------
@@ -1316,8 +1397,16 @@ function aboutForm() {
   };
   return [
     el("label", "field", span("", "What do you do?"), box),
+    div(
+      "chips",
+      ...["I run a pottery studio in Hobart", "I deliver meals to care homes in Perth"].map((x) => btn("chip", x, () => {
+        a.text = x;
+        box.value = x;
+        box.focus();
+      }, `Try: ${x}`)),
+    ),
     btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
-    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Each run costs this site up to 0.03 test USDC. You pay nothing."),
+    el("small", "muted", "Your words go to two outside services. Only include public business names, not private details. You pay nothing: up to 0.03 test USDC for this check, plus up to 0.02 for local conditions, paid by the site."),
   ];
 }
 async function runAbout() {
@@ -1326,6 +1415,7 @@ async function runAbout() {
   a.busy = true;
   a.error = null;
   a.cases = null;
+  a.ripple = null;
   state.footprint.route = null;
   if (state.selected) select(null);
   paint({ fit: false });
@@ -1356,6 +1446,7 @@ function aboutBrief() {
   const onMap = async (x, need, name) => {
     const at = $("#scroll").scrollTop;
     a.cases = null;
+    a.ripple = null;
     state.footprint.route = { incidentId: x.incidentId, via: x.node, viaName: name, route: "suggested", place: r.place, statement: saidBy(name) ? `You named ${name}` : `A miner suggested that you may rely on ${name} for ${need.said[0].what}. Nobody has checked it` };
     if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);
     paint();
@@ -1407,6 +1498,7 @@ function aboutBrief() {
   return div(
     "brief about",
     div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), r.answers.length ? el("p", "muted", r.answers.map((x) => x.a).join(" · ")) : null),
+    ripplePanel(r, rippleCtx()),
     a.cases ? caseSection(r) : null,
     r.ask.length ? askMore(r) : null,
     section(
@@ -1433,7 +1525,8 @@ const nearbyNow = new Map();
 function watchCard(r) {
   const state = r.states[0];
   if (!state) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
-  const said = [r.about, ...r.answers.map((x) => x.a)].join(" ");
+  // Only the town (if one was named) goes in the local-conditions request, never the personal description.
+  const said = r.town || "";
   const key = `${state} ${said}`;
   const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
   if (!nearbyNow.has(key))
@@ -1476,6 +1569,7 @@ function whatIf(need) {
 function openCase(kind) {
   const a = state.footprint.about;
   // Figures already typed stay when another thing is tried.
+  a.ripple = null;
   a.cases = { ...(a.cases || a.lastCases || startCase(kind)), thing: kind };
   a.lastCases = a.cases;
   state.footprint.route = null;
@@ -1613,7 +1707,7 @@ function askMore(r) {
 async function runFootprint() {
   const f = state.footprint.input;
   // The panel shows one result at a time: the last one asked for.
-  Object.assign(state.footprint.about, { result: null, error: null, busy: false, run: state.footprint.about.run + 1 });
+  Object.assign(state.footprint.about, { result: null, error: null, busy: false, run: state.footprint.about.run + 1, ripple: null });
   right.replaceChildren(div("loading", span("spinner"), el("p", "muted", "Tracing routes through every cascade…")));
   sheet.open("half");
   try {
@@ -1801,9 +1895,17 @@ function palette() {
   const incidents = state.index?.incidents || [];
   // Every saved map is read, so a company in a hack that is not open can be found too.
   const maps = new Map(g && !mine() ? [[g.incidentId, g]] : []);
-  const open = ({ route, id, node }) => async () => {
+  const open = ({ route, id, node, description }) => async () => {
+    // A personal description fills the situation form fresh: old answers, results and models would not fit it.
+    if (description && description !== state.footprint.about.text) {
+      const f = state.footprint, a = f.about;
+      Object.assign(a, { text: description, answers: {}, result: null, busy: false, error: null, cases: null, lastCases: null, ripple: null, run: a.run + 1 });
+      f.route = null;
+      f.result = null;
+    }
     await go(route, { id });
     if (node) select(node);
+    if (description) $('[aria-label="What you do"]')?.focus(); // words stay editable; nothing is sent yet
   };
   const fill = (q) => () => {
     input.value = q;
@@ -1900,6 +2002,8 @@ document.addEventListener("click", (e) => closePopups(e.target), true);
 // ---------- boot ----------
 async function openIncident(id) {
   state.incidentId = id;
+  // The "you came from this incident" note belongs to that incident only.
+  if (state.footprint.context && state.footprint.context.id !== id) state.footprint.context = null;
   state.cascade = null;
   renderRight();
   try {
@@ -1921,6 +2025,11 @@ async function boot({ keepCascade = false } = {}) {
     history.replaceState(null, "", `/affected${location.search}`);
   }
   if (state.route !== "replay") state.asOf = null;
+  // Coming back to the own-situation page must not resurrect a stale model or a context from another incident.
+  if (state.route !== "footprint" && state.footprint.about) {
+    state.footprint.about.ripple = null;
+    state.footprint.context = null;
+  }
   if (stepOf(state.route) >= 0) state.step = state.route;
   updateRail();
   renderFoot();

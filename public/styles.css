@@ -688,6 +688,29 @@ svg .link.possible.possible .flow {
 .link.dim {
   opacity: 0.08 !important;
 }
+.link .arrowhead {
+  fill: var(--c);
+  stroke: none;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.link.k-demand .arrowhead {
+  fill: var(--gain);
+}
+.link.k-infrastructure .arrowhead {
+  fill: #5e8aa0;
+  opacity: 0.5;
+}
+.link.s-simulated .arrowhead {
+  fill: var(--simulated);
+}
+.link.s-unknown .arrowhead {
+  fill: #6b7f90;
+  opacity: 0.5;
+}
+.basemap.no-geo {
+  display: none;
+}
 .layer-money .link:not(.k-demand):not(.k-effect) {
   opacity: 0.3;
 }
@@ -1254,6 +1277,10 @@ blockquote {
 .chain-step > span:nth-child(2) {
   display: grid;
   gap: 3px;
+  min-width: 0;
+}
+.chain-step > details {
+  grid-column: 1 / -1;
 }
 .chain-step .badge {
   justify-self: start;
@@ -1507,13 +1534,14 @@ pre {
 }
 .case-table {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 .case-table > div {
   display: grid;
   align-content: start;
   gap: 2px;
+  overflow-wrap: anywhere;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1524,7 +1552,7 @@ pre {
 }
 .trio {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 .trio label {

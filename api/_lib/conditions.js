@@ -87,10 +87,15 @@ export async function addConditions(graph, env = process.env, options = {}, now 
 // The places a person can be shown the risk for: a town they named, or else their state's capital. The list is fixed, so
 // the number of paid calls is too.
 const TOWNS = { NSW: ["Sydney", "Newcastle", "Wollongong", "Dubbo"], VIC: ["Melbourne", "Geelong", "Ballarat", "Bendigo"], QLD: ["Brisbane", "Cairns", "Townsville", "Gold Coast", "Toowoomba"], WA: ["Perth", "Bunbury", "Albany", "Kalgoorlie"], SA: ["Adelaide", "Mount Gambier"], TAS: ["Hobart", "Launceston"], ACT: ["Canberra"], NT: ["Darwin", "Alice Springs"] };
+/** The town a person named, if it is one of the fixed places conditions are kept for. */
+export function townIn(state, text = "") {
+  if (!Object.hasOwn(TOWNS, state)) return null;
+  return TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text)) || null;
+}
 /** The storm risk, and the grid price where there is one, for a person in `state`. `text` is what they wrote. */
 export async function nearby(state, text = "", env = process.env, options = {}, now = Date.now()) {
   if (!Object.hasOwn(TOWNS, state)) return null;
-  const named = TOWNS[state].find((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
+  const named = townIn(state, text);
   const city = named || TOWNS[state][0];
   const region = GRID_REGIONS[state] || null;
   // A capital shares the answers kept for its grid region, so a simulation and a visitor do not both pay.

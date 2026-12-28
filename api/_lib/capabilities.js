@@ -6,6 +6,7 @@
 // miner's quote, URL and publication date, and anything a miner reports as unknown stays unknown.
 
 import { hasName } from "./entities.js";
+import { spendingAmount } from "../../public/core.js";
 
 export const MINERS = {
   dependencies: {
@@ -500,7 +501,7 @@ export function readSpending(data) {
       estimatedBy: x.estimated_by || null,
       topic: x.topic || null,
       evidence: evidence({ quote: x.quote, url: x.url, publisher: x.publisher, publishedAt: x.published, sourceType: x.source_type }),
-      amount: amountOf(x.quote),
+      amount: spendingAmount(x.measure, x.quote, amountOf(x.quote)),
     }));
   return {
     status: data.status,

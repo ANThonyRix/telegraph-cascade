@@ -100,7 +100,7 @@ export function seedFor(incident) {
   };
 }
 
-export const DEFAULT_LIMITS = { maxCalls: 90, maxDepth: 6, concurrency: 5, budgetMs: 70_000, placeLookups: 24 };
+export const DEFAULT_LIMITS = { maxCalls: 90, maxDepth: null, concurrency: 5, budgetMs: 70_000, placeLookups: 24 };
 // The shared-infrastructure pass runs after the question queue drains. Its calls and a few seconds are held back, so a
 // long chain of filings checks defers its own questions instead of crowding out the providers layer.
 const INFRA_CALLS = 2;
@@ -567,13 +567,15 @@ export class Investigation {
         });
     }
     await Promise.all(fresh.map((n) => this.place(n.id, n.name, { lei: n.lei })));
-    const linked = d.nodes.filter((n) => n.id !== this.origin).map((n) => this.nodes.get(n.id)).filter(Boolean);
+    // Who is genuinely connected to the origin, and at which hop: names in a disconnected path are not followed.
+    const depths = recomputeDepths([...this.nodes.values()].map((n) => ({ ...n, depth: n.id === this.origin ? 0 : 99 })), [...this.links.values()].filter((l) => l.kind !== "infrastructure"));
+    const linked = d.nodes.filter((n) => n.id !== this.origin && depths.has(n.id)).map((n) => this.nodes.get(n.id)).filter(Boolean);
     for (const n of linked) {
-      const depth = this.depthOf(n.id);
+      const depth = depths.get(n.id);
       const asx = listed(n.name);
       if (asx) this.node({ id: n.id, ticker: n.ticker || asx.code, industry: asx.industry, marketCap: asx.cap });
       // A name ASX's directory does not hold has no ASX notices, so nothing is paid to ask for them.
-      if (depth <= 3 && this.directory(n.name))
+      if (this.directory(n.name) && (this.limits.maxDepth == null || depth <= this.limits.maxDepth))
         this.question({
           capability: "disclosures",
           text: `Has ${n.name} told the ASX anything since ${this.seed.start}?`,
@@ -584,18 +586,19 @@ export class Investigation {
           reason: `${n.name} is linked to ${this.seed.display} by a documented relationship.`,
         });
     }
-    // Osuwon follows at most three steps. Continue from the far end of each chain.
-    for (const f of d.frontier.filter((x) => x.order >= 3)) {
+    // The provider follows at most the requested window of steps. Continue from the far end of each chain, only from
+    // names this answer genuinely connected to the origin.
+    for (const f of d.frontier.filter((x) => x.order >= q.payload.depth)) {
       const id = keyOf(f.name);
-      if (this.depthOf(id) < this.limits.maxDepth)
+      if (id !== this.origin && depths.has(id) && (this.limits.maxDepth == null || depths.get(id) < this.limits.maxDepth))
         this.question({
           capability: "dependencies",
           text: `Which organisations does ${f.name} buy from or supply?`,
-          payload: { organisation: f.name, depth: 3 },
+          payload: { organisation: f.name, depth: q.payload.depth },
           about: id,
-          depth: this.depthOf(id),
+          depth: depths.get(id),
           parent: q.id,
-          reason: `${f.name} is three documented steps from ${this.seed.display}. Check for further links.`,
+          reason: `At the edge of the returned links from ${q.payload.organisation}. Check for further links.`,
         });
     }
     return { answer: `${d.links.length} documented links, ${fresh.length} new organisations` };
@@ -853,7 +856,10 @@ export class Investigation {
         callId: r.provenance.id,
         verification: { method: "Checked record quoted by the spending miner", result: row.evidence.publisher || "Quoted source" },
       });
-      if (row.amount)
+      // A "part of" component (e.g. one division's share of a group loss) is kept as a finding with its own quote but
+      // never added to the node's money, where it would be counted on top of the total it belongs to.
+      const component = /\bpart of\b/i.test(row.measure || "");
+      if (row.amount && !component)
         this.node({
           id,
           money: [
@@ -869,7 +875,7 @@ export class Investigation {
             },
           ],
         });
-      else if (isOrigin) this.node({ id, money: [{ low: null, high: null, sign: -1, measure: row.measure, basis: row.basis, estimatedBy: row.estimatedBy, publishedAt: row.evidence.publishedAt, evidence: row.evidence, findingId: f.id }] });
+      else if (isOrigin && !component) this.node({ id, money: [{ low: null, high: null, sign: -1, measure: row.measure, basis: row.basis, estimatedBy: row.estimatedBy, publishedAt: row.evidence.publishedAt, evidence: row.evidence, findingId: f.id }] });
       if (row.evidence.url && row.evidence.quote && !/bleepingcomputer|abc\.net/i.test(""))
         this.question({
           capability: "extraction",
@@ -1025,7 +1031,7 @@ export class Investigation {
       });
     }
     const cur = this.nodes.get(q.about);
-    if (cur && !isOrigin && cur.ticker && this.depthOf(cur.id) <= 4)
+    if (cur && !isOrigin && cur.ticker && (this.limits.maxDepth == null || this.depthOf(cur.id) < this.limits.maxDepth))
       this.marketQuestions(cur.id, cur.ticker, cur.name, this.depthOf(cur.id), `${cur.name} is listed (${cur.ticker}). Measure the investor reaction.`);
     return { answer: `${d.filings.length} announcements, ${hits.length} to read` };
   }
@@ -1137,7 +1143,7 @@ export class Investigation {
       await this.place(id, name, { hint: "AU" });
       if (!this.nodes.get(id).ticker && n.code) this.node({ id, ticker: n.code });
       this.followAffected(id, name, q, `${name} disclosed an effect. Who relies on ${name} in turn?`);
-      if (this.depthOf(id) <= 4) this.marketQuestions(id, n.code, name, this.depthOf(id), `${name} disclosed an effect. Measure the investor reaction.`);
+      if (this.limits.maxDepth == null || this.depthOf(id) < this.limits.maxDepth) this.marketQuestions(id, n.code, name, this.depthOf(id), `${name} disclosed an effect. Measure the investor reaction.`);
     }
     // Consequences the company itself names travel one step further. Once a notice names the origin, read all of it.
     const whole = kept ? [...new Set([...sentences, ...kept.extra])] : relevantSentences(text, [""], 80);
@@ -1209,7 +1215,7 @@ export class Investigation {
   // An organisation shown to be affected becomes a new starting point: who depends on it?
   followAffected(id, name, q, reason) {
     const depth = this.depthOf(id);
-    if (depth >= this.limits.maxDepth) return;
+    if (this.limits.maxDepth != null && depth >= this.limits.maxDepth) return;
     this.question({
       capability: "dependencies",
       text: `Which organisations does ${name} buy from or supply?`,

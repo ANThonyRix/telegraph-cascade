@@ -184,4 +184,22 @@ export function arc(a, b, seed = 0, bend = 0.18) {
     cy = (y1 + y2) / 2 + (dx / d) * s;
   return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
 }
+// The point at t along that same arc, and the tangent angle in degrees: mid-arc arrowheads line up with the curve.
+export function arcPoint(a, b, seed = 0, bend = 0.18, t = 0.5) {
+  const [x1, y1] = a,
+    [x2, y2] = b;
+  const dx = x2 - x1,
+    dy = y2 - y1;
+  const d = Math.hypot(dx, dy);
+  if (!d) return { x: x1, y: y1, angle: 0 };
+  const s = (seed % 2 ? 1 : -1) * Math.min(Math.max(90, d * 0.12), d * bend);
+  const cx = (x1 + x2) / 2 - (dy / d) * s,
+    cy = (y1 + y2) / 2 + (dx / d) * s;
+  const u = 1 - t;
+  const x = u * u * x1 + 2 * u * t * cx + t * t * x2;
+  const y = u * u * y1 + 2 * u * t * cy + t * t * y2;
+  const tx = 2 * u * (cx - x1) + 2 * t * (x2 - cx);
+  const ty = 2 * u * (cy - y1) + 2 * t * (y2 - cy);
+  return { x, y, angle: (Math.atan2(ty, tx) * 180) / Math.PI };
+}
 export { hash };

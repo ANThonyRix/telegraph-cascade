@@ -325,6 +325,22 @@ try {
           sent.push(route.request().postDataJSON());
           await route.fulfill({ json: situationReply(sent.at(-1)) });
         });
+        // From an incident's brief to the form, and a first-person search fills it — all without sending anything.
+        await page.goto(`${base}/affected?id=au-auspost-edi`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".brief", { timeout: 20000 });
+        await page.getByRole("button", { name: "How could this affect me?" }).click();
+        const aboutBox = page.locator('textarea[aria-label="What you do"]');
+        await aboutBox.waitFor({ state: "visible", timeout: 20000 });
+        assert.ok(await aboutBox.evaluate((e) => document.activeElement === e), "the textarea is focused");
+        assert.equal(sent.length, 0, "navigating sent nothing");
+        if (mobile) await page.locator("#menu-btn").click();
+        await page.locator("#search-btn").click();
+        await page.locator("#palette input").fill("I deliver medical supplies in Brisbane");
+        await page.locator(".pal-item").first().click();
+        await aboutBox.waitFor({ state: "visible", timeout: 20000 });
+        assert.equal(await aboutBox.inputValue(), "I deliver medical supplies in Brisbane");
+        assert.equal(sent.length, 0, "searching and opening a result sent nothing");
+        await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
         await page.getByLabel("What you do").fill("I repair wedding dresses from home");
         await page.getByRole("button", { name: "Show what I depend on" }).click();
         await page.waitForSelector(".brief.about", { timeout: 20000 });
@@ -361,9 +377,60 @@ try {
         assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations.filter((v) => ["serious", "critical"].includes(v.impact)).map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))])), [], "the case form is accessible");
         await page.getByRole("button", { name: "Back to the incident map" }).click();
         assert.equal(await page.locator(".sim-banner:not([hidden]), .stage .node[data-id^='mine:']:not(.leaving)").count(), 0, "the real map comes back");
-        await page.locator(".brief.about .route.action", { hasText: "National Australia Bank" }).first().click();
+        // The old record card's button label is aria-only: find it by the section it sits in and the name it shows.
+        const recordCard = page
+          .locator('.brief.about section:has-text("What has happened") .route.action, .brief.about section:has-text("Linked to an incident") .route.action', { hasText: "National Australia Bank" })
+          .first();
+        await recordCard.click();
         await page.locator('.stage .node[data-id="you"]').waitFor({ state: "attached", timeout: 20000 });
         assert.match(await page.locator('.stage .node[data-id="you"]').getAttribute("aria-label"), /Possible exposure/);
+        // A named route shows the recorded path and the dated origin evidence, apart from the what-if. The card
+        // may be inside the collapsed "named on other incidents" disclosure.
+        const otherInc = page.locator('.brief.about details', { hasText: "named on other incidents" });
+        if (await otherInc.count() && (await otherInc.first().getAttribute("open")) === null) {
+          await otherInc.locator("summary").first().click();
+        }
+        await page.locator('.brief.about section:has-text("Could this reach you?") .route.action', { hasText: "National Australia Bank" }).first().click();
+        await page.locator(".brief.about .chain-step").first().waitFor({ timeout: 20000 });
+        assert.match(await page.locator(".brief.about").innerText(), /What was reported/);
+        // Each link's provenance opens without pushing the panel sideways (none exist on an origin-only path).
+        const why = page.locator('.brief.about .chain-step details summary', { hasText: "Why this link?" }).first();
+        if (await why.count()) {
+          await why.click();
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "'Why this link?' opens without horizontal overflow");
+        }
+        await page.getByRole("button", { name: "Back to all routes" }).click();
+        // A demand-switch what-if of the person's own: figures change the modelled map, and ask the miners nothing.
+        await page.locator('.brief.about select[aria-label="A need you rely on"]').selectOption({ index: 0 });
+        await page.getByRole("button", { name: "Model a switch" }).click();
+        // The three editable durations start filled from the case: best, baseline, worst.
+        assert.deepEqual(await page.locator(".brief.about .trio input").evaluateAll((xs) => xs.map((x) => x.value)), ["1", "3", "14"]);
+        await page.getByLabel("Provider's normal units per day").fill("80");
+        await page.getByLabel("Provider's daily capacity").fill("100");
+        await page.getByLabel("Extra diverted units per day").fill("35");
+        assert.match(await page.locator(".case-out").innerText(), /45/);
+        // Editing a duration reruns the same estimate: zero days means nothing queues.
+        await page.getByLabel("Baseline, days").fill("0");
+        assert.match(await page.locator(".case-out").innerText(), /covered/i);
+        await page.getByLabel("Baseline, days").fill("3");
+        assert.match(await page.locator(".case-out").innerText(), /45/);
+        await page.locator('.stage .node[data-id="rip:queue"]:not(.leaving)').waitFor({ state: "attached", timeout: 10000 });
+        assert.match(await page.locator(".sim-banner").innerText(), /connections, not locations/i);
+        assert.equal(await page.locator(".stage .basemap.no-geo").count(), 1, "the basemap hides while a model is shown");
+        assert.ok((await page.locator(".stage .link .arrowhead").count()) > 0, "modelled links carry arrowheads");
+        const sentBefore = sent.length;
+        // The optional surcharge pair gives the possible extra bill in plain dollars.
+        await page.locator('.brief.about details summary', { hasText: "Your own units" }).click();
+        await page.getByLabel("Your units per day").fill("8");
+        await page.getByLabel("Extra dollars per one of yours").fill("0.50");
+        assert.match(await page.locator(".case-out").innerText(), /A\$12/);
+        await page.getByLabel("Extra diverted units per day").fill("10");
+        await page.waitForFunction(() => !document.querySelector('.stage .node[data-id="rip:queue"]:not(.leaving)'), null, { timeout: 10000 });
+        assert.equal(sent.length, sentBefore, "changing assumptions asks the miners nothing");
+        assert.match(await page.locator(".case-out").innerText(), /covered/i);
+        await page.getByRole("button", { name: /incident map/ }).last().click();
+        assert.equal(await page.locator(".stage .basemap.no-geo").count(), 0, "the basemap returns with the real map");
+        assert.equal(await page.locator('.stage .node[data-id^="rip:"]:not(.leaving)').count(), 0, "the real map comes back");
         await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
         await page.locator("details.known summary").click();
         await page.locator('input[aria-label="Suppliers and providers"]').fill("Inghams");
