@@ -21,19 +21,21 @@ const bare = (id, name) => ({
 });
 const PPS = "au-pps-2026-12-24";
 const AFG = "au-afg-2026-12-23";
+const NAB = "au-nab-settlement";
+const BUNNINGS = "au-bunnings-trade";
 
 test("every link carries its quote, a dated official page and who published it", () => {
   for (const [id, m] of Object.entries(data.maps))
     for (const l of m.links) {
       assert.ok(l.quote.length > 20 && l.publisher && l.relation && l.note, `${id}: ${l.name}`);
-      assert.match(l.url, /^https:\/\/(announcements\.asx\.com\.au|afgonline\.com\.au|afghomeloans\.com\.au)\//);
+      assert.match(l.url, /^https:\/\/(announcements\.asx\.com\.au|afgonline\.com\.au|afghomeloans\.com\.au|www\.nab\.com\.au|www\.mrisoftware\.com|www\.uber\.com|galaxy\.maropost\.com|www\.myob\.com)\//);
       assert.match(l.publishedAt, /^\d{4}-\d{2}-\d{2}$/);
       assert.ok(["supplier", "customer"].includes(l.role));
     }
 });
 
 test("they are possible exposure: none is affected, given an order or counted in a loss", () => {
-  for (const id of [PPS, AFG]) {
+  for (const id of [PPS, AFG, NAB, BUNNINGS]) {
     const g = withCompanyLinks(bare(id, "Origin"));
     const others = g.nodes.filter((n) => n.depth !== 0);
     assert.equal(others.length, data.maps[id].links.length);
@@ -59,6 +61,27 @@ test("AFG: a loan or an insurance product is not shown as exposure, and the NAB 
   const names = data.maps[AFG].links.map((l) => l.name);
   assert.equal(names[0], "Brokers outside AFG");
   for (const n of ["National Australia Bank", "ANZ", "AIA", "Allianz"]) assert.ok(!names.includes(n), n);
+});
+
+test("NAB and Bunnings: only those that rely on what was hit, and each says no source reports an effect", async () => {
+  const names = (id) => data.maps[id].links.map((l) => l.name);
+  assert.deepEqual(names(NAB), ["Urbanise", "MRI Software", "NSW Government"]);
+  assert.deepEqual(names(BUNNINGS), ["Uber", "Maropost", "MYOB"]);
+  for (const id of [NAB, BUNNINGS]) for (const l of data.maps[id].links) assert.match(l.note, /[Nn]o source says/);
+  // Bunnings named the systems that were accessed, and PowerPass is not among them.
+  assert.match(data.maps[BUNNINGS].links.find((l) => l.name === "MYOB").note, /has not named PowerPass/);
+  for (const id of [NAB, BUNNINGS]) {
+    const g = await latest(id);
+    assert.equal(g.questions.find((q) => q.id === "q-documents").text, data.maps[id].question);
+    for (const n of names(id)) assert.equal(g.nodes.find((x) => x.name === n)?.standing, "possible", n);
+  }
+});
+
+test("a page that breaks off with an ellipsis was read in part, so its missing words are not called absent", async () => {
+  const { judge, NOT_FOUND, UNREADABLE } = await import("../api/_lib/quotes.js");
+  const page = "Words from the opening of a help article. ".repeat(8);
+  assert.equal(judge({ text: page + "If you do not already have a…" }, "orders downloaded to Neto").result, UNREADABLE);
+  assert.equal(judge({ text: page }, "orders downloaded to Neto").result, NOT_FOUND);
 });
 
 test("adding twice changes nothing, other maps are untouched, and a link already found is kept", () => {

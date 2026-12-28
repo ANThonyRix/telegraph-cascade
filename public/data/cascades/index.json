@@ -113,9 +113,9 @@
    "version": "eb1f310f1600",
    "generatedAt": "2026-12-24T11:41:39.054Z",
    "stats": {
-    "nodes": 14,
-    "links": 17,
-    "organisations": 7,
+    "nodes": 17,
+    "links": 20,
+    "organisations": 10,
     "sectors": 0,
     "providers": 6,
     "depth": 0,
@@ -123,11 +123,11 @@
     "estimated": 0,
     "stated": 0,
     "reported": 0,
-    "documented": 6,
+    "documented": 9,
     "observed": 7,
     "simulated": 0,
     "quantified": 0,
-    "findings": 43,
+    "findings": 46,
     "regions": [
      "ACT",
      "NSW",
@@ -137,13 +137,13 @@
     "countries": 4,
     "calls": 26,
     "telegraphCalls": 0,
-    "questions": 33,
+    "questions": 34,
     "openQuestions": 6,
     "deferred": 0,
     "verifiedQuotes": 0,
     "affected": 0,
-    "possible": 6,
-    "priceCrossChecks": 1
+    "possible": 9,
+    "priceCrossChecks": 0
    }
   },
   {
@@ -189,9 +189,9 @@
    "version": "40b3cbefc08d",
    "generatedAt": "2026-12-26T20:37:58.076Z",
    "stats": {
-    "nodes": 18,
-    "links": 24,
-    "organisations": 8,
+    "nodes": 21,
+    "links": 27,
+    "organisations": 11,
     "sectors": 0,
     "providers": 7,
     "depth": 0,
@@ -199,11 +199,11 @@
     "estimated": 0,
     "stated": 0,
     "reported": 0,
-    "documented": 7,
+    "documented": 10,
     "observed": 10,
     "simulated": 0,
     "quantified": 0,
-    "findings": 47,
+    "findings": 50,
     "regions": [
      "NSW",
      "VIC"
@@ -212,13 +212,13 @@
     "countries": 2,
     "calls": 20,
     "telegraphCalls": 0,
-    "questions": 30,
+    "questions": 31,
     "openQuestions": 9,
     "deferred": 0,
     "verifiedQuotes": 0,
     "affected": 0,
-    "possible": 7,
-    "priceCrossChecks": 2
+    "possible": 10,
+    "priceCrossChecks": 0
    }
   },
   {

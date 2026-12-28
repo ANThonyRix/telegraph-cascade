@@ -234,6 +234,33 @@
    "why": "Neither reader could extract this page",
    "by": "zk-docgraph",
    "at": "2026-12-28T09:04:49.114Z"
+  },
+  "https://www.uber.com/au/en/newsroom/bunningsdirect/|for parcel sized orders placed on the bunnings website from eligible stores": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:27:00.637Z"
+  },
+  "https://www.myob.com/au/resources/post/how-smart-tradies-are-slashing-admin-time|when you make a purchase at bunnings using powerpass your invoice info will flow straight into myob": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:27:00.642Z"
+  },
+  "https://announcements.asx.com.au/asxpdf/20260826/pdf/0737r7s17m9z8x.pdf|integrates the urbanise strata platform with nab s banking and payments infrastructure": {
+   "result": "re-read and matched",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:27:02.972Z"
+  },
+  "https://www.mrisoftware.com/au/news/mri-property-tree-latest-feature-updates/|transaction files retrieved from nab now include account balance information": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:27:00.642Z"
+  },
+  "https://www.nab.com.au/news/business-banking/nsw-government-puts-trust-in-nab-to-transform-banking-and-payments|all nsw government agencies across the state will be able to access simple secure and cost effective core banking solutions through nab s transactional banking services": {
+   "result": "re-read and matched",
+   "at": "2026-12-28T09:27:00.642Z"
+  },
+  "https://galaxy.maropost.com/s/article/Bunnings-Marketplace|bunnings marketplace sales orders downloaded to neto are processed the same as other sales orders": {
+   "result": "page not readable",
+   "why": "The reader got no usable text",
+   "by": "zk-docgraph",
+   "at": "2026-12-28T09:27:49.181Z"
   }
  }
 }

@@ -379,6 +379,21 @@
   "resolvedAt": "2026-12-24",
   "confidence": "reviewed"
  },
+ "mri software": {
+  "name": "MRI Software",
+  "qid": "Q6717496",
+  "label": "MRI Software",
+  "description": "US provider of real estate software",
+  "city": "Cleveland",
+  "country": "United States",
+  "countryId": "Q30",
+  "lat": 41.4992,
+  "lon": -81.6947,
+  "website": "http://www.mrisoftware.com",
+  "source": "https://www.wikidata.org/wiki/Q6717496",
+  "resolvedAt": "2026-12-28",
+  "confidence": "reviewed"
+ },
  "nab": {
   "name": "NAB",
   "qid": "Q1430985",
@@ -409,6 +424,21 @@
   "confidence": "reviewed"
  },
  "national emergency management agency": null,
+ "nsw government": {
+  "name": "NSW Government",
+  "qid": "Q3112564",
+  "label": "Government of New South Wales",
+  "description": "State government of New South Wales, Australia",
+  "city": "Sydney",
+  "country": "Australia",
+  "countryId": "Q408",
+  "lat": -33.8678,
+  "lon": 151.21,
+  "website": "https://www.nsw.gov.au/",
+  "source": "https://www.wikidata.org/wiki/Q3112564",
+  "resolvedAt": "2026-12-28",
+  "confidence": "reviewed"
+ },
  "pine labs": {
   "name": "Pine Labs",
   "qid": "Q85793348",
@@ -494,6 +524,21 @@
   "website": "https://www.telstra.com.au",
   "source": "https://www.wikidata.org/wiki/Q721162",
   "resolvedAt": "2026-12-24",
+  "confidence": "reviewed"
+ },
+ "uber": {
+  "name": "Uber",
+  "qid": "Q780442",
+  "label": "Uber",
+  "description": "peer-to-peer ridesharing, food delivery, and transportation network company headquartered in San Francisco, California",
+  "city": "San Francisco",
+  "country": "United States",
+  "countryId": "Q30",
+  "lat": 37.775,
+  "lon": -122.4194,
+  "website": "https://www.uber.com/",
+  "source": "https://www.wikidata.org/wiki/Q780442",
+  "resolvedAt": "2026-12-28",
   "confidence": "reviewed"
  },
  "unisys": {

@@ -1,5 +1,5 @@
 {
- "note": "Suppliers and customers that the organisation itself names in its own published documents. Each quote was copied from the document and checked against it word for word on checkedAt. They show a relationship, never an effect.",
+ "note": "Suppliers and customers that the organisation, or the supplier or customer itself, names in its own published documents. Each quote was copied from the document and checked against it word for word on checkedAt. They show a relationship, never an effect.",
  "checkedAt": "2026-12-28",
  "maps": {
   "au-pps-2026-12-24": {
@@ -136,6 +136,79 @@
      "url": "https://afgonline.com.au/afg-adds-rac-finance-to-commercial-lending-panel/",
      "publishedAt": "2026-11-27",
      "publisher": "AFG"
+    }
+   ]
+  },
+  "au-nab-settlement": {
+   "question": "Which organisations say they rely on National Australia Bank's banking and payments?",
+   "reason": "No provider holds these links yet, so they were read from what the companies themselves publish.",
+   "links": [
+    {
+     "name": "Urbanise",
+     "role": "customer",
+     "relation": "Urbanise connects its strata software to NAB's banking and payments",
+     "note": "A pilot with its first customers began in July 2026. No source says this incident reached it.",
+     "quote": "integrates the Urbanise Strata platform with NAB's banking and payments infrastructure",
+     "url": "https://announcements.asx.com.au/asxpdf/20260826/pdf/0737r7s17m9z8x.pdf",
+     "page": 3,
+     "publishedAt": "2026-08-26",
+     "publisher": "Urbanise"
+    },
+    {
+     "name": "MRI Software",
+     "role": "customer",
+     "relation": "MRI Software collects bank files from NAB for property managers",
+     "note": "Its Property Tree software uses them to match payments. No source says this incident reached it.",
+     "quote": "Transaction files retrieved from NAB now include account balance information",
+     "url": "https://www.mrisoftware.com/au/news/mri-property-tree-latest-feature-updates/",
+     "publishedAt": "2026-06-11",
+     "publisher": "MRI Software"
+    },
+    {
+     "name": "NSW Government",
+     "role": "customer",
+     "relation": "The NSW Government uses NAB for banking and payments",
+     "note": "NAB is one of several banks it uses, and the agreement covers banking in general. No source says this incident reached it.",
+     "quote": "all NSW Government agencies across the state will be able to access simple, secure and cost-effective core banking solutions through NAB’s transactional banking services",
+     "url": "https://www.nab.com.au/news/business-banking/nsw-government-puts-trust-in-nab-to-transform-banking-and-payments",
+     "publishedAt": "2025-02-14",
+     "publisher": "NAB"
+    }
+   ]
+  },
+  "au-bunnings-trade": {
+   "question": "Which organisations say they handle Bunnings orders or purchase records?",
+   "reason": "No provider holds these links yet, so they were read from what the companies themselves publish.",
+   "links": [
+    {
+     "name": "Uber",
+     "role": "supplier",
+     "relation": "Uber delivers parcels ordered on the Bunnings website",
+     "note": "Bunnings says customer and order information was accessed. It does not name Uber, and no source says this incident reached it.",
+     "quote": "for parcel-sized orders placed on the Bunnings website from eligible stores",
+     "url": "https://www.uber.com/au/en/newsroom/bunningsdirect/",
+     "publishedAt": "2024-12-19",
+     "publisher": "Uber"
+    },
+    {
+     "name": "Maropost",
+     "role": "customer",
+     "relation": "Maropost's Neto software brings Bunnings Marketplace orders to sellers",
+     "note": "Bunnings says the systems that process Marketplace orders were accessed. No source says Maropost or its sellers were.",
+     "quote": "Bunnings Marketplace sales orders downloaded to Neto are processed the same as other sales orders.",
+     "url": "https://galaxy.maropost.com/s/article/Bunnings-Marketplace",
+     "publishedAt": "2024-02-20",
+     "publisher": "Maropost"
+    },
+    {
+     "name": "MYOB",
+     "role": "customer",
+     "relation": "MYOB receives invoices for PowerPass purchases at Bunnings",
+     "note": "Bunnings has not named PowerPass as a system that was accessed. No source says this incident reached it.",
+     "quote": "When you make a purchase at Bunnings using PowerPass, your invoice info will flow straight into MYOB",
+     "url": "https://www.myob.com/au/resources/post/how-smart-tradies-are-slashing-admin-time",
+     "publishedAt": "2025-10-07",
+     "publisher": "MYOB"
     }
    ]
   }
