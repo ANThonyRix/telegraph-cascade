@@ -20,6 +20,41 @@ const enc = new TextEncoder();
 const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const fromHex = (s) => Uint8Array.from(Buffer.from(String(s).replace(/^0x/, ""), "hex"));
 
+// Telegraph lets one account key make 30 requests a minute and refuses the rest with 429, uncharged (its API key guide,
+// read 28 December 2026). A daily job on 28 December 2026 sent them all at once: the first 30 were answered.
+const KEY_LIMIT = 30;
+const MIN_CALL_MS = 3_000; // time a request still needs once it is sent
+const MAX_IDLE_WAIT_MS = 20_000; // the longest wait where the caller set no deadline
+const openings = new Map(); // key -> times requests were or will be sent
+
+/** Waits for the key's next opening. False, without waiting, when none comes before `until`. */
+async function opening(c, until) {
+  const now = Date.now();
+  const times = (openings.get(c.apiKey) || []).filter((t) => now - t < c.minuteMs);
+  openings.set(c.apiKey, times);
+  const at = times.length < c.perMinute ? now : times[times.length - c.perMinute] + c.minuteMs;
+  if (at > now && at > (until === Infinity ? now + MAX_IDLE_WAIT_MS : until - MIN_CALL_MS)) return false;
+  times.push(at);
+  times.sort((a, b) => a - b);
+  if (at > now) await new Promise((done) => setTimeout(done, at - now));
+  return true;
+}
+// Telegraph said the minute is used up, by this server or another: nothing more is sent until it has passed.
+function minuteUsed(c) {
+  const now = Date.now();
+  openings.set(c.apiKey, Array(c.perMinute).fill(now));
+}
+
+/** Whether requests are spaced, so that a run needs minutes rather than seconds. */
+export const paced = (env = process.env) => transport(env) === "telegraph-key";
+
+// Says who turned a request down.
+const fromTelegraph = (status, body) => {
+  const said = String(body?.message || body?.reason || body?.error || "").slice(0, 240);
+  const who = [401, 402, 403, 429].includes(status) ? "Refused by Telegraph" : "Telegraph could not answer";
+  return `${who} (HTTP ${status})${said ? `: ${said}` : ""}`;
+};
+
 export function config(env = process.env) {
   const key = String(env.TELEGRAPH_PRIVATE_KEY || "").trim();
   const apiKey = String(env.TELEGRAPH_API_KEY || "").trim();
@@ -31,6 +66,9 @@ export function config(env = process.env) {
     allowDirect: env.CASCADE_ALLOW_DIRECT !== "0",
     maxAskUsd: Number(env.CASCADE_MAX_ASK_USD || 0.05),
     dailyLimitUsd: Number(env.CASCADE_DAILY_LIMIT_USD || 1),
+    // How requests made with an account key are spaced: one under Telegraph's limit, over a little more than its minute.
+    perMinute: Number(env.TELEGRAPH_KEY_PER_MINUTE || KEY_LIMIT - 1),
+    minuteMs: Number(env.TELEGRAPH_KEY_MINUTE_MS || 61_000),
   };
 }
 
@@ -257,9 +295,9 @@ async function viaEscrow(c, miner, request, timeout, sent) {
     const challenge = escrowChallenge(res.headers, await readBody(res, 64_000));
     if (!challenge) return { status: 402, ok: false, error: "No escrow payment offered by the node", path };
     if (challenge.priceUsd > c.maxAskUsd)
-      return { status: 402, ok: false, error: `Miner price $${challenge.priceUsd} exceeds CASCADE_MAX_ASK_USD`, path };
+      return { status: 402, ok: false, error: `Refused by our budget: miner price $${challenge.priceUsd} exceeds CASCADE_MAX_ASK_USD`, path };
     const refused = charge(challenge.priceUsd, c);
-    if (refused) return { status: 429, ok: false, error: refused, path };
+    if (refused) return { status: 429, ok: false, error: `Refused by our budget: ${refused}`, path };
     paid = challenge.priceUsd;
     sent.paid = true;
     res = await send({ "X-PAYMENT": escrowHeader(challenge, c.privateKey) });
@@ -277,38 +315,40 @@ async function viaEscrow(c, miner, request, timeout, sent) {
     path,
     // A request the node did not serve is not billed.
     authorisedUsd: res.ok ? paid : null,
-    error: res.ok ? null : String(body?.reason || body?.error || body?.message || `HTTP ${res.status}`).slice(0, 300),
+    error: res.ok ? null : fromTelegraph(res.status, body),
   };
 }
 
-async function viaKey(c, miner, request, timeout, sent, listed) {
+async function viaKey(c, miner, request, timeout, sent, listed, until) {
   const path = `/engine/ask/${encodeURIComponent(miner.id)}`;
   // The key path has no price challenge, so the listed price is checked here, before anything is sent.
   if (listed > c.maxAskUsd)
-    return { status: 402, ok: false, error: `Miner price $${listed} exceeds CASCADE_MAX_ASK_USD`, path };
+    return { status: 402, ok: false, error: `Refused by our budget: miner price $${listed} exceeds CASCADE_MAX_ASK_USD`, path };
   const price = listed ?? c.maxAskUsd;
-  const refused = charge(price, c);
-  if (refused) return { status: 429, ok: false, error: refused, path };
-  sent.paid = true;
-  const res = await fetch(c.api + path, {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(timeout),
-    headers: { authorization: `Bearer ${c.apiKey}`, "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(request),
-  });
-  const body = await readBody(res);
-  const answer = engineAnswer(body);
-  // A failed request is not charged. A successful one is counted at what it cost, or else at what was reserved.
-  adjust((res.ok ? answer.costUsd ?? price : answer.costUsd ?? 0) - price);
-  return {
-    reached: true,
-    status: res.status,
-    ok: res.ok,
-    answer,
-    path,
-    error: res.ok ? null : String(body?.message || body?.error || `HTTP ${res.status}`).slice(0, 300),
-  };
+  let turnedAway = null;
+  for (let go = 0; go < 2; go++) {
+    if (!(await opening(c, until)))
+      return turnedAway ?? { status: 429, ok: false, error: `Not sent: Telegraph allows a key ${KEY_LIMIT} requests a minute and none was free in the time this run had`, path };
+    const refused = charge(price, c);
+    if (refused) return turnedAway ?? { status: 429, ok: false, error: `Refused by our budget: ${refused}`, path };
+    sent.paid = true;
+    const res = await fetch(c.api + path, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(timeout, until - Date.now())))),
+      headers: { authorization: `Bearer ${c.apiKey}`, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(request),
+    });
+    const body = await readBody(res);
+    const answer = engineAnswer(body);
+    // A failed request is not charged. A successful one is counted at what it cost, or else at what was reserved.
+    adjust((res.ok ? answer.costUsd ?? price : answer.costUsd ?? 0) - price);
+    const result = { reached: true, status: res.status, ok: res.ok, answer, path, error: res.ok ? null : fromTelegraph(res.status, body) };
+    if (res.status !== 429) return result;
+    turnedAway = result;
+    minuteUsed(c);
+  }
+  return turnedAway;
 }
 
 const redact = (payload) =>
@@ -352,7 +392,7 @@ export async function ask(miner, payload, { question = "", timeout = 25_000, dea
     used = mode;
     result = undefined;
     if (mode === "none") result = { ok: false, status: 0, error: miner.id ? "Telegraph credentials are not configured" : "Not registered on Telegraph, and direct requests are off" };
-    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait, sent, reg.priceUsd);
+    else if (mode === "telegraph-key") result = await viaKey(c, miner, request, wait, sent, reg.priceUsd, until);
     else if (mode === "telegraph-escrow") result = await viaEscrow(c, miner, request, wait, sent);
     // A miner that the node cannot route yet (pending validation) is asked at its registered endpoint, labelled as such.
     if (result && !result.ok && mode.startsWith("telegraph") && reg.routable === false && c.allowDirect) {

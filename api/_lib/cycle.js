@@ -8,7 +8,7 @@ import { discoverIncidents, seedFromCandidate } from "./discover.js";
 import { save, candidates, saveCandidates, latest, turnOrder, saveTurn } from "./store.js";
 import { INCIDENTS } from "./records.js";
 import { isMaterial } from "../../public/core.js";
-import { allowanceLeft } from "./telegraph.js";
+import { allowanceLeft, paced } from "./telegraph.js";
 import { runEstimate } from "./budget.js";
 
 // Headline topics and up to six ASX lookups.
@@ -16,6 +16,12 @@ const DISCOVERY_USD = 0.1;
 
 export async function runCycle({ maxCascades = 2, env = process.env, transport = fetch, now = Date.now() } = {}) {
   const started = Date.now();
+  // With an account key requests are spaced to Telegraph's limit, so a map takes minutes. The times keep the whole
+  // job, notice checks included, inside the function's 300 seconds.
+  const slow = paced(env);
+  const mapMs = slow ? 150_000 : 35_000;
+  const lastStartMs = slow ? 130_000 : 70_000;
+  const mapsEndMs = slow ? 220_000 : 105_000;
   const log = [];
   // The map that has waited longest goes first; discovery does not eat into what it may need.
   const order = await turnOrder(INCIDENTS.map((i) => i.id));
@@ -41,7 +47,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
   const changes = [];
   let tracked = 0;
   for (const seed of fresh ? [...queue, seedFromCandidate(fresh)] : queue) {
-    if (Date.now() - started > 70_000) break;
+    if (Date.now() - started > lastStartMs) break;
     const isFresh = fresh && seed.id === fresh.id;
     if (!isFresh && tracked >= maxCascades) continue;
     const need = runEstimate(await latest(seed.id));
@@ -54,7 +60,7 @@ export async function runCycle({ maxCascades = 2, env = process.env, transport =
       tracked++;
       await saveTurn(seed.id, new Date(now).toISOString()).catch((e) => log.push({ step: "turn", id: seed.id, error: String(e.message || e) }));
     }
-    const graph = await investigate(seed, { limits: { budgetMs: 35_000, maxCalls: 90 }, env });
+    const graph = await investigate(seed, { limits: { budgetMs: Math.min(mapMs, mapsEndMs - (Date.now() - started)), maxCalls: 90 }, env });
     const { change, entry, kept } = await save(graph);
     if (kept) {
       log.push({ step: "kept", id: seed.id, reason: kept.reason, calls: graph.stats.calls });

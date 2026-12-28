@@ -81,6 +81,8 @@ export function extendLedger(ledger, checks) {
   }
   return updated;
 }
+// Stored before failures were marked: both readers unavailable.
+const unchecked = (e) => Boolean(e.failed) || Boolean(e.consensus?.providers?.length && e.consensus.providers.every((p) => p.status === "Source unavailable"));
 export function mergeEvents(old, reports) {
   const next = [];
   for (const r of reports) {
@@ -88,6 +90,8 @@ export function mergeEvents(old, reports) {
     const version = digest([id, r.evaluation.result, r.summary, r.followUp?.summary, r.evaluation.regions]);
     const previous = old.find((e) => e.id === id);
     if (previous?.version === version) continue;
+    // A check that could not be made never replaces a reading that was.
+    if (r.failed && previous && !unchecked(previous)) continue;
     next.push({ ...r, id, version, at: r.executedAt, previous: previous?.summary ?? null });
   }
   return next;
@@ -119,9 +123,13 @@ export async function deliver(events, env = process.env, transport = fetch) {
 export async function monitor() {
   if (!enabled()) throw Error("Link private storage before scheduling.");
   const { etag, ...history } = await readHistory(true);
+  let indexError = null;
   const pages = await read(index)
     .then(discover)
-    .catch(() => null);
+    .catch((e) => {
+      indexError = `Page unreadable: the publisher refused or failed the direct read (${String(e?.message || e).slice(0, 120)})`;
+      return null;
+    });
   const first = INCIDENTS[0];
   const extra = (pages || []).filter((p) => !first.sources.some((s) => s.url === p.url));
   // Each case takes up to four paid calls. When they do not all fit, the day decides where to start.
@@ -140,6 +148,7 @@ export async function monitor() {
     ledger,
     lastRun: new Date().toISOString(),
     indexRead: pages !== null,
+    ...(indexError ? { indexError } : {}),
     checked: reports.length,
   };
   const body = JSON.stringify(next);
@@ -152,11 +161,15 @@ export async function monitor() {
     abortSignal: AbortSignal.timeout(12000),
   });
   shared = { at: 0, value: null };
+  const unmade = reports.filter((r) => r.failed);
+  if (unmade.length) console.warn(`${unmade.length} of ${reports.length} notice checks could not be made. First: ${unmade[0].failed}`);
   return {
     checked: reports.length,
+    failed: unmade.length,
     changes: changes.length,
     matched: reports.filter((r) => r.evaluation.match).length,
-    webhook: await deliver(changes),
+    // A failed check is kept as a note of why, and is not sent out as a change in what was published.
+    webhook: await deliver(changes.filter((c) => !c.failed)),
     lastRun: next.lastRun,
   };
 }
@@ -180,6 +193,7 @@ export async function feed(offset = 0, withEpoch = true) {
     lastRun: data.lastRun,
     checked: data.checked,
     indexRead: data.indexRead,
+    indexError: data.indexError || null,
     regional,
     events,
     nextOffset: offset + events.length < data.events.length ? offset + events.length : null,

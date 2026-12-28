@@ -38,6 +38,8 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `tools/telegraph.test.mjs` | Spending caps and no second paid request, tested with fake keys |
 | `api/_lib/capabilities.js`, `api/_lib/footprint.js`, `api/_lib/telegraph.js`, `tools/grid.test.mjs` | A malformed grid answer leaves that region unknown, keeps the other routes and is not cached (Chrysolite) |
 | `api/_lib/telegraph.js`, `tools/telegraph.test.mjs`, `tools/footprint.test.mjs` | With an account key, each call sets aside the miner's current listed price, not a flat 0.01, then is corrected to its cost; a price above the per-call maximum is refused before sending, and an unreadable one reserves that maximum. The flat figure was found by onchaindc |
+| `api/_lib/telegraph.js`, `api/_lib/cycle.js`, `api/cascade.js`, `api/signals.js`, `tools/telegraph.test.mjs` | Requests made with an account key stay under Telegraph's 30 a minute, a refused one is sent again after the minute, and map runs have the time this takes |
+| `api/_lib/signals.js`, `api/investigate.js`, `api/_lib/guard.js`, `tools/signals.test.mjs`, `tools/guard.test.mjs` | A failed call says whether our budget or Telegraph refused it, it timed out or the page could not be read; a failed notice check never replaces an earlier reading |
 | `README.md`, `SECURITY.md` | Continuation note, credits, limits |
 
 ## New files

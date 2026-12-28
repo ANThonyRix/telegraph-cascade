@@ -5,6 +5,7 @@ import { send } from "./_lib/io.js";
 import { updatedCases } from "./_lib/current.js";
 import { runCycle } from "./_lib/cycle.js";
 import { withBudget } from "./_lib/budget.js";
+import { withDeadline } from "./_lib/telegraph.js";
 export const config = { maxDuration: 300 };
 export default async function handler(req, res) {
   const params = new URL(req.url, "https://cascade.local").searchParams;
@@ -20,7 +21,8 @@ export default async function handler(req, res) {
       const failed = (e) => ({ error: String(e?.message || e) });
       const done = await withBudget(
         1_000,
-        async () => ({ cascades: await runCycle().catch(failed), notices: await monitor().catch(failed) }),
+        // No request waits for an opening past the point where the job could still save what it has.
+        () => withDeadline(270_000, async () => ({ cascades: await runCycle().catch(failed), notices: await monitor().catch(failed) })),
         process.env,
         { upTo: true, job: true },
       );

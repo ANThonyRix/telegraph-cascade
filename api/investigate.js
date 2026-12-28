@@ -72,13 +72,15 @@ async function ask(source, input) {
   const r = await askTelegraph(miner, params, { question: input.question || input.url || "" });
   const p = r.provenance;
   const data = r.ok ? source.read(r.data) : null;
+  // Why there is nothing to show: what stopped the call, or that the answer held nothing usable.
+  const reason = data ? null : !r.ok ? p.error : source.intent === extraction ? "Page unreadable: the reader returned no text from it" : "The miner returned no usable answer";
   return {
     data,
     unavailable: !data,
     latencyMs: p.latencyMs,
     spec: {
       ...describe(source),
-      ...(data ? {} : { status: UNAVAILABLE }),
+      ...(data ? {} : { status: UNAVAILABLE, error: reason }),
       activation: p.registration.activation,
       latencyMs: p.latencyMs,
       transport: p.transport,
@@ -139,10 +141,14 @@ export function compareNotice(src, markup, data) {
 export async function checkNotice(inc, src) {
   const question = `What did ${src.label} report on ${src.at}?`;
   const params = { url: src.url, question };
+  let pageError = null;
   const [primary, second, raw, epoch] = await Promise.all([
     ask(SOURCES.noticeReader, params),
     ask(SOURCES.noticeSecondReader, params),
-    read(src.url).catch(() => ""),
+    read(src.url).catch((e) => {
+      pageError = String(e?.message || e).slice(0, 120);
+      return "";
+    }),
     getEpoch(),
   ]);
   const providers = [primary, second];
@@ -162,8 +168,14 @@ export async function checkNotice(inc, src) {
     providers: providers.map((p, i) => ({ ...p.spec, result: evaluated[i].result })),
   };
   const unread = providers.every((p) => p.unavailable);
-  const summary = unread
-    ? `${src.label}: source unavailable. Open the notice to read it.`
+  // A check that could not be made is not a reading: no reader answered, or there was nothing to compare theirs with.
+  const failed = unread
+    ? [...new Set(providers.map((p) => p.spec.error).filter(Boolean))].join("; ") || "No reader answered"
+    : pageError
+      ? `Page unreadable: the publisher refused or failed the direct read (${pageError})`
+      : null;
+  const summary = failed
+    ? `${src.label}: not checked. ${failed}. Open the notice to read it.`
     : evaluation.finding || `${src.label}: ${evaluation.result.toLowerCase()}. Review the notice.`;
   const next = [];
   if (inc.asxTicker && evaluation.match)
@@ -187,6 +199,7 @@ export async function checkNotice(inc, src) {
     });
   return {
     ok: !!chosen.data,
+    ...(failed ? { failed } : {}),
     incidentId: inc.id,
     executedAt: new Date().toISOString(),
     question,

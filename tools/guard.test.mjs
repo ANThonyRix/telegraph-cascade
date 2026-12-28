@@ -46,3 +46,9 @@ test("A revenue lookup that fails does not count against a new map", () => {
   next.calls.push({ ok: false, optional: true });
   assert.equal(keepReason(good, next), null, "a complete run may drop an entry, whatever the extra lookup did");
 });
+
+test("A kept map says what the failed calls said", () => {
+  const next = graph("b", [node("org:a")]);
+  next.calls.push({ ok: false, error: "Refused by Telegraph (HTTP 429): limit" }, { ok: false, error: "Refused by Telegraph (HTTP 429): limit" }, { ok: false, error: "Timed out" });
+  assert.match(keepReason(good, next), /Most often \(2\): Refused by Telegraph \(HTTP 429\): limit$/);
+});

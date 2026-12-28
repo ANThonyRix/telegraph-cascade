@@ -7,9 +7,17 @@ const rank = (status) => STATUS[status]?.rank ?? 9;
 const organisations = (g) => g.nodes.filter((n) => n.kind === "organisation").length;
 
 /** Why `next` must not replace `prev`, as a sentence, or null when it may. */
+// What most of the failed calls said, so that a kept map says why.
+const why = (calls) => {
+  const said = new Map();
+  for (const c of calls.filter((c) => !c.ok && c.error)) said.set(c.error, (said.get(c.error) || 0) + 1);
+  const [top] = [...said].sort((a, b) => b[1] - a[1]);
+  return top ? ` Most often (${top[1]}): ${top[0].slice(0, 200)}` : "";
+};
+
 export function keepReason(prev, next) {
   const calls = (next.calls || []).filter((c) => !c.optional);
-  if (calls.length && !calls.some((c) => c.ok)) return "No source answered.";
+  if (calls.length && !calls.some((c) => c.ok)) return `No source answered.${why(calls)}`;
   if (!prev) return null;
   const failed = calls.filter((c) => !c.ok).length;
   const skipped = next.stats?.deferred || 0;
@@ -22,7 +30,7 @@ export function keepReason(prev, next) {
     return !now || rank(now.status) > rank(n.status) || (now.money?.length || 0) < (n.money?.length || 0) || (n.market && !now.market) || (n.price && !now.price);
   });
   if (lost.length && (failed || skipped))
-    return `The run was incomplete (${failed} of ${calls.length} source calls failed, ${skipped} questions not reached) and would have removed or weakened ${lost.length} ${lost.length === 1 ? "entry" : "entries"}.`;
+    return `The run was incomplete (${failed} of ${calls.length} source calls failed, ${skipped} questions not reached) and would have removed or weakened ${lost.length} ${lost.length === 1 ? "entry" : "entries"}.${why(calls)}`;
   if (organisations(next) * 2 < organisations(prev)) return "The run found fewer than half of the organisations on the saved map.";
   return null;
 }
