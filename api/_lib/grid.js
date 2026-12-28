@@ -12,6 +12,9 @@ export function regionPlace(region) {
   return { city, country: "Australia", lat, lon, region: state, basis: "Marker at the state capital. The simulated loss covers the grid region, not this point." };
 }
 
+/** The capital that stands for a region when a miner needs one place. */
+export const capitalOf = (region) => ({ city: CAPITALS[region][0], state: CAPITALS[region][3] });
+
 // Where to draw "your sites": inside the state, because the service does not ask for addresses.
 const INSIDE = { NSW: [-32.2, 147.6], ACT: [-35.45, 149.0], VIC: [-36.9, 143.6], QLD: [-23.8, 148.2], SA: [-32.6, 138.9], TAS: [-41.9, 146.6], WA: [-29.5, 119.5], NT: [-19.5, 133.6] };
 export const statePlace = (state) => ({ city: null, country: "Australia", lat: INSIDE[state][0], lon: INSIDE[state][1], region: state, basis: "Drawn inside the state you selected. Your sites' actual locations are not known." });

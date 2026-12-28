@@ -9,6 +9,7 @@ import { detonate, asksNoMiner, targets, referenceLags, SCENARIOS, ruleFor } fro
 import { input, send } from "./_lib/io.js";
 import { covered, recovery } from "./_lib/recovery.js";
 import { COST, withBudget } from "./_lib/budget.js";
+import { addConditions } from "./_lib/conditions.js";
 
 export const config = { maxDuration: 60 };
 
@@ -50,7 +51,7 @@ async function handle(req, res) {
     const run = () => detonate({ target, durationHours: Number(durationHours), scenario, contract: String(contract || "").slice(0, 2000), states, backupHours: Number(backupHours) });
     const done = asksNoMiner({ target, contract }) ? { ran: true, value: await run() } : await withBudget(COST.detonate, run);
     if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-    return send(res, { ok: true, result: done.value });
+    return send(res, { ok: true, result: await addConditions(done.value) });
   } catch (e) {
     return send(res, { ok: false, error: String(e.message || e).slice(0, 200) }, 400);
   }

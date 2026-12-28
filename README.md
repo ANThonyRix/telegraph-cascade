@@ -97,6 +97,8 @@ To turn on paid calls, see [docs/TELEGRAPH_SETUP.md](docs/TELEGRAPH_SETUP.md).
 | Article search | #6762 `countersign-intel` | Countersign | Leads to check |
 | Shared SaaS, CDN and cloud providers | #6763 `countersign-enrich` | Countersign | Footprint shared provider check across all saved cascades |
 | Contract and regulator consequences | #7040 `sensei-disruption-cost` | defisensei-maxxing | Detonate contract results |
+| Electricity price in a grid region | #6895 `chrysolite-aemo-nem-price` | Chrysolite (investor567768) | Detonate power grid targets, as context. Each answer is kept for an hour and shown with the time it was read |
+| Storm risk forecast | #7066 `chrysolite-storm-fire-grid` | Chrysolite (investor567768) | Detonate power grid targets, as context. Kept for three hours and shown with the time it was read. Never in Replay: it only looks ahead |
 | Grid supply events | `aemo-grid-events`, not registered yet, asked at its public endpoint | Chrysolite (investor567768) | Footprint power grid route |
 
 The service status sample asks `nightshift-netmonitor` (#6272, by onchaindc), which is sent the host name only, and checks it against `server-uptime` on TxLens (#6121). A refusal such as 403 reads as "restricted", not "down". If only one answers, the result says it is one check. To change any of these, edit [`api/_lib/sources.js`](api/_lib/sources.js).
