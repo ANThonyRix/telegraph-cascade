@@ -80,7 +80,7 @@ try {
         const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, theme: document.documentElement.dataset.theme }));
         assert.ok(dims.sw <= dims.iw, `horizontal overflow on ${rt} at ${w}x${h}`);
         assert.equal(dims.theme, theme, "theme applied before first paint");
-        if (w === 1280 && !process.env.CASCADE_BASE) {
+        if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>
             (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))]),
