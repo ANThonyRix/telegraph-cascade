@@ -7,6 +7,7 @@ import { createStage } from "./stage.js";
 import { createSheet } from "./sheet.js";
 import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, providerRows, sharedServices } from "./steps.js";
+import { whatNext, providerComparison } from "./insight.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
@@ -471,14 +472,14 @@ function readLedger() {
     .then((r) => {
       if (!r.calibration) return;
       seed.calibration = r.calibration;
-      if (state.route === "calibration" || state.route === "replay") renderRight();
+      if (["calibration", "replay", "providers"].includes(state.route)) renderRight();
     })
     .catch(() => (ledgerRead = null));
 }
 function renderRight() {
   const g = current();
   const r = state.route;
-  if (r === "calibration" || r === "replay") readLedger();
+  if (["calibration", "replay", "providers"].includes(r)) readLedger();
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
@@ -531,7 +532,12 @@ function affectedBrief(g) {
   );
 }
 function providersBrief(g) {
-  return div("brief", providersHead(g), weeklyCard(g, (id) => select(id)), providerRows(g, state.index?.capabilities), sharedServices(g, (id) => select(id)), liveControls(g));
+  return div("brief", providersHead(g), weeklyCard(g, (id) => select(id)), whatNext(g, seed.calibration?.ledger, scoresLink()), providerComparison(g, state.index?.capabilities), sharedServices(g, (id) => select(id)), providerRows(g, state.index?.capabilities), liveControls(g));
+}
+function scoresLink() {
+  const a = routeLink("calibration", "See how every forecast has done");
+  a.className = "inline-link";
+  return a;
 }
 function noneAffected(s) {
   if (s.affected || !s.possible) return null;
@@ -1281,7 +1287,9 @@ function calibrationDoc() {
   const { metrics = {}, ledger = [] } = seed.calibration || {};
   return div(
     "doc",
-    div("brief-head", el("h1", "", "How good are Cascade's forecasts?"), el("p", "lead", "Each forecast keeps its issue date, inputs and outcome. Unresolved forecasts stay open and are not scored.")),
+    div("brief-head", el("h1", "", "How good are Cascade's forecasts?"), el("p", "lead", "Cascade says how likely something is before it happens, then checks what did happen. This page shows how that has gone.")),
+    current() ? div("for-hack", el("h2", "", `For ${nameOf(current())}`), whatNext(current(), ledger)) : null,
+    section("How to read the scores", el("p", "", "A Brier score measures how far the forecasts were from what happened. 0 is perfect, and 0.25 is what you get by always saying 50%. Lower is better."), el("p", "muted", "Each forecast keeps its issue date, inputs and outcome. Forecasts still waiting for an answer are not scored.")),
     ...(metrics.groups || []).map((g) =>
       section(
         g.label,

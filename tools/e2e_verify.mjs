@@ -46,6 +46,26 @@ async function liveRun(page) {
   assert.equal(await page.locator(".stage .node.label-off").count(), 0, "every node is named");
   await page.unroute(/\/api\/cascade\?.*live=1/);
 }
+// The providers step explains the forecasts for this hack and compares the providers, and leads on to all the scores.
+async function insight(page) {
+  await page.goto(`${base}/providers?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  const panel = page.locator(".panel.right");
+  await page.waitForFunction(() => document.querySelectorAll(".chances.two .chance").length === 8, null, { timeout: 20000 });
+  assert.match(await panel.innerText(), /Track record: of \d+ past forecasts, \d+ leaned the right way/, "the forecast says how earlier ones did");
+  assert.match(await panel.innerText(), /Do the providers agree\?/);
+  assert.ok((await page.locator(".compare").count()) >= 3, "quotes, news and prices are compared");
+  await page.getByText("Compare them side by side").click();
+  assert.ok((await page.locator(".side-table .trow").count()) > 4, "every provider is in the table");
+  const wide = await page.evaluate(() => [...document.querySelectorAll(".next-block, .compare, .side-table")].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
+  assert.equal(wide, 0, "nothing runs out of its box");
+  await page.getByRole("link", { name: "See how every forecast has done" }).click();
+  await page.waitForFunction(() => location.pathname === "/calibration");
+  assert.match(await page.locator(".for-hack").innerText(), /For Woolworths Group/, "the scores open with the hack you came from");
+  await page.goto(`${base}/providers?id=au-yotpo-retail`, { waitUntil: "domcontentloaded" });
+  await settle(page);
+  assert.match(await panel.innerText(), /made no forecast for this hack/, "a hack with no forecast says so");
+}
 // The one button at the foot of the panel leads through all five steps, and each step says where you are.
 async function walk(page) {
   await page.goto(`${base}/live?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
@@ -220,6 +240,7 @@ try {
         await page.click("#theme-toggle");
         await page.reload({ waitUntil: "domcontentloaded" });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+        await insight(page);
         await liveRun(page);
         assert.equal(await clashes(page), 0, "names do not cover each other");
       }
@@ -247,6 +268,7 @@ try {
         await page.waitForTimeout(700);
         assert.ok((await page.locator("#sheet").boundingBox()).height > sheet.height, "tapping the grip opens the sheet");
         await page.reload({ waitUntil: "domcontentloaded" });
+        await insight(page);
         await liveRun(page);
       }
       assert.deepEqual(errors, [], `${w}x${h} ${theme}: ${errors.join("; ")}`);
