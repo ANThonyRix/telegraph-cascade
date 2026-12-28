@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { guardClaims, consequenceQueue, foldAnswers, BRANCHES } from "../api/_lib/claim-guard.js";
+import { MINERS } from "../api/_lib/capabilities.js";
 
 const graph = {
   nodes: [
@@ -43,6 +44,8 @@ test("Every branch is a question, never an assertion", () => {
     assert.ok(item.falsifier.length > 0);
   }
   assert.equal(BRANCHES.length, 7);
+  const realIntents = new Set(Object.values(MINERS).map((m) => m.intent).filter(Boolean));
+  for (const b of BRANCHES) for (const intent of b.intents) assert.ok(realIntents.has(intent), `${b.id} uses real intent ${intent}`);
   // Documented leads do not seed questions, and an answered branch is not re-queued.
   assert.ok(!queue.some((i) => i.about === "org:lead"));
 });
