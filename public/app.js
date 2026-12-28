@@ -1505,6 +1505,15 @@ function aboutBrief() {
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
     section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the miners from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
+    ...r.heard
+      .filter((h) => h.partialNeeds?.length)
+      .map((h) =>
+        details(
+          `Other things to check: partial reply from ${h.miner}`,
+          el("p", "muted", "Only the list of possible needs was readable. These suggestions do not count as a second opinion and did not add names or links to the map."),
+          ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
+        ),
+      ),
     r.serves.length ? section("Who you could affect", el("p", "muted", "The same thing in the other direction: who would notice if you stopped."), ...r.serves.map((x) => strand(x, true))) : null,
     nextSection(r),
     section(

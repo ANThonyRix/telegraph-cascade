@@ -121,6 +121,22 @@ export function readAnswer(data) {
   return needs.length || serves.length ? { needs, serves, asks } : null;
 }
 
+// Only a complete first array is salvageable. A damaged tail cannot provide names, routes or corroboration.
+export function partialNeeds(data) {
+  const raw = String(textOf(data) || "").trim();
+  if (raw.length > 24000) return [];
+  const prefix = /^\{\s*"needs"\s*:\s*(\[[\s\S]*?\])\s*,\s*"serves"\s*:\s*\[/.exec(raw);
+  if (!prefix) return [];
+  try {
+    const items = JSON.parse(prefix[1]);
+    if (!Array.isArray(items) || !items.length || items.some((x) => !UP.includes(x?.kind) || !clip(x?.what, 60))) return [];
+    const read = readAnswer(JSON.stringify({ needs: items }));
+    return (read?.needs || []).map(({ kind, what }) => ({ kind, label: KINDS[kind], what }));
+  } catch {
+    return [];
+  }
+}
+
 // Where an organisation a miner named stands on the saved maps. The map's own words are used, never the miner's.
 function onRecord(name, cascades) {
   const asx = listed(name);
@@ -216,7 +232,11 @@ export async function situation({ text, answers = [], env = process.env } = {}) 
     states.length ? gridExposure({ states, gridDate: "", env }) : { grid: null, routes: [], call: null },
     situationMaps(),
   ]);
-  const heard = [one, two].map((r) => ({ miner: r.provenance.miner.name, id: r.provenance.miner.id, read: r.ok ? readAnswer(r.data) : null, ok: r.ok }));
+  const heard = [one, two].map((r) => {
+    const read = r.ok ? readAnswer(r.data) : null;
+    const hints = r.ok && !read ? partialNeeds(r.data) : [];
+    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, read, hints, ok: r.ok };
+  });
   const { needs, serves } = combine(heard, coverage.maps);
   return {
     ok: heard.some((h) => h.read),
@@ -230,7 +250,7 @@ export async function situation({ text, answers = [], env = process.env } = {}) 
     needs,
     serves,
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
-    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, why: h.read ? null : h.ok ? "Its answer could not be read" : "It did not answer" })),
+    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? "Only the list of possible needs could be read" : h.ok ? "Its answer could not be read" : "It did not answer" })),
     ask: nextQuestions(heard, states, added),
     grid: power.grid,
     gridRoutes: power.routes,
