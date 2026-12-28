@@ -380,9 +380,10 @@ export function readInfrastructure(data) {
     for (const rec of o.records || []) {
       if (!rec.provider) continue;
       const k = rec.provider;
-      const v = by.get(k) || { provider: k, services: new Set(), recordTypes: new Set(), strength: rec.strength, regions: new Set(), records: [] };
+      const v = by.get(k) || { provider: k, services: new Set(), recordTypes: new Set(), nsRecords: new Set(), strength: rec.strength, regions: new Set(), records: [] };
       if (rec.service) v.services.add(rec.service);
       if (rec.record_type) v.recordTypes.add(String(rec.record_type).toUpperCase());
+      if (String(rec.record_type || "").toUpperCase() === "NS" && rec.record) v.nsRecords.add(normalizeDnsHost(rec.record));
       if (rec.region) v.regions.add(rec.region);
       if (rec.strength === "in use now") v.strength = "in use now";
       if (v.records.length < 3) v.records.push(`${rec.record_type} ${rec.hostname} → ${rec.record}`);
@@ -395,6 +396,7 @@ export function readInfrastructure(data) {
         provider: v.provider,
         services: [...v.services],
         recordTypes: [...v.recordTypes],
+        nsRecords: [...v.nsRecords],
         regions: [...v.regions],
         strength: v.strength,
         records: v.records,
@@ -823,6 +825,8 @@ export function readEnrichment(data) {
   };
 }
 
+const normalizeDnsHost = (v) => norm(v).toLowerCase().replace(/\.+$/, "");
+
 // Hostname suffixes seen in NS, MX and TXT answers, mapped to the same canonical provider names as Osuwon Footing.
 const DNS_HOST_PROVIDERS = [
   [/(?:^|\.)akam(?:ai)?\.net\.?$/i, "Akamai"],
@@ -861,7 +865,7 @@ function providerFromDnsValue(value, recordType) {
 // SkyClaim DNS Lookup (#6769): independent DNS-over-HTTPS record read used to cross-check Osuwon Footing (#7039).
 export function readDnsCheck(data) {
   if (!data || typeof data !== "object") {
-    return { domain: null, recordType: null, hasRecord: false, dnsStatus: null, adValidated: null, resolver: null, values: [], providers: [], records: [] };
+    return { domain: null, recordType: null, hasRecord: false, dnsStatus: null, adValidated: null, resolver: null, values: [], hosts: [], providers: [], records: [] };
   }
   const recordType = typeof data.record_type === "string" ? data.record_type.toUpperCase() : null;
   const domain = typeof data.domain === "string" && data.domain.trim()
@@ -874,6 +878,7 @@ export function readDnsCheck(data) {
     ? data.values
     : records.map((r) => r.data);
   const values = rawValues.map(norm).filter(Boolean);
+  const hosts = [...new Set(values.map(normalizeDnsHost).filter(Boolean))].sort();
   const providers = [...new Set(values.map((v) => providerFromDnsValue(v, recordType)).filter(Boolean))];
   return {
     domain,
@@ -883,6 +888,7 @@ export function readDnsCheck(data) {
     adValidated: typeof data.ad_validated === "boolean" ? data.ad_validated : null,
     resolver: typeof data.resolver === "string" ? data.resolver : null,
     values: values.slice(0, 8),
+    hosts,
     providers,
     records: records.slice(0, 6).map((r) => ({
       name: norm(r.name),
@@ -893,9 +899,11 @@ export function readDnsCheck(data) {
   };
 }
 
-// Compares Osuwon Footing (#7039) providers against SkyClaim DNS (#6769) for the same domain and record type.
-// Never drops either side or picks a winner when they disagree.
-export function compareDnsProviders({ domain, recordType = "NS", footingProviders = [], dns }) {
+// Compares Osuwon Footing (#7039) records/providers against SkyClaim DNS (#6769) for the same domain and record type.
+// Checks raw NS hostnames first so unlisted name servers (e.g. Telstra, Pega, IBM) agree when records match.
+// Failed lookups or unrecognised name servers report "not-checked" rather than a disagreement.
+// When recognised providers genuinely conflict, never drops either side or picks a winner.
+export function compareDnsProviders({ domain, recordType = "NS", footingProviders = [], footingHosts = [], dns }) {
   const fMap = new Map();
   for (const p of footingProviders) {
     const clean = canonicalProvider(p);
@@ -908,46 +916,129 @@ export function compareDnsProviders({ domain, recordType = "NS", footingProvider
   }
   const footing = [...fMap.values()].sort();
   const dnsCheck = [...dMap.values()].sort();
-  const agreed = footing.filter((p) => dMap.has(p.toLowerCase()));
-  const onlyFooting = footing.filter((p) => !dMap.has(p.toLowerCase()));
-  const onlyDns = dnsCheck.filter((p) => !fMap.has(p.toLowerCase()));
+  const fHosts = [...new Set(footingHosts.map(normalizeDnsHost).filter(Boolean))].sort();
+  const dHosts = [...new Set((dns?.hosts?.length ? dns.hosts : dns?.values || []).map(normalizeDnsHost).filter(Boolean))].sort();
   const label = (list) => (list.length ? list.join(", ") : "none recognised");
 
-  if (!footing.length && !dnsCheck.length && !dns?.hasRecord) {
+  // Failed, errored or empty DNS lookups are reported as not checked, never as a disagreement.
+  if (!dns || (dns.dnsStatus !== null && dns.dnsStatus !== 0) || (!dns.hasRecord && !dHosts.length) || (footing.length > 0 && !dHosts.length)) {
+    const detail = !dns
+      ? "no response"
+      : dns.dnsStatus !== null && dns.dnsStatus !== 0
+        ? `DNS status ${dns.dnsStatus}`
+        : `no usable ${recordType} records returned`;
     return {
       domain,
       recordType,
+      status: "not-checked",
+      matched: null,
+      disagreed: false,
+      footing,
+      dnsCheck,
+      footingHosts: fHosts,
+      dnsHosts: dHosts,
+      agreed: [],
+      onlyFooting: [],
+      onlyDns: [],
+      result: `Not checked: SkyClaim DNS (#6769) lookup for ${domain} (${detail}).`,
+    };
+  }
+
+  if (!footing.length && !fHosts.length && !dnsCheck.length && !dHosts.length) {
+    return {
+      domain,
+      recordType,
+      status: "agreed",
       matched: true,
       disagreed: false,
       footing,
       dnsCheck,
+      footingHosts: fHosts,
+      dnsHosts: dHosts,
       agreed: [],
       onlyFooting: [],
       onlyDns: [],
       result: `Agreed with Osuwon Footing (#7039): no ${recordType} records observed for ${domain}`,
     };
   }
-  if (onlyFooting.length === 0 && onlyDns.length === 0) {
+
+  // Raw hostname match first: handles Telstra, Pega, IBM and any self-hosted or unlisted name server.
+  if (fHosts.length > 0 && dHosts.length > 0) {
+    const overlapping = fHosts.filter((h) => dHosts.includes(h));
+    if (overlapping.length === fHosts.length || overlapping.length === dHosts.length) {
+      const agreed = footing.length ? footing : overlapping;
+      return {
+        domain,
+        recordType,
+        status: "agreed",
+        matched: true,
+        disagreed: false,
+        footing,
+        dnsCheck: dnsCheck.length ? dnsCheck : agreed,
+        footingHosts: fHosts,
+        dnsHosts: dHosts,
+        agreed,
+        onlyFooting: [],
+        onlyDns: [],
+        result: footing.length
+          ? `Agreed with Osuwon Footing (#7039) on ${label(footing)} (${recordType}: ${overlapping.slice(0, 2).join(", ")})`
+          : `Agreed with Osuwon Footing (#7039) on ${recordType} records (${overlapping.slice(0, 2).join(", ")})`,
+      };
+    }
+  }
+
+  const agreed = footing.filter((p) => dMap.has(p.toLowerCase()));
+  const onlyFooting = footing.filter((p) => !dMap.has(p.toLowerCase()));
+  const onlyDns = dnsCheck.filter((p) => !fMap.has(p.toLowerCase()));
+
+  // Both sides recognise providers and agree completely (e.g. different numbered servers of the same provider).
+  if (footing.length > 0 && dnsCheck.length > 0 && onlyFooting.length === 0 && onlyDns.length === 0) {
     return {
       domain,
       recordType,
+      status: "agreed",
       matched: true,
       disagreed: false,
       footing,
       dnsCheck,
+      footingHosts: fHosts,
+      dnsHosts: dHosts,
       agreed,
       onlyFooting,
       onlyDns,
       result: `Agreed with Osuwon Footing (#7039) on ${label(agreed)} (${recordType})`,
     };
   }
+
+  // If either side returned name servers outside our provider map and raw hosts did not overlap, do not invent a disagreement.
+  if (dnsCheck.length === 0 || footing.length === 0) {
+    return {
+      domain,
+      recordType,
+      status: "not-checked",
+      matched: null,
+      disagreed: false,
+      footing,
+      dnsCheck,
+      footingHosts: fHosts,
+      dnsHosts: dHosts,
+      agreed: [],
+      onlyFooting: [],
+      onlyDns: [],
+      result: `Not checked: unrecognised ${recordType} name servers (${dHosts.slice(0, 2).join(", ") || "none"}) cannot be matched against Footing (#7039) (${label(footing)}).`,
+    };
+  }
+
   return {
     domain,
     recordType,
+    status: "disagreed",
     matched: false,
     disagreed: true,
     footing,
     dnsCheck,
+    footingHosts: fHosts,
+    dnsHosts: dHosts,
     agreed,
     onlyFooting,
     onlyDns,

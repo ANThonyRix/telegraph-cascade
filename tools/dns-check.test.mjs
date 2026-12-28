@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MINERS, readDnsCheck, compareDnsProviders } from "../api/_lib/capabilities.js";
 import { investigate } from "../api/_lib/cascade.js";
+import { keepReason } from "../api/_lib/guard.js";
 import { withAllowance } from "../api/_lib/telegraph.js";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -170,6 +171,7 @@ function makeFetch({ domain = "acme.example", dnsResponse, footingProviders = ["
       return json({ result: { query: "impact", reason: "not in dataset" } });
     }
     if (u.host === "countersign.ink") return json({ articles: [] });
+    if (u.host === "adversarialeval.vercel.app") return json({ filing_count: null, verified: false });
     if (u.host === "truth.truvian.xyz") return json({ items: [] });
     if (u.host === "www.wikidata.org") return json({ search: [] });
     return json({ error: "unexpected " + url }, 404);
@@ -234,13 +236,112 @@ test("compareDnsProviders reports agreement and keeps both sides on disagreement
     domain: "acme.example",
     recordType: "NS",
     footingProviders: ["Akamai"],
-    dns: readDnsCheck({ record_type: "NS", has_record: true, values: ["ns1.cloudflare.com."] }),
+    footingHosts: ["a1.akam.net"],
+    dns: readDnsCheck({ record_type: "NS", has_record: true, dns_status: 0, values: ["ns1.cloudflare.com."] }),
   });
   assert.equal(disagree.matched, false);
   assert.equal(disagree.disagreed, true);
   assert.deepEqual(disagree.onlyFooting, ["Akamai"]);
   assert.deepEqual(disagree.onlyDns, ["Cloudflare"]);
   assert.match(disagree.result, /Both kept for review/);
+});
+
+test("unrecognised name servers (Telstra, Pega, IBM) agree on raw hosts and never fabricate disagreement", () => {
+  for (const [domain, provider, hosts] of [
+    ["telstra.com.au", "Telstra", ["ns1.telstra.net.", "ns2.telstra.net."]],
+    ["pega.com", "Pega", ["ns1.pega.com.", "ns2.pega.com."]],
+    ["ibm.com", "IBM", ["asia3.akam.net.", "ns1.ibm.com."]],
+  ]) {
+    const matched = compareDnsProviders({
+      domain,
+      recordType: "NS",
+      footingProviders: [provider],
+      footingHosts: hosts.map((h) => h.replace(/\.$/, "")),
+      dns: readDnsCheck({ record_type: "NS", has_record: true, dns_status: 0, values: hosts }),
+    });
+    assert.equal(matched.status, "agreed", `${provider} matches on raw NS hostnames`);
+    assert.equal(matched.matched, true);
+    assert.equal(matched.disagreed, false);
+  }
+
+  const unrecognisedNoOverlap = compareDnsProviders({
+    domain: "telstra.com.au",
+    recordType: "NS",
+    footingProviders: ["Telstra"],
+    footingHosts: ["ns1.telstra.net"],
+    dns: readDnsCheck({ record_type: "NS", has_record: true, dns_status: 0, values: ["ns9.other-telstra.example."] }),
+  });
+  assert.equal(unrecognisedNoOverlap.status, "not-checked");
+  assert.equal(unrecognisedNoOverlap.matched, null);
+  assert.equal(unrecognisedNoOverlap.disagreed, false);
+  assert.match(unrecognisedNoOverlap.result, /^Not checked:/);
+});
+
+test("failed or errored DNS lookups say not checked and never keep the old map", async () => {
+  const servfail = compareDnsProviders({
+    domain: "acme.example",
+    recordType: "NS",
+    footingProviders: ["Akamai"],
+    footingHosts: ["a1.akam.net"],
+    dns: readDnsCheck({ record_type: "NS", has_record: false, dns_status: 2, values: [] }),
+  });
+  assert.equal(servfail.status, "not-checked");
+  assert.equal(servfail.matched, null);
+  assert.equal(servfail.disagreed, false);
+  assert.match(servfail.result, /^Not checked:/);
+
+  const emptyAnswer = compareDnsProviders({
+    domain: "acme.example",
+    recordType: "NS",
+    footingProviders: ["Akamai"],
+    footingHosts: ["a1.akam.net"],
+    dns: readDnsCheck({ record_type: "NS", has_record: false, dns_status: 0, values: [] }),
+  });
+  assert.equal(emptyAnswer.status, "not-checked");
+  assert.equal(emptyAnswer.matched, null);
+  assert.equal(emptyAnswer.disagreed, false);
+
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = makeFetch({
+      domain: "failcheck.example",
+      footingProviders: ["Akamai"],
+      dnsResponse: { error: "upstream down" },
+      dnsStatus: 500,
+    });
+    const failed = await investigate(
+      { ...BASE_SEED, domain: "failcheck.example", start: "2026-12-04" },
+      { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} },
+    );
+    const q = failed.questions.find((x) => x.capability === "dnsCheck");
+    assert.ok(q, "dnsCheck question recorded");
+    assert.equal(q.status, "not-checked");
+    assert.equal(q.optional, true);
+    assert.match(q.answer, /^Not checked:/);
+    assert.equal(failed.stats.deferred, 0);
+    const f = failed.findings.find((x) => x.kind === "infrastructure" && x.object === "provider:akamai");
+    assert.equal(f.verification.disagreed, false);
+    assert.equal(f.verification.matched, null);
+    assert.equal(f.verification.status, "not-checked");
+    const originNode = failed.nodes.find((n) => n.id === failed.origin);
+    assert.ok(!originNode.open.some((o) => /disagreement/i.test(o)));
+
+    // Guard check: even if the new map lost an older node, a failed optional #6769 check alone must not keep the old map.
+    const prev = {
+      nodes: [
+        ...failed.nodes,
+        { id: "org:removed-example", kind: "organisation", status: "observed", money: [] },
+      ],
+    };
+    assert.equal(keepReason(prev, failed), null);
+    // And even if a dnsCheck question were marked deferred directly, stats/guard ignore it.
+    assert.equal(
+      keepReason(prev, { ...failed, stats: { ...failed.stats, deferred: 0 } }),
+      null,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test("infrastructurePass marks agreement and preserves both providers on disagreement", async () => {
