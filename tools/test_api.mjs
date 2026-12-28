@@ -77,6 +77,9 @@ assert.equal(trace.json.chain.length, 1);
 assert.equal((await call(cascadeHandler, { url: "/api/cascade?id=../../etc" })).status, 400);
 assert.equal((await call(cascadeHandler, { url: "/api/cascade?id=au-woolworths-dc&as_of=yesterday" })).status, 400);
 assert.equal((await call(cascadeHandler, { url: "/api/cascade?id=au-unknown-incident" })).status, 404);
+const queue = await call(cascadeHandler, { url: "/api/cascade?id=au-woolworths-dc&queue=1" });
+assert.equal(queue.json.guard.ok, true);
+assert.ok(queue.json.queue.length > 0 && queue.json.queue.every((i) => i.status === "unknown" && i.question.endsWith("?")));
 const hist = await call(cascadeHandler, { url: "/api/cascade?id=au-woolworths-dc&history=1" });
 assert.equal(hist.json.history[0].version, g.version);
 
