@@ -14,7 +14,7 @@ globalThis.conditionsBlob = {
 };
 const fake = "data:text/javascript,export const get=(...a)=>globalThis.conditionsBlob.get(...a);export const put=(...a)=>globalThis.conditionsBlob.put(...a);export const head=(...a)=>globalThis.conditionsBlob.head(...a)";
 registerHooks({ resolve: (spec, context, next) => (spec === "@vercel/blob" ? { url: fake, shortCircuit: true } : next(spec, context)) });
-const { addConditions, isFree, forget } = await import("../api/_lib/conditions.js");
+const { addConditions, forget } = await import("../api/_lib/conditions.js");
 const { detonate } = await import("../api/_lib/detonate.js");
 
 const PRICE = (region) => ({ node_or_zone: region, interval_start: "2026-12-27T12:00:00Z", original_price: "101.96 AUD/MWh", source_url: "https://nemweb.com.au/x" });
@@ -92,9 +92,8 @@ test("Missing, broken or wrong-region answers are unknown, never low or zero, an
   assert.equal((await addConditions(await loss(), {})).now.price.audPerMwh, -35.2);
 });
 
-test("Only power grid targets are checked, and only they run free", async () => {
+test("Only power grid targets are checked", async () => {
   const port = await detonate({ target: "infra:port-of-melbourne", durationHours: 24, scenario: "best", env: {} });
   assert.equal((await addConditions(port, {})).now, undefined);
   assert.deepEqual(asked, []);
-  assert.deepEqual([isFree("grid:sa1", ""), isFree("Victoria power grid", " "), isFree("grid:sa1", "Fee 100"), isFree("org:telstra", ""), isFree(null, "")], [true, true, false, false, false]);
 });

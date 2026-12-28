@@ -78,5 +78,3 @@ export async function addConditions(graph, env = process.env, options = {}, now 
   }
   return graph;
 }
-/** Whether a simulation can run without paying anyone: a grid target with no contract to read. */
-export const isFree = (target, contract) => /^grid:| power grid$/i.test(String(target || "")) && !String(contract || "").trim();

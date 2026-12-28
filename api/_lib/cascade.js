@@ -113,8 +113,9 @@ const REGULATORS = [
   [/ASIC/i, "Australian Securities and Investments Commission", "reg:asic"],
 ];
 
-class Investigation {
-  constructor(seed, { limits = {}, onEvent = () => {}, env = process.env, previous = null, directory = inDirectory } = {}) {
+export class Investigation {
+  constructor(seed, { limits = {}, onEvent = () => {}, env = process.env, previous = null, directory = inDirectory, dnsCheck = true } = {}) {
+    this.dnsCheck = dnsCheck;
     this.seed = seed;
     // The saved map, so a dated notice it has read is not paid for again.
     this.previous = previous;
@@ -1534,7 +1535,7 @@ class Investigation {
     const checkDomains = [...new Set([
       ...(this.seed.domain && nsFindingsByDomain.has(this.seed.domain) ? [this.seed.domain] : []),
       ...nsFindingsByDomain.keys(),
-    ])].slice(0, 2);
+    ])].slice(0, this.dnsCheck ? 2 : 0);
     for (const domain of checkDomains) {
       if (this.callCount >= this.limits.maxCalls - INFRA_CALLS || this.outOfTime(INFRA_MS)) break;
       const owner = orgByDomain.get(domain);
@@ -1553,98 +1554,111 @@ class Investigation {
       const qi = this.queue.indexOf(q);
       if (qi >= 0) this.queue.splice(qi, 1);
       q.status = "running";
-      const remaining = Math.max(0, this.started + this.limits.budgetMs - Date.now());
-      const r = await this.call("dnsCheck", q.payload, q, {
-        timeout: Math.min(6_000, Math.max(2_000, remaining - INFRA_MS)),
-        deadline: this.started + this.limits.budgetMs - 2_000,
-      });
-      const method = "Independent DNS check (#6769) vs Osuwon Footing (#7039)";
-      if (!r.ok) {
+      // Whatever goes wrong in here, the run goes on: the check adds to a map and never decides whether it is kept.
+      try {
+        await this.crossCheck(q, domain, owner, entries);
+      } catch (e) {
         q.status = "not-checked";
-        q.answer = r.skipped
-          ? "Not checked: run limit or time budget reached"
-          : `Not checked: ${r.provenance?.error || "lookup failed"}`;
-        for (const e of entries) {
-          e.finding.verification = {
-            ...e.finding.verification,
-            method,
-            by: MINERS.dnsCheck.slug,
-            status: "not-checked",
-            matched: null,
-            disagreed: false,
-            result: q.answer,
-            callId: r.provenance?.id || null,
-          };
-        }
-        continue;
+        q.answer = `Not checked: ${String(e?.message || e).slice(0, 160)}`;
+        this.emit("question-done", { question: q });
       }
-      const dns = readDnsCheck(r.data);
-      const cmp = compareDnsProviders({
-        domain,
-        recordType: "NS",
-        footingProviders: entries.map((e) => e.provider),
-        footingHosts: entries.flatMap((e) => e.nsRecords || []),
-        dns,
-      });
-      const verification = {
-        method,
-        by: MINERS.dnsCheck.slug,
-        status: cmp.status,
-        matched: cmp.matched,
-        disagreed: cmp.disagreed,
-        result: cmp.result,
-        resolver: dns.resolver,
-        footing: cmp.footing,
-        dnsCheck: cmp.dnsCheck,
-        footingHosts: cmp.footingHosts,
-        dnsHosts: cmp.dnsHosts,
-        callId: r.provenance.id,
-      };
-      for (const e of entries) {
-        e.finding.verification = verification;
-      }
-      const readDay = new Date().toISOString().slice(0, 10);
-      const dnsEvidence = dns.values.slice(0, 3).map((val) => ({
-        quote: `NS ${domain} → ${val}`,
-        publisher: `SkyClaim DNS (${dns.resolver || "DoH"})`,
-        publishedAt: readDay,
-        sourceType: "DNS record",
-      }));
-      if (cmp.disagreed) {
-        // Keep Osuwon Footing's provider nodes untouched and also add any provider uniquely seen by #6769.
-        for (const extraProvider of cmp.onlyDns) {
-          const id = "provider:" + plain(extraProvider).replace(/ /g, "-");
-          this.node({ id, name: extraProvider, kind: "provider", status: "observed", depth: null, firstSeen: readDay });
-          const fExtra = this.finding({
-            kind: "infrastructure",
-            subject: owner.id,
-            object: id,
-            statement: `${domain} shows ${extraProvider} (NS) in SkyClaim DNS (#6769), disagreeing with Osuwon Footing (#7039). Both kept for review.`,
-            status: "observed",
-            publishedAt: readDay,
-            evidence: dnsEvidence,
-            questionId: q.id,
-            callId: r.provenance.id,
-            verification,
-          });
-          this.link({
-            from: owner.id,
-            to: id,
-            kind: "infrastructure",
-            relation: `${domain} → ${extraProvider}: NS (SkyClaim #6769, disagrees with #7039)`,
-            status: "observed",
-            firstSeen: readDay,
-            evidence: fExtra.evidence,
-            findingIds: [fExtra.id],
-            regions: [],
-          });
-        }
-        owner.open = [...new Set([...(owner.open || []), `DNS check disagreement on ${domain}: ${cmp.result}`])];
-      }
-      q.status = cmp.status === "not-checked" ? "not-checked" : "answered";
-      q.answer = cmp.result;
-      this.emit("question-done", { question: q });
     }
+  }
+
+  // Asks SkyClaim DNS (#6769) about one domain and marks Footing's name server findings with what it said.
+  async crossCheck(q, domain, owner, entries) {
+    const remaining = Math.max(0, this.started + this.limits.budgetMs - Date.now());
+    const r = await this.call("dnsCheck", q.payload, q, {
+      timeout: Math.min(6_000, Math.max(2_000, remaining - INFRA_MS)),
+      deadline: this.started + this.limits.budgetMs - 2_000,
+    });
+    const method = "Independent DNS check (#6769) vs Osuwon Footing (#7039)";
+    if (!r.ok) {
+      q.status = "not-checked";
+      q.answer = r.skipped
+        ? "Not checked: run limit or time budget reached"
+        : `Not checked: ${r.provenance?.error || "lookup failed"}`;
+      for (const e of entries) {
+        e.finding.verification = {
+          ...e.finding.verification,
+          method,
+          by: MINERS.dnsCheck.slug,
+          status: "not-checked",
+          matched: null,
+          disagreed: false,
+          result: q.answer,
+          callId: r.provenance?.id || null,
+        };
+      }
+      this.emit("question-done", { question: q });
+      return;
+    }
+    const dns = readDnsCheck(r.data);
+    const cmp = compareDnsProviders({
+      domain,
+      recordType: "NS",
+      footingProviders: entries.map((e) => e.provider),
+      footingHosts: entries.flatMap((e) => e.nsRecords || []),
+      dns,
+    });
+    const verification = {
+      method,
+      by: MINERS.dnsCheck.slug,
+      status: cmp.status,
+      matched: cmp.matched,
+      disagreed: cmp.disagreed,
+      result: cmp.result,
+      resolver: dns.resolver,
+      footing: cmp.footing,
+      dnsCheck: cmp.dnsCheck,
+      footingHosts: cmp.footingHosts,
+      dnsHosts: cmp.dnsHosts,
+      callId: r.provenance.id,
+    };
+    for (const e of entries) {
+      e.finding.verification = verification;
+    }
+    const readDay = new Date().toISOString().slice(0, 10);
+    const dnsEvidence = dns.values.slice(0, 3).map((val) => ({
+      quote: `NS ${domain} → ${val}`,
+      publisher: `SkyClaim DNS (${dns.resolver || "DoH"})`,
+      publishedAt: readDay,
+      sourceType: "DNS record",
+    }));
+    if (cmp.disagreed) {
+      // Keep Osuwon Footing's provider nodes untouched and also add any provider uniquely seen by #6769.
+      for (const extraProvider of cmp.onlyDns) {
+        const id = "provider:" + plain(extraProvider).replace(/ /g, "-");
+        this.node({ id, name: extraProvider, kind: "provider", status: "observed", depth: null, firstSeen: readDay });
+        const fExtra = this.finding({
+          kind: "infrastructure",
+          subject: owner.id,
+          object: id,
+          statement: `${domain} shows ${extraProvider} (NS) in SkyClaim DNS (#6769), disagreeing with Osuwon Footing (#7039). Both kept for review.`,
+          status: "observed",
+          publishedAt: readDay,
+          evidence: dnsEvidence,
+          questionId: q.id,
+          callId: r.provenance.id,
+          verification,
+        });
+        this.link({
+          from: owner.id,
+          to: id,
+          kind: "infrastructure",
+          relation: `${domain} → ${extraProvider}: NS (SkyClaim #6769, disagrees with #7039)`,
+          status: "observed",
+          firstSeen: readDay,
+          evidence: fExtra.evidence,
+          findingIds: [fExtra.id],
+          regions: [],
+        });
+      }
+      owner.open = [...new Set([...(owner.open || []), `DNS check disagreement on ${domain}: ${cmp.result}`])];
+    }
+    q.status = cmp.status === "not-checked" ? "not-checked" : "answered";
+    q.answer = cmp.result;
+    this.emit("question-done", { question: q });
   }
 
   depthOf(id) {

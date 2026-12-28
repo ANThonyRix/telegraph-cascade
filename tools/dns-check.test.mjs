@@ -2,8 +2,10 @@
 // Independent DNS cross-check tests for SkyClaim DNS (#6769) against Osuwon Footing (#7039).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { MINERS, readDnsCheck, compareDnsProviders } from "../api/_lib/capabilities.js";
-import { investigate } from "../api/_lib/cascade.js";
+import { investigate, Investigation } from "../api/_lib/cascade.js";
+import { compareProviders } from "../public/insight.js";
 import { keepReason } from "../api/_lib/guard.js";
 import { withAllowance } from "../api/_lib/telegraph.js";
 
@@ -413,6 +415,83 @@ test("dnsCheck #6769 routes through Telegraph and respects the shared spending a
       `routes #6769 through Telegraph key path (paid=${paidUrls.join(",")}, calls=${g.calls.map((c) => `${c.miner?.id}:${c.transport}:${c.ok}:${c.error}`).join("|")})`,
     );
     assert.ok(allowance.spent <= 0.12 + 1e-9, `spent ${allowance.spent} stays within allowance`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a DNS disagreement is not counted as a company quote that could not be checked", () => {
+  const dns = {
+    kind: "infrastructure",
+    evidence: [{ quote: "NS acme.example → ns1.cloudflare.com." }],
+    verification: { method: "Independent DNS check (#6769) vs Osuwon Footing (#7039)", by: "skyclaim-dns-ip-v1", matched: false },
+  };
+  const { quotes } = compareProviders({ findings: [dns], nodes: [], calls: [] });
+  assert.deepEqual([quotes.match, quotes.miss, quotes.unread, quotes.checkers.size], [0, 0, 0, 0]);
+});
+
+test("a provider only the DNS check saw never keeps a later map back", () => {
+  const node = { id: "provider:cloudflare", kind: "provider", status: "observed" };
+  const seen = { object: node.id, evidence: [{ publisher: "SkyClaim DNS (dns.google)" }] };
+  const next = { nodes: [], findings: [], calls: [{ ok: true }, { ok: false, error: "x" }], stats: {} };
+  assert.equal(keepReason({ nodes: [node], findings: [seen] }, next), null);
+  // One that another source also reported is protected as before.
+  const also = { object: node.id, evidence: [{ publisher: "Osuwon Footing" }] };
+  assert.match(keepReason({ nodes: [node], findings: [seen, also] }, next), /incomplete/);
+});
+
+test("an error inside the DNS check leaves the run and its map standing", async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = makeFetch({
+      domain: "broken.example",
+      dnsResponse: { name: "broken.example", record_type: "NS", has_record: true, values: ["a1.akam.net."], resolver: "dns.google" },
+    });
+    const original = Investigation.prototype.crossCheck;
+    Investigation.prototype.crossCheck = async () => {
+      throw new Error("unreadable answer");
+    };
+    try {
+      const g = await investigate({ ...BASE_SEED, domain: "broken.example", start: "2026-12-05" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+      const q = g.questions.find((x) => x.capability === "dnsCheck");
+      assert.deepEqual([q.status, q.answer], ["not-checked", "Not checked: unreadable answer"]);
+      assert.equal(g.stats.deferred, 0);
+      assert.equal(keepReason({ nodes: g.nodes }, g), null);
+    } finally {
+      Investigation.prototype.crossCheck = original;
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a refused DNS check keeps nothing back", async () => {
+  const realFetch = globalThis.fetch;
+  try {
+    for (const dnsStatus of [402, 403, 429]) {
+      const domain = `refused${dnsStatus}.example`;
+      globalThis.fetch = makeFetch({ domain, dnsResponse: { error: "refused" }, dnsStatus });
+      const g = await investigate({ ...BASE_SEED, domain, start: "2026-12-06" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} });
+      assert.equal(g.questions.find((x) => x.capability === "dnsCheck").status, "not-checked");
+      assert.equal(g.stats.deferred, 0);
+      assert.equal(keepReason({ nodes: g.nodes, findings: g.findings }, g), null);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("the daily job asks for no DNS cross-check", async () => {
+  const realFetch = globalThis.fetch;
+  const paidUrls = [];
+  try {
+    const domain = "job.example";
+    globalThis.fetch = makeFetch({ domain, paidUrls, dnsResponse: { name: domain, record_type: "NS", has_record: true, values: ["a1.akam.net."] } });
+    const g = await investigate({ ...BASE_SEED, domain, start: "2026-12-07" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {}, dnsCheck: false });
+    assert.ok(g.findings.some((f) => f.kind === "infrastructure"), "Footing is still asked");
+    assert.ok(!g.questions.some((q) => q.capability === "dnsCheck"));
+    assert.ok(!g.calls.some((c) => c.miner?.id === "6769"));
+    assert.match(readFileSync(new URL("../api/_lib/cycle.js", import.meta.url), "utf8"), /investigate\(seed, \{[^\n]*dnsCheck: false \}\)/);
   } finally {
     globalThis.fetch = realFetch;
   }
