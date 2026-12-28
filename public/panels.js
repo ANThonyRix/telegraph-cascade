@@ -2,6 +2,7 @@
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Panel content: incident brief, node inspector, money ledger, verification trail. Pure DOM builders.
 import { el, div, span, btn, icon, link, date, details, json } from "./ui.js";
+import { placeFor } from "./places.js";
 import { STATUS, KINDS, pathTo, audM, range, revenueCounts } from "./core.js";
 
 export const badge = (status, text) => span(`badge st-${status}`, text || STATUS[status]?.label || status);
@@ -148,8 +149,9 @@ export function nodeInspector(graph, id, { onPick, onClose }) {
     div("row wrap", n.standing === "possible" ? chip("Possible exposure") : badge(n.status), n.ticker ? chip(`ASX: ${n.ticker}`) : null, n.industry ? chip(n.industry) : null),
     el("p", "muted", n.standing === "possible" ? whyPossible(graph, n) : STATUS[n.status]?.label ? explain(n) : ""),
   );
-  const where = n.place
-    ? el("small", "muted", `${[n.place.city, n.place.country].filter(Boolean).join(", ") || "Location not recorded"} · ${n.place.basis || "Headquarters"}`)
+  const place = placeFor(n);
+  const where = place
+    ? el("small", "muted", `${[place.city, place.country].filter(Boolean).join(", ") || "Location not recorded"} · ${place.basis || "Headquarters"}`)
     : el("small", "muted", "Location not recorded. Shown beside the organisation that links it.");
   return div(
     "inspector",

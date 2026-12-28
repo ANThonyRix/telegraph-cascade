@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Positions for cascade nodes in two layouts that share one coordinate space:
-//   geo    headquarters on the map of Australia; overseas headquarters on a ring by bearing from the origin;
-//          nodes without a recorded location orbit the organisation that links them (styled as unplaced).
+//   geo    headquarters where they are in the world. Organisations with no recorded location orbit the one that
+//          links them (styled as unplaced), or the middle of Australia when that one is overseas.
 //   rings  origin in the centre, one ring per order of consequence.
+import { placeFor } from "./places.js";
+
 export const project = (lon, lat) => [(lon - 110) * 16.2, (-lat - 7) * 18];
 export const CENTER = [384, 362];
-export const RING = { rx: 430, ry: 372 };
+/** The drawn world, from Iceland east to Greenland, as cut by tools/world.py: the Americas are right of Australia. */
+export const WORLD = { x: -2272, y: -1640, width: 6144, height: 3072 };
+const WEST = WORLD.x / 16.2 + 110;
+const onMap = (p) => project(p.lon < WEST ? p.lon + 360 : p.lon, p.lat);
 const TAU = Math.PI * 2;
-
-function bearing(lat1, lon1, lat2, lon2) {
-  const r = Math.PI / 180;
-  const y = Math.sin((lon2 - lon1) * r) * Math.cos(lat2 * r);
-  const x = Math.cos(lat1 * r) * Math.sin(lat2 * r) - Math.sin(lat1 * r) * Math.cos(lat2 * r) * Math.cos((lon2 - lon1) * r);
-  return Math.atan2(y, x); // radians clockwise from north
-}
 const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 // Possible exposure: one link from the origin by default, all of it or none when the switch says so.
@@ -36,38 +34,31 @@ export function parentsOf(graph) {
 export function geoLayout(graph, { showProviders = false, exposure = null } = {}) {
   const pos = new Map();
   const origin = graph.nodes.find((n) => n.depth === 0);
-  const o = origin?.place?.lat != null ? origin.place : { lat: -33.87, lon: 151.21 };
   const parent = parentsOf(graph);
-  const intl = [];
   const orbiting = [];
   for (const n of graph.nodes) {
-    const p = n.place;
+    const p = placeFor(n);
+    const overseas = p?.lat != null && p.country !== "Australia";
     if (n.depth === 0) {
-      pos.set(n.id, { xy: p?.lat != null && p.country === "Australia" ? project(p.lon, p.lat) : [...CENTER], placed: p?.lat != null });
+      pos.set(n.id, { xy: p?.lat != null ? onMap(p) : [...CENTER], placed: p?.lat != null, overseas });
       continue;
     }
     if (n.kind === "provider" && !showProviders) continue;
     if (!shown(n, exposure)) continue;
-    if (n.kind === "provider") intl.push(n);
-    else if (n.kind === "market" || n.kind === "sector") orbiting.push(n);
-    else if (p?.lat != null && p.country === "Australia") pos.set(n.id, { xy: project(p.lon, p.lat), placed: true });
-    // Overseas headquarters matter for suppliers; for demand that may move between shops, the Australian
-    // operation matters and its location is not recorded, so those stay beside the origin.
-    else if (p?.lat != null && !(n.tags || []).includes("possible beneficiary")) intl.push(n);
+    // For demand that may move between shops, the Australian operation matters, not a head office overseas. Its
+    // location is not recorded, so those stay beside the origin.
+    const local = overseas && (n.tags || []).includes("possible beneficiary");
+    if (p?.lat != null && !local && n.kind !== "market" && n.kind !== "sector") pos.set(n.id, { xy: onMap(p), placed: true, overseas });
     else orbiting.push(n);
   }
-  // Overseas: on the outer ring, at the bearing from the origin. Providers have no single location.
-  intl.forEach((n, i) => {
-    const b = n.place?.lat != null ? bearing(o.lat, o.lon, n.place.lat, n.place.lon) : (i / Math.max(1, intl.length)) * TAU;
-    const a = b - Math.PI / 2;
-    pos.set(n.id, { xy: [CENTER[0] + RING.rx * Math.cos(a), CENTER[1] + RING.ry * Math.sin(a)], placed: n.place?.lat != null, overseas: true });
-  });
   // Orbits: market and sector nodes beside their company; unplaced organisations beside the node that links them.
   const counts = new Map();
   for (const n of orbiting.sort((a, b) => (a.depth ?? 9) - (b.depth ?? 9))) {
     let anchor = parent.get(n.id);
     while (anchor && !pos.has(anchor) && parent.has(anchor)) anchor = parent.get(anchor);
-    const base = pos.get(anchor) || pos.get(origin?.id) || { xy: CENTER };
+    let base = pos.get(anchor) || pos.get(origin?.id) || { xy: CENTER };
+    // Cascade follows effects in Australia, so an organisation with no recorded place is not drawn overseas.
+    if (base.overseas && n.kind !== "market") base = { xy: CENTER };
     const k = counts.get(anchor) || 0;
     counts.set(anchor, k + 1);
     const r = n.kind === "market" ? 34 : n.kind === "sector" ? 52 : 66 + 16 * Math.floor(k / 7);
@@ -168,7 +159,7 @@ export function arc(a, b, seed = 0, bend = 0.18) {
   const dx = x2 - x1,
     dy = y2 - y1;
   const d = Math.hypot(dx, dy) || 1;
-  const s = (seed % 2 ? 1 : -1) * Math.min(90, d * bend);
+  const s = (seed % 2 ? 1 : -1) * Math.min(Math.max(90, d * 0.12), d * bend);
   const cx = (x1 + x2) / 2 - (dy / d) * s,
     cy = (y1 + y2) / 2 + (dx / d) * s;
   return `M${x1.toFixed(1)},${y1.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;

@@ -3,34 +3,26 @@
 // The cascade map. One persistent SVG stage: basemap, evidence-backed region shading, consequence links with
 // directional flow, nodes encoded by order, status and scale, and pan, zoom and pinch on every device.
 import { coast, states } from "./data/coast.js";
-import { world as elsewhere } from "./data/world.js";
 import { svg, el, icon } from "./ui.js";
-import { geoLayout, ringLayout, arc, hash, CENTER, RING } from "./layout.js";
+import { geoLayout, ringLayout, arc, hash, WORLD } from "./layout.js";
 import { pathTo } from "./core.js";
+import { createMap } from "./map.js";
+import { placeFor } from "./places.js";
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STATE_LABELS = { WA: [193, 322], NT: [411, 217], SA: [391, 398], QLD: [562, 251], NSW: [517, 446], VIC: [522, 509], TAS: [549, 644] };
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 const lerp = (a, b, t) => a + (b - a) * t;
 
-// The drawn world, from Africa round to Greenland and just short of the South Pole.
-const WORLD = { x: -2300, y: -1640, width: 6260, height: 3010 };
-
 export function createStage(host, { onSelect = () => {}, onHover = () => {}, onBackground = () => {}, insets = () => ({ top: 0, right: 0, bottom: 0, left: 0 }) } = {}) {
   const root = el("div", "stage");
   const canvas = svg("svg", { class: "stage-svg", viewBox: "0 0 860 740", role: "application", "aria-label": "Cascade map. Use Tab to move between organisations." });
   const defs = svg("defs", {});
   const marker = svg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "5", markerHeight: "5", orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: "arrowhead" }));
-  const edge = svg("clipPath", { id: "world-edge" }, svg("rect", WORLD));
-  defs.append(marker, edge);
+  defs.append(marker);
   const world = svg("g", { class: "world" });
-  const base = svg(
-    "g",
-    { class: "basemap", "aria-hidden": "true" },
-    svg("image", { href: "/data/relief.webp", width: 810, height: 720, preserveAspectRatio: "none" }),
-    svg("path", { d: elsewhere, class: "elsewhere", "clip-path": "url(#world-edge)" }),
-    svg("path", { d: coast, class: "land" }),
-  );
+  const map = createMap();
+  const base = svg("g", { class: "basemap", "aria-hidden": "true" }, map.root);
   const regionLayer = svg("g", { class: "regions", "aria-hidden": "true" });
   for (const [code, d] of Object.entries(states)) regionLayer.append(svg("path", { d, class: "state", "data-code": code }));
   base.append(regionLayer, svg("path", { d: coast, class: "coast" }));
@@ -39,12 +31,16 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
   const links = svg("g", { class: "links" });
   const leaders = svg("g", { class: "leaders", "aria-hidden": "true" });
   const nodes = svg("g", { class: "nodes" });
-  const overseas = svg("ellipse", { cx: CENTER[0], cy: CENTER[1], rx: RING.rx, ry: RING.ry, class: "overseas-ring", "aria-hidden": "true" });
-  world.append(base, overseas, ring, leaders, links, nodes);
+  world.append(base, ring, leaders, links, nodes);
   canvas.append(defs, world);
   const banner = el("div", "sim-banner", icon("bolt", 14), el("span", "", "Simulation"));
   banner.hidden = true;
-  root.append(canvas, banner);
+  // Says who is out of view overseas, and shows them.
+  const beyond = el("button", "beyond");
+  beyond.type = "button";
+  beyond.hidden = true;
+  beyond.onclick = () => fit(null, { all: true });
+  root.append(canvas, banner, beyond);
   host.append(root);
 
   let graph = null,
@@ -67,6 +63,9 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     world.setAttribute("transform", `translate(${view.x.toFixed(2)} ${view.y.toFixed(2)}) scale(${view.k.toFixed(4)})`);
     root.style.setProperty("--zk", (1 / (view.k * unit)).toFixed(4));
     root.dataset.zoom = view.k > 2.2 ? "close" : view.k > 1.3 ? "mid" : "far";
+    const [x0, y0] = [-view.x / view.k, -view.y / view.k];
+    const { r, s, ox, oy } = viewBoxSize();
+    map.draw([x0 - ox / s / view.k, y0 - oy / s / view.k, x0 + (r.width - ox) / s / view.k, y0 + (r.height - oy) / s / view.k], view.k * unit);
     declutter();
   }
   let tween = null;
@@ -125,9 +124,11 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     animate ? animateView(to, 280) : ((view = to), apply());
   }
   /** Fit the given node ids (or everything) into the part of the screen that panels leave uncovered. */
-  function fit(ids, { pad = 36, ms = 650, maxK = 3, all = false } = {}) {
+  function fit(ids, { pad = 36, ms = 650, maxK = 3, all = false, to = pos } = {}) {
     const pick = ids?.length ? ids : [...pos.keys()].filter((id) => all || !pos.get(id).overseas || layout !== "geo");
-    const pts = pick.map((id) => pos.get(id)?.xy).filter(Boolean);
+    // With anyone overseas in the picture, show the whole world rather than cut a continent.
+    if (all && layout === "geo" && pick.some((id) => to.get(id)?.overseas)) return animateView(worldView(), ms);
+    const pts = pick.map((id) => to.get(id)?.xy).filter(Boolean);
     if (!pts.length) pts.push([60, 60], [760, 680]);
     const xs = pts.map((p) => p[0]),
       ys = pts.map((p) => p[1]);
@@ -136,7 +137,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     if (x1 - x0 < minSpan) [x0, x1] = [(x0 + x1) / 2 - minSpan / 2, (x0 + x1) / 2 + minSpan / 2];
     if (y1 - y0 < minSpan * 0.8) [y0, y1] = [(y0 + y1) / 2 - minSpan * 0.4, (y0 + y1) / 2 + minSpan * 0.4];
     const { x: vx0, y: vy0, w: vw, h: vh } = clear();
-    const k = Math.max(0.35, Math.min(maxK, (vw - pad * 2) / (x1 - x0 + 30), (vh - pad * 2) / (y1 - y0 + 40)));
+    const k = Math.max(worldView().k, Math.min(maxK, (vw - pad * 2) / (x1 - x0 + 30), (vh - pad * 2) / (y1 - y0 + 40)));
     const cx = (x0 + x1) / 2,
       cy = (y0 + y1) / 2 - 8;
     animateView({ k, x: vx0 + vw / 2 - cx * k, y: vy0 + vh / 2 - cy * k }, ms);
@@ -237,7 +238,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     const v = Math.max(...m.map((x) => Math.abs(x.high ?? x.low)));
     return Math.min(46, 9 + Math.sqrt(v) * 1.5);
   }
-  const country = (n) => (pos.get(n.id)?.overseas && n.place?.country ? ` · ${n.place.country}` : "");
+  const country = (n) => (pos.get(n.id)?.overseas && placeFor(n)?.country ? ` · ${placeFor(n).country}` : "");
   function label(n) {
     const t = svg("text", { class: "label", x: 0, y: 0, "text-anchor": "middle" });
     const name = n.name.length > 30 ? n.name.slice(0, 28) + "…" : n.name;
@@ -421,6 +422,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     clearTimeout(declutterTimer);
     declutterTimer = setTimeout(() => {
       if (!graph) return;
+      pointBeyond();
       const { s, ox, oy } = viewBoxSize();
       const byId = new Map(graph.nodes.map((n) => [n.id, n]));
       const prio = (n, e) =>
@@ -490,6 +492,24 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
         if (line.length) label.before(svg("line", { class: "tether", ...tether(dx, dy, w, h, rad).ends }));
       }
     }, 60);
+  }
+  function pointBeyond() {
+    const { r, s, ox, oy } = viewBoxSize();
+    const inset = insets();
+    const out = graph.nodes.filter((n) => {
+      const p = pos.get(n.id);
+      if (!p?.overseas) return false;
+      const [x, y] = [ox + s * (view.x + view.k * p.xy[0]), oy + s * (view.y + view.k * p.xy[1])];
+      return x < inset.left || y < inset.top || x > r.width - inset.right || y > r.height - inset.bottom;
+    });
+    beyond.hidden = layout !== "geo" || !out.length;
+    if (beyond.hidden) return;
+    const origin = out.find((n) => n.depth === 0);
+    beyond.replaceChildren(icon("pin", 14), el("span", "", origin ? `${origin.name} is in ${placeFor(origin).country.replace(/^(?=United|Netherlands|Philippines)/, "the ")}. Show it` : `${out.length} ${out.length === 1 ? "company is" : "companies are"} overseas. Show ${out.length === 1 ? "it" : "them"}`));
+    beyond.style.left = `${(inset.left + r.width - inset.right) / 2}px`;
+    beyond.style.maxWidth = `${r.width - inset.left - inset.right - 24}px`;
+    // On phones it goes under the map buttons.
+    beyond.style.top = `${(innerWidth < 900 ? 58 : inset.top + 14) + (banner.hidden ? 0 : 42)}px`;
   }
   // The line from a node's edge to the nearest point of its name, and points along it for keeping it clear.
   function tether(dx, dy, w, h, rad) {
@@ -592,8 +612,7 @@ export function createStage(host, { onSelect = () => {}, onHover = () => {}, onB
     };
     requestAnimationFrame(frame);
     base.classList.toggle("faded", next === "rings");
-    overseas.classList.toggle("faded", next === "rings");
-    fit([...target.keys()], { ms: 850 });
+    fit([...target].filter(([, v]) => next === "rings" || !v.overseas).map(([id]) => id), { ms: 850, to: target });
   }
   function select(id, { silent = false, focus = true } = {}) {
     selected = id;
