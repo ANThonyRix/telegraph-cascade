@@ -56,7 +56,7 @@ test("Saved maps: affected and possibly exposed counts follow from their finding
     "au-home-affairs": [0, 19],
     "au-auspost-edi": [0, 12],
     "au-nab-settlement": [0, 10],
-    "au-bunnings-trade": [0, 9],
+    "au-bunnings-trade": [0, 8],
   };
   for (const [id, [affected, possible]] of Object.entries(expected)) {
     const g = JSON.parse(fs.readFileSync(new URL(`../public/data/cascades/${id}.json`, import.meta.url), "utf8"));

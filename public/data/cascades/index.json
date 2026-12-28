@@ -113,9 +113,9 @@
    "version": "eb1f310f1600",
    "generatedAt": "2026-12-24T11:41:39.054Z",
    "stats": {
-    "nodes": 17,
-    "links": 20,
-    "organisations": 10,
+    "nodes": 16,
+    "links": 19,
+    "organisations": 9,
     "sectors": 0,
     "providers": 6,
     "depth": 0,
@@ -123,11 +123,11 @@
     "estimated": 0,
     "stated": 0,
     "reported": 0,
-    "documented": 9,
+    "documented": 8,
     "observed": 7,
     "simulated": 0,
     "quantified": 0,
-    "findings": 46,
+    "findings": 45,
     "regions": [
      "ACT",
      "NSW",
@@ -142,8 +142,9 @@
     "deferred": 0,
     "verifiedQuotes": 0,
     "affected": 0,
-    "possible": 9,
-    "priceCrossChecks": 0
+    "possible": 8,
+    "priceCrossChecks": 0,
+    "rules": 2
    }
   },
   {

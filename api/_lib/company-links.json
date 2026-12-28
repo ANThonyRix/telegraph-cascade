@@ -177,7 +177,7 @@
    ]
   },
   "au-bunnings-trade": {
-   "question": "Which organisations say they handle Bunnings orders or purchase records?",
+   "question": "Which organisations say they handle Bunnings orders?",
    "reason": "No provider holds these links yet, so they were read from what the companies themselves publish.",
    "links": [
     {
@@ -199,16 +199,6 @@
      "url": "https://galaxy.maropost.com/s/article/Bunnings-Marketplace",
      "publishedAt": "2024-02-20",
      "publisher": "Maropost"
-    },
-    {
-     "name": "MYOB",
-     "role": "customer",
-     "relation": "MYOB receives invoices for PowerPass purchases at Bunnings",
-     "note": "Bunnings has not named PowerPass as a system that was accessed. No source says this incident reached it.",
-     "quote": "When you make a purchase at Bunnings using PowerPass, your invoice info will flow straight into MYOB",
-     "url": "https://www.myob.com/au/resources/post/how-smart-tradies-are-slashing-admin-time",
-     "publishedAt": "2025-10-07",
-     "publisher": "MYOB"
     }
    ]
   }

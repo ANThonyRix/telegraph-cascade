@@ -28,7 +28,7 @@ test("every link carries its quote, a dated official page and who published it",
   for (const [id, m] of Object.entries(data.maps))
     for (const l of m.links) {
       assert.ok(l.quote.length > 20 && l.publisher && l.relation && l.note, `${id}: ${l.name}`);
-      assert.match(l.url, /^https:\/\/(announcements\.asx\.com\.au|afgonline\.com\.au|afghomeloans\.com\.au|www\.nab\.com\.au|www\.mrisoftware\.com|www\.uber\.com|galaxy\.maropost\.com|www\.myob\.com)\//);
+      assert.match(l.url, /^https:\/\/(announcements\.asx\.com\.au|afgonline\.com\.au|afghomeloans\.com\.au|www\.nab\.com\.au|www\.mrisoftware\.com|www\.uber\.com|galaxy\.maropost\.com)\//);
       assert.match(l.publishedAt, /^\d{4}-\d{2}-\d{2}$/);
       assert.ok(["supplier", "customer"].includes(l.role));
     }
@@ -66,10 +66,8 @@ test("AFG: a loan or an insurance product is not shown as exposure, and the NAB 
 test("NAB and Bunnings: only those that rely on what was hit, and each says no source reports an effect", async () => {
   const names = (id) => data.maps[id].links.map((l) => l.name);
   assert.deepEqual(names(NAB), ["Urbanise", "MRI Software", "NSW Government"]);
-  assert.deepEqual(names(BUNNINGS), ["Uber", "Maropost", "MYOB"]);
+  assert.deepEqual(names(BUNNINGS), ["Uber", "Maropost"]);
   for (const id of [NAB, BUNNINGS]) for (const l of data.maps[id].links) assert.match(l.note, /[Nn]o source says/);
-  // Bunnings named the systems that were accessed, and PowerPass is not among them.
-  assert.match(data.maps[BUNNINGS].links.find((l) => l.name === "MYOB").note, /has not named PowerPass/);
   for (const id of [NAB, BUNNINGS]) {
     const g = await latest(id);
     assert.equal(g.questions.find((q) => q.id === "q-documents").text, data.maps[id].question);
