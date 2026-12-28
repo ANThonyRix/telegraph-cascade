@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // New in the community continuation, December 2026. See CHANGES.md.
-// Suppliers and customers an organisation names in its own documents, read directly where no miner holds a link.
+// Suppliers and customers an organisation, or the other party itself, names in its own documents, read directly where no miner holds a link.
 // They are added when a map is built and when a saved one is read, so a refresh cannot lose them. No miner is asked.
 // Each is a relationship only: it stays possible exposure unless a source says the organisation was affected.
 import { readFileSync } from "node:fs";
@@ -98,8 +98,8 @@ export function withCompanyLinks(graph, data = DATA) {
       id: QUESTION,
       capability: "record",
       status: "answered",
-      text: `Which suppliers and customers does ${origin.name} name in its own documents?`,
-      reason: "No provider holds these links yet, so they were read from the documents the organisation publishes.",
+      text: entry.question || `Which suppliers and customers does ${origin.name} name in its own documents?`,
+      reason: entry.reason || "No provider holds these links yet, so they were read from the documents the organisation publishes.",
       answer: `${entry.links.length} named, each with its quote, page and date. None is said to be affected.`,
       about: graph.origin,
       depth: 0,

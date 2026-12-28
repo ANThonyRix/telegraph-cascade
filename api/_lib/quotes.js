@@ -26,6 +26,8 @@ export function judge(page, quote) {
   if (text.length <= 200 || BLOCKED.test(raw.slice(0, 300))) return { result: UNREADABLE, why: "The reader got no usable text" };
   if (page.truncated)
     return { result: UNREADABLE, why: `The reader returned only the first ${raw.length} of ${page.full_length} characters, without these words` };
+  // Some pages hand the reader only an opening that breaks off with an ellipsis.
+  if (/(…|\.{3})\s*$/.test(raw)) return { result: UNREADABLE, why: "The reader got only the opening of this page, without these words" };
   return { result: NOT_FOUND };
 }
 
