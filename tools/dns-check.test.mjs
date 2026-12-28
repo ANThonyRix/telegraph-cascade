@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Apache-2.0
+// Independent DNS cross-check tests for SkyClaim DNS (#6769) against Osuwon Footing (#7039).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { MINERS, readDnsCheck, compareDnsProviders } from "../api/_lib/capabilities.js";
+import { investigate } from "../api/_lib/cascade.js";
+import { withAllowance } from "../api/_lib/telegraph.js";
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const BASE_SEED = {
+  id: "test-dns-cross-check",
+  name: "Acme Foods",
+  display: "Acme Foods",
+  asx: null,
+  domain: "acme.example",
+  rewind: "acme-2026-12",
+  consumer: false,
+  sector: "Food",
+  start: "2026-12-01",
+  title: "Cyber incident",
+  summary: "",
+  services: [],
+  timeline: [
+    {
+      at: "2026-12-01",
+      delta: "Incident reported",
+      known: "Acme Foods reported a cyber incident.",
+      source: { label: "Acme notice", url: "https://acme.example/notice", at: "2026-12-01" },
+    },
+  ],
+};
+
+function makeFetch({ domain = "acme.example", dnsResponse, footingProviders = ["Akamai"], paidUrls = null, dnsStatus = 200 }) {
+  return async (url, opts = {}) => {
+    const u = new URL(url);
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (u.pathname.endsWith("/epoch")) return json({ current_epoch: 300 });
+    const id = u.pathname.match(/\/api\/miners\/(\d+)$/)?.[1];
+    if (id) {
+      return json({
+        miner: {
+          registration_id: Number(id),
+          slug: id === "6769" ? "skyclaim-dns-ip-v1" : "mock-miner",
+          activation_status: "active",
+          validation: [{ routable: true }],
+          min_price_usdc: "10000",
+        },
+      });
+    }
+    if (/\/engine\/ask\//.test(u.pathname)) {
+      if (paidUrls) paidUrls.push(u.pathname);
+      if (u.pathname.endsWith("/6769")) {
+        return json({ result: { result: dnsResponse, miner_id: "6769", cost_usd: 0.01 } }, dnsStatus);
+      }
+      if (u.pathname.endsWith("/7039")) {
+        const p = body?.payload || {};
+        if (p.incident) {
+          return json({
+            result: {
+              result: {
+                result: {
+                  reason: "Saved run",
+                  rewind: {
+                    available: true,
+                    as_of: "2026-12-01",
+                    confirmed_shops: [{ shop: "beta.example", confirmed_later: { by: "Acme notice", url: "https://acme.example/notice", date: "2026-12-01" } }],
+                  },
+                },
+              },
+              miner_id: "7039",
+              cost_usd: 0.01,
+            },
+          });
+        }
+        if (p.domains) {
+          return json({
+            result: {
+              result: {
+                result: {
+                  query: "footing",
+                  organisations: p.domains.split(",").map((d) => ({
+                    domain: d,
+                    read_at: "2026-12-28T00:00:00Z",
+                    records: (d === domain ? footingProviders : ["Akamai"]).map((pr) => ({
+                      record_type: "NS",
+                      hostname: d,
+                      record: pr === "Akamai" ? "a1.akam.net." : "ns1.cloudflare.com.",
+                      provider: pr,
+                      service: `${pr} DNS`,
+                      strength: "in use now",
+                    })),
+                  })),
+                  shared: [],
+                },
+              },
+              miner_id: "7039",
+              cost_usd: 0.01,
+            },
+          });
+        }
+        return json({ result: { result: { result: { query: "impact", reason: "not in dataset" } }, miner_id: "7039", cost_usd: 0.01 } });
+      }
+      return json({ result: { result: {}, cost_usd: 0.01 } });
+    }
+    if (u.host === "skyclaimpro.vercel.app") return json(dnsResponse, dnsStatus);
+    if (u.host === "osuwon-footing.ace-won.workers.dev") {
+      if (u.searchParams.get("incident")) {
+        return json({
+          result: {
+            reason: "Saved run",
+            rewind: {
+              available: true,
+              as_of: "2026-12-01",
+              confirmed_shops: [{ shop: "beta.example", confirmed_later: { by: "Acme notice", url: "https://acme.example/notice", date: "2026-12-01" } }],
+            },
+          },
+        });
+      }
+      if (u.searchParams.get("domains")) {
+        return json({
+          result: {
+            query: "footing",
+            organisations: u.searchParams
+              .get("domains")
+              .split(",")
+              .map((d) => ({
+                domain: d,
+                read_at: "2026-12-28T00:00:00Z",
+                records: (d === domain ? footingProviders : ["Akamai"]).map((p) => ({
+                  record_type: "NS",
+                  hostname: d,
+                  record: p === "Akamai" ? "a1.akam.net." : "ns1.cloudflare.com.",
+                  provider: p,
+                  service: `${p} DNS`,
+                  strength: "in use now",
+                })),
+              })),
+            shared: [],
+          },
+        });
+      }
+      if (u.searchParams.get("organisation") === "Acme Foods") {
+        return json({
+          result: {
+            query: "impact",
+            reason: "Acme Foods links",
+            relies_on_it: [
+              {
+                order: 1,
+                organisation: "Beta Logistics",
+                path: [
+                  {
+                    supplier: "Acme Foods",
+                    customer: "Beta Logistics",
+                    supplies: "freight",
+                    quote: "Beta Logistics relies on Acme Foods",
+                    source_url: "https://beta.example/report.pdf",
+                    source_type: "annual report",
+                    document_date: "2026-03-01",
+                    status: "current",
+                  },
+                ],
+              },
+            ],
+            sells_to_it: [],
+          },
+        });
+      }
+      return json({ result: { query: "impact", reason: "not in dataset" } });
+    }
+    if (u.host === "countersign.ink") return json({ articles: [] });
+    if (u.host === "truth.truvian.xyz") return json({ items: [] });
+    if (u.host === "www.wikidata.org") return json({ search: [] });
+    return json({ error: "unexpected " + url }, 404);
+  };
+}
+
+test("readDnsCheck normalises live-shaped #6769 NS, MX and TXT answers", () => {
+  const ns = readDnsCheck({
+    name: "woolworths.com.au",
+    domain: "woolworths.com.au",
+    record_type: "NS",
+    has_record: true,
+    dns_status: 0,
+    ad_validated: false,
+    record_count: 2,
+    records: [
+      { name: "woolworths.com.au.", type: 2, ttl: 3600, data: "a1-20.akam.net." },
+      { name: "woolworths.com.au.", type: 2, ttl: 3600, data: "a12-65.akam.net." },
+    ],
+    values: ["a1-20.akam.net.", "a12-65.akam.net."],
+    resolver: "dns.google",
+  });
+  assert.equal(ns.domain, "woolworths.com.au");
+  assert.equal(ns.recordType, "NS");
+  assert.deepEqual(ns.providers, ["Akamai"]);
+  assert.equal(ns.resolver, "dns.google");
+
+  const mx = readDnsCheck({
+    name: "woolworths.com.au",
+    record_type: "MX",
+    has_record: true,
+    values: ["10 aspmx.l.google.com.", "20 alt1.aspmx.l.google.com."],
+    resolver: "dns.google",
+  });
+  assert.deepEqual(mx.providers, ["Google"]);
+
+  const txt = readDnsCheck({
+    name: "woolworths.com.au",
+    record_type: "TXT",
+    has_record: true,
+    values: ["v=spf1 include:spf-00331a03.pphosted.com ~all"],
+    resolver: "dns.google",
+  });
+  assert.deepEqual(txt.providers, []);
+  assert.equal(txt.hasRecord, true);
+
+  assert.deepEqual(readDnsCheck(null).providers, []);
+});
+
+test("compareDnsProviders reports agreement and keeps both sides on disagreement", () => {
+  const agree = compareDnsProviders({
+    domain: "woolworths.com.au",
+    recordType: "NS",
+    footingProviders: ["Akamai"],
+    dns: readDnsCheck({ record_type: "NS", has_record: true, values: ["a1-20.akam.net."] }),
+  });
+  assert.equal(agree.matched, true);
+  assert.equal(agree.disagreed, false);
+  assert.match(agree.result, /Agreed with Osuwon Footing \(#7039\) on Akamai \(NS\)/);
+
+  const disagree = compareDnsProviders({
+    domain: "acme.example",
+    recordType: "NS",
+    footingProviders: ["Akamai"],
+    dns: readDnsCheck({ record_type: "NS", has_record: true, values: ["ns1.cloudflare.com."] }),
+  });
+  assert.equal(disagree.matched, false);
+  assert.equal(disagree.disagreed, true);
+  assert.deepEqual(disagree.onlyFooting, ["Akamai"]);
+  assert.deepEqual(disagree.onlyDns, ["Cloudflare"]);
+  assert.match(disagree.result, /Both kept for review/);
+});
+
+test("infrastructurePass marks agreement and preserves both providers on disagreement", async () => {
+  assert.equal(MINERS.dnsCheck.id, "6769");
+  assert.equal(MINERS.dnsCheck.slug, "skyclaim-dns-ip-v1");
+  const realFetch = globalThis.fetch;
+
+  try {
+    // 1. Agreement case
+    globalThis.fetch = makeFetch({
+      domain: "agree.example",
+      footingProviders: ["Akamai"],
+      dnsResponse: { name: "agree.example", record_type: "NS", has_record: true, values: ["a1-20.akam.net."], resolver: "dns.google" },
+    });
+    const agreed = await investigate(
+      { ...BASE_SEED, domain: "agree.example" },
+      { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} },
+    );
+    const acmeAgreedFinding = agreed.findings.find(
+      (f) => f.kind === "infrastructure" && f.object === "provider:akamai" && f.verification?.by === "skyclaim-dns-ip-v1",
+    );
+    assert.ok(acmeAgreedFinding, "Footing NS finding receives SkyClaim DNS cross-check");
+    assert.equal(acmeAgreedFinding.verification.matched, true);
+    assert.equal(acmeAgreedFinding.verification.disagreed, false);
+    assert.ok(agreed.calls.some((c) => c.miner?.id === "6769" && c.ok));
+
+    // 2. Disagreement case: Footing sees Akamai, SkyClaim DNS sees Cloudflare. Neither dropped.
+    globalThis.fetch = makeFetch({
+      domain: "disagree.example",
+      footingProviders: ["Akamai"],
+      dnsResponse: { name: "disagree.example", record_type: "NS", has_record: true, values: ["ns1.cloudflare.com."], resolver: "dns.google" },
+    });
+    const disagreed = await investigate(
+      { ...BASE_SEED, domain: "disagree.example", start: "2026-12-02" },
+      { limits: { placeLookups: 0, budgetMs: 20_000 }, env: {} },
+    );
+    const providerIds = disagreed.nodes.filter((n) => n.kind === "provider").map((n) => n.id);
+    assert.ok(providerIds.includes("provider:akamai"), "Osuwon Footing provider kept");
+    assert.ok(providerIds.includes("provider:cloudflare"), "SkyClaim DNS disagreeing provider added");
+    const disFinding = disagreed.findings.find(
+      (f) => f.kind === "infrastructure" && f.object === "provider:akamai" && f.verification?.disagreed === true,
+    );
+    assert.ok(disFinding, "Original Footing finding flagged with disagreement");
+    assert.equal(disFinding.verification.matched, false);
+    const originNode = disagreed.nodes.find((n) => n.id === disagreed.origin);
+    assert.ok(originNode.open.some((o) => /DNS check disagreement on disagree\.example/.test(o)));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("dnsCheck #6769 routes through Telegraph and respects the shared spending allowance", async () => {
+  const realFetch = globalThis.fetch;
+  const paidUrls = [];
+  globalThis.fetch = makeFetch({
+    domain: "budget.example",
+    footingProviders: ["Akamai"],
+    dnsResponse: { name: "budget.example", record_type: "NS", has_record: true, values: ["a1.akam.net."], resolver: "dns.google" },
+    paidUrls,
+  });
+  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "z".repeat(24), TELEGRAPH_URL: "https://node.priced.example" };
+  try {
+    const allowance = { usd: 0.12, spent: 0, closed: false };
+    const g = await withAllowance(allowance, () =>
+      investigate({ ...BASE_SEED, domain: "budget.example", rewind: "budget-2026-12", start: "2026-12-03" }, { limits: { placeLookups: 0, budgetMs: 20_000 }, env: keyEnv }),
+    );
+    assert.ok(
+      paidUrls.some((p) => p.endsWith("/engine/ask/6769")),
+      `routes #6769 through Telegraph key path (paid=${paidUrls.join(",")}, calls=${g.calls.map((c) => `${c.miner?.id}:${c.transport}:${c.ok}:${c.error}`).join("|")})`,
+    );
+    assert.ok(allowance.spent <= 0.12 + 1e-9, `spent ${allowance.spent} stays within allowance`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

@@ -14,6 +14,8 @@ import {
   readDependencies,
   readAftermath,
   readInfrastructure,
+  readDnsCheck,
+  compareDnsProviders,
   readSpending,
   readDisclosures,
   readPrice,
@@ -233,7 +235,7 @@ class Investigation {
     // The retry of a timed-out request must still leave time to finish and save the run.
     const r = await ask(miner, payload, { question: question.text, env: this.env, deadline: this.started + this.limits.budgetMs + 8_000 });
     // An extra: a run that could not read it is no less complete, so it never counts against saving the map.
-    if (capability === "fundamentals") r.provenance.optional = true;
+    if (capability === "fundamentals" || capability === "dnsCheck") r.provenance.optional = true;
     this.calls.push(r.provenance);
     question.callIds = [...(question.callIds || []), r.provenance.id];
     this.emit("call", { call: r.provenance, questionId: question.id });
@@ -1399,6 +1401,8 @@ class Investigation {
       .sort((a, b) => (this.depthOf(a.id) - this.depthOf(b.id)) || (a.status === "confirmed" ? -1 : 1))
       .slice(0, 12);
     const batches = [orgs.slice(0, 6), orgs.slice(6, 12)].filter((b) => b.length >= 2);
+    const nsFindingsByDomain = new Map();
+    const orgByDomain = new Map(orgs.map((n) => [n.domain, n]));
     await Promise.all(
       batches.map(async (batch) => {
         const q = this.question({
@@ -1436,6 +1440,11 @@ class Investigation {
             callId: r.provenance.id,
             verification: { method: "Passive public DNS read through DNS over HTTPS", result: "Records as published when read" },
           });
+          if ((u.recordTypes || []).includes("NS")) {
+            const list = nsFindingsByDomain.get(u.domain) || [];
+            list.push({ provider: u.provider, finding: f });
+            nsFindingsByDomain.set(u.domain, list);
+          }
           this.link({
             from: owner.id,
             to: id,
@@ -1466,6 +1475,100 @@ class Investigation {
         this.emit("question-done", { question: q });
       }),
     );
+
+    // Independent DNS cross-check via SkyClaim DNS (#6769) against Osuwon Footing (#7039) NS records.
+    // Capped at 2 domains per run to stay well inside the shared daily spending limit.
+    const checkDomains = [...new Set([
+      ...(this.seed.domain && nsFindingsByDomain.has(this.seed.domain) ? [this.seed.domain] : []),
+      ...nsFindingsByDomain.keys(),
+    ])].slice(0, 2);
+    for (const domain of checkDomains) {
+      if (this.callCount >= this.limits.maxCalls - INFRA_CALLS || this.outOfTime()) break;
+      const owner = orgByDomain.get(domain);
+      const entries = nsFindingsByDomain.get(domain) || [];
+      if (!owner || !entries.length) continue;
+      const q = this.question({
+        capability: "dnsCheck",
+        text: `Does an independent NS lookup (#6769) agree with Osuwon Footing (#7039) on ${domain}?`,
+        payload: { name: domain, record_type: "NS" },
+        about: owner.id,
+        depth: 1,
+        reason: "Cross-check shared DNS providers independently and show any disagreement instead of picking one.",
+      });
+      if (!q) continue;
+      const qi = this.queue.indexOf(q);
+      if (qi >= 0) this.queue.splice(qi, 1);
+      q.status = "running";
+      const r = await this.call("dnsCheck", q.payload, q);
+      if (!r.ok) {
+        q.status = r.skipped ? "deferred" : "failed";
+        q.answer = r.provenance.error;
+        continue;
+      }
+      const dns = readDnsCheck(r.data);
+      const cmp = compareDnsProviders({
+        domain,
+        recordType: "NS",
+        footingProviders: entries.map((e) => e.provider),
+        dns,
+      });
+      const method = "Independent DNS check (#6769) vs Osuwon Footing (#7039)";
+      const verification = {
+        method,
+        by: MINERS.dnsCheck.slug,
+        matched: cmp.matched,
+        disagreed: cmp.disagreed,
+        result: cmp.result,
+        resolver: dns.resolver,
+        footing: cmp.footing,
+        dnsCheck: cmp.dnsCheck,
+        callId: r.provenance.id,
+      };
+      for (const e of entries) {
+        e.finding.verification = verification;
+      }
+      const readDay = new Date().toISOString().slice(0, 10);
+      const dnsEvidence = dns.values.slice(0, 3).map((val) => ({
+        quote: `NS ${domain} → ${val}`,
+        publisher: `SkyClaim DNS (${dns.resolver || "DoH"})`,
+        publishedAt: readDay,
+        sourceType: "DNS record",
+      }));
+      if (cmp.disagreed) {
+        // Keep Osuwon Footing's provider nodes untouched and also add any provider uniquely seen by #6769.
+        for (const extraProvider of cmp.onlyDns) {
+          const id = "provider:" + plain(extraProvider).replace(/ /g, "-");
+          this.node({ id, name: extraProvider, kind: "provider", status: "observed", depth: null, firstSeen: readDay });
+          const fExtra = this.finding({
+            kind: "infrastructure",
+            subject: owner.id,
+            object: id,
+            statement: `${domain} shows ${extraProvider} (NS) in SkyClaim DNS (#6769), disagreeing with Osuwon Footing (#7039). Both kept for review.`,
+            status: "observed",
+            publishedAt: readDay,
+            evidence: dnsEvidence,
+            questionId: q.id,
+            callId: r.provenance.id,
+            verification,
+          });
+          this.link({
+            from: owner.id,
+            to: id,
+            kind: "infrastructure",
+            relation: `${domain} → ${extraProvider}: NS (SkyClaim #6769, disagrees with #7039)`,
+            status: "observed",
+            firstSeen: readDay,
+            evidence: fExtra.evidence,
+            findingIds: [fExtra.id],
+            regions: [],
+          });
+        }
+        owner.open = [...new Set([...(owner.open || []), `DNS check disagreement on ${domain}: ${cmp.result}`])];
+      }
+      q.status = "answered";
+      q.answer = cmp.result;
+      this.emit("question-done", { question: q });
+    }
   }
 
   depthOf(id) {
