@@ -100,3 +100,41 @@ test("The address answers a repeated question without asking anyone again", asyn
     globalThis.fetch = real;
   }
 });
+
+test("Follow-up answers to a question already answered do not use a run; made-up ones on a new question do", async () => {
+  const { Readable } = await import("node:stream");
+  const { default: handler } = await import("../api/situation.js");
+  forget();
+  const answer = JSON.stringify({ needs: [{ kind: "power", what: "electricity", who: [], behind: "", if_lost: "work stops" }], serves: [] });
+  const real = globalThis.fetch;
+  // Its own node address, so no price looked up by an earlier test is remembered for these calls.
+  const set = { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_JOB_RESERVE_USD: "0", TELEGRAPH_URL: "https://node.example.com" };
+  Object.assign(process.env, set);
+  globalThis.fetch = async (u) => {
+    const id = /\/api\/miners\/(\d+)/.exec(String(u))?.[1];
+    const body = id ? { miner: { registration_id: Number(id), activation_status: "active", min_price_usdc: "10000" } } : { result: { answer }, cost_usd: 0.01 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const post = async (text, answers = []) => {
+    let out = "";
+    const req = Object.assign(Readable.from([JSON.stringify({ text, answers })]), { method: "POST", url: "/api/situation", headers: { "content-type": "application/json", "x-real-ip": "192.0.2.7" }, socket: {} });
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (out += s), end: (s) => (out += s || "") };
+    await handler(req, res);
+    return JSON.parse(out);
+  };
+  const reply = (a) => [{ q: "Do you sell online?", a }];
+  try {
+    for (const text of ["I mend umbrellas", "I sharpen knives", "I repair clocks"]) {
+      const r = await post(text);
+      assert.equal(r.ok, true, `${text}: ${r.error} ${JSON.stringify(r.calls?.map((c) => c.error))}`);
+    }
+    assert.match((await post("I tune pianos")).limited, /3 runs of your own situation/);
+    assert.match((await post("I tune pianos", reply("yes"))).limited, /3 runs/, "answers do not make a new question free");
+    const followed = await post("I mend umbrellas", reply("yes"));
+    assert.equal(followed.ok, true);
+    assert.equal(followed.reusedAt, undefined, "it is asked again, with the answer");
+  } finally {
+    globalThis.fetch = real;
+    for (const k of Object.keys(set)) delete process.env[k];
+  }
+});

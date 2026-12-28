@@ -2,7 +2,7 @@
 // The simulation in plain words: the sentence says what the map holds, and insider terms stay out of it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answer, groups } from "../public/simulate.js";
+import { answer, groups, needsSites } from "../public/simulate.js";
 import { detonate, targets, SCENARIOS, ruleFor } from "../api/_lib/detonate.js";
 
 const g = (nodes, more = {}) => ({ target: { name: "Telstra" }, horizonDays: 7, nodes: [{ depth: 0, status: "origin" }, ...nodes], ...more });
@@ -44,4 +44,14 @@ test("every node is in exactly one group, and every explanation avoids insider t
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("a power cut with no sites chosen asks where you operate, and is not an empty result", () => {
+  const grid = (nodes) => ({ ...g(nodes), target: { id: "grid:nsw1", name: "New South Wales and the ACT power grid" } });
+  assert.equal(needsSites(grid([])), true);
+  assert.equal(answer(grid([]))[0], "Choose where you operate to see your own sites.");
+  const mine = grid([{ id: "you:nsw", name: "Your sites in NSW", depth: 1, status: "simulated", userStated: true, relation: "They are without power." }]);
+  assert.equal(needsSites(mine), false);
+  assert.equal(answer(mine)[0], "Your sites in NSW: They are without power.");
+  assert.equal(needsSites(g([])), false, "only a power grid asks");
 });

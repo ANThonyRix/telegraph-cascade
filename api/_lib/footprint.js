@@ -160,7 +160,7 @@ function matchProviderRoutes({ cascades, domain, byName, seenShared, checkedAt, 
 }
 
 /**
- * Live domain check for My company: reuses Countersign Enrich (#6763) for SaaS, CDN, cloud and email providers
+ * Live domain check for My situation: reuses Countersign Enrich (#6763) for SaaS, CDN, cloud and email providers
  * alongside SkyClaim DNS (#6769) for independent public NS records. Both are optional and report "not-checked"
  * if a miner does not answer; disagreements on NS providers are shown with both sides kept.
  */

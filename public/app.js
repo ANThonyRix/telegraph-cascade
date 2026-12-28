@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Changed in the community continuation, December 2026. See CHANGES.md.
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
-// reached, what it cost, who says so, what could follow); Replay, My company, Forecast scores and Developers are tools.
+// reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { answer, groups, lengthOf, recoveryWords } from "./simulate.js";
+import { needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -19,7 +19,7 @@ const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {},
 const ROUTES = {
   ...Object.fromEntries(STEPS.map((s) => [s.route, { title: s.title, icon: s.icon, step: true }])),
   replay: { title: "Replay by date", icon: "replay" },
-  footprint: { title: "My company", icon: "pin" },
+  footprint: { title: "My situation", icon: "pin" },
   calibration: { title: "Forecast scores", icon: "pulse" },
   developers: { title: "For developers", icon: "book" },
 };
@@ -147,7 +147,9 @@ function buildRail() {
   const home = routeLink("live", icon("layers", 26), span("rail-word", "Cascade"));
   home.className = "rail-item brand";
   home.setAttribute("aria-label", "Telegraph Cascade home");
-  const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)));
+  const mineItem = item("footprint");
+  mineItem.classList.add("rail-mine");
+  const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)), mineItem);
   const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
   const tip = span("rail-tip");
   tip.setAttribute("aria-hidden", "true");
@@ -229,17 +231,20 @@ function nextLink(route, text) {
   a.className = "next";
   return a;
 }
-function netStatus(feed) {
+// What the dot says comes from the server. Until it answers, or while the saved copy is on screen, nothing is claimed.
+let feedEpoch = null;
+function netStatus() {
   const n = $("#net");
-  const mode = state.index?.transport;
-  const viaTelegraph = mode?.startsWith("telegraph");
-  n.replaceChildren(
-    span("rail-ico", span(`dot ${viaTelegraph ? "ok" : "warn"}`)),
-    span("rail-word", span("", viaTelegraph ? "Calls go through Telegraph" : "Calls go straight to miners"), feed?.telegraph?.epoch ? el("small", "", `Epoch ${feed.telegraph.epoch}`) : null),
-  );
-  n.title = viaTelegraph
-    ? "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."
-    : "No Telegraph key is configured on this server, so each miner is asked directly, not through Telegraph. Each call says how it went.";
+  const mode = state.index?.transport === "snapshot" ? null : state.index?.transport;
+  const [tone, label, title] = !mode
+    ? ["", "Checking", "Waiting for the server to say how it sends its calls."]
+    : throughTelegraph()
+      ? [" ok", "Calls go through Telegraph", "New calls from this server go through Telegraph. Each call says how it went; saved maps keep how they were made."]
+      : mode === "direct-endpoint"
+        ? [" warn", "Calls go straight to miners", "No Telegraph key is configured on this server, so each miner is asked directly, not through Telegraph. Each call says how it went."]
+        : [" warn", "New calls are off", "This server is not set up to make new calls. Saved maps keep how they were made."];
+  n.replaceChildren(span("rail-ico", span(`dot${tone}`)), span("rail-word", span("", label), feedEpoch ? el("small", "", `Epoch ${feedEpoch}`) : null));
+  n.title = title;
 }
 
 // Say "through Telegraph" only when this server's calls go through it.
@@ -335,8 +340,24 @@ async function loadIndex() {
       capabilities: [],
       gaps: [],
     };
+    askAgain();
   }
+  netStatus();
   return state.index;
+}
+// The saved copy is on screen because the server did not answer. Ask again, and take its answer when it comes.
+function askAgain(waits = [3, 10, 30, 60]) {
+  if (!waits.length) return;
+  setTimeout(
+    () =>
+      request("/api/cascade", null, 20000)
+        .then((index) => {
+          state.index = index;
+          netStatus();
+        })
+        .catch(() => askAgain(waits.slice(1))),
+    waits[0] * 1000,
+  );
 }
 const cache = new Map();
 async function loadCascade(id) {
@@ -357,9 +378,12 @@ const incidentMeta = (id) => seed.incidents.find((i) => i.id === id) || state.in
 const simulating = () => state.route === "detonate" && !!state.detonate.result;
 // A case worked out for your own situation takes the map while it is open.
 const mine = () => (state.route === "footprint" && state.footprint.about.result && state.footprint.about.cases) || null;
+// On My situation, until there is something of the visitor's own to draw, the map is Australia alone.
+const BLANK = { incidentId: "blank", nodes: [], links: [], findings: [] };
 function current() {
   if (simulating()) return state.detonate.result;
   if (mine()) return caseMap(state.footprint.about.result, mine());
+  if (state.route === "footprint" && !state.footprint.route) return BLANK;
   let g = state.cascade;
   if (!g) return null;
   if (state.asOf) g = projectAsOf(g, state.asOf);
@@ -481,7 +505,8 @@ function incidentList() {
   };
   const disc = (state.index?.discovered || []).filter((c) => c.status !== "investigated");
   left.replaceChildren(
-    head("Which hack do you want to follow?", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start."),
+    askHere(),
+    div("brief-head hacks-head", el("h2", "", "Which hack do you want to follow?"), el("p", "lead", "Cascade shows who else gets hurt when one Australian company is hacked or knocked offline. Pick one to start.")),
     div("case-list", ...(state.index?.incidents || []).map(row)),
     disc.length
       ? section(
@@ -1001,7 +1026,7 @@ async function detonateControls() {
     s.style.setProperty("--i", String(items.findIndex(([v]) => v === d[key])));
     return s;
   };
-  // Power grid targets ask where you operate (the same states as My company) and how long backup power lasts.
+  // Power grid targets ask where you operate (the same states as My situation) and how long backup power lasts.
   const f = state.footprint.input;
   const power = div("grid-inputs");
   const cost = el("small", "muted");
@@ -1192,7 +1217,7 @@ function detonateBrief(g) {
   return div(
     "brief sim",
     div("brief-head", el("h2", "", `If ${g.target.name} fails`), el("p", "sim-setup muted", `Simulation · ${lengthOf(d.hours)} · ${g.scenarioLabel}`), ...answer(g).map((line) => el("p", "lead", line)), el("p", "muted", "This is a what-if. It has not happened, and nobody has worked out how likely it is to happen.")),
-    div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
+    needsSites(g) ? btn("btn outline", "Choose where you operate", () => left.querySelector(".grid-inputs")?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }), icon("pin", 15), "Choose where you operate") : div("stats three", stat("Would feel it", String(s.exposed ?? hit.length), g.durationMatters === false ? "however long it lasts" : `within ${g.horizonDays} day${g.horizonDays > 1 ? "s" : ""}`), stat("Later or not certain", String(later.length + unsure.length)), stat("Steps away", String(s.depth ?? 0), s.depth ? "the furthest one hit" : null)),
     assumed ? section(`What ${g.scenarioLabel} means here`, el("p", "", assumed)) : null,
     d.targets?.targets.find((x) => x.id === g.target.id)?.recovery ? recoveryCard(g.target.id, d.hours) : null,
     hit.length ? section("Who would feel it", ...hit.slice(0, 14).map(person), hit.length > 14 ? details(`${hit.length - 14} more`, ...hit.slice(14).map(person)) : null) : null,
@@ -1291,6 +1316,42 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
+const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 3 times a day.";
+const EXAMPLES = [
+  "I sell strawberries at a roadside stand in Western Australia",
+  "I run a hair salon in Adelaide and most people pay by card",
+  "I deliver parcels around Geelong in my own van",
+];
+// The box on the home page. Pressing the button opens My situation and asks there.
+function askHere() {
+  const a = state.footprint.about;
+  const box = el("textarea");
+  box.rows = 2;
+  box.maxLength = 300;
+  box.value = a.text;
+  box.placeholder = "For example: I run a small cafe in Hobart";
+  box.setAttribute("aria-label", "Tell us what you do");
+  const ask = async () => {
+    const text = box.value.trim();
+    if (text.length < 5) return box.focus(), toast("Write a few words about what you do.");
+    if (text !== a.result?.about) a.answers = {};
+    // Nothing the visitor cannot see on this page is sent with their words.
+    Object.assign(a, { text, domain: "" });
+    await go("footprint");
+    runAbout();
+  };
+  box.onkeydown = (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.preventDefault(), ask();
+  };
+  const form = div(
+    "ask-home",
+    head("Tell us what you do and see what could affect you"),
+    el("label", "field", box),
+    btn("btn primary", "See what could affect me", ask, icon("target", 16), "See what could affect me", icon("arrow", 15)),
+    el("small", "muted", PRIVACY),
+  );
+  return form;
+}
 const DOMAIN_RE = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
 const cleanDomainInput = (raw) => String(raw || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
 function aboutForm() {
@@ -1323,11 +1384,23 @@ function aboutForm() {
   dom.onkeydown = (e) => {
     if (e.key === "Enter") e.preventDefault(), go();
   };
+  // An example only fills the box. The visitor still presses the button, and it is asked like any other words.
+  const examples = div("examples", el("small", "muted", "Or start from an example:"), ...EXAMPLES.map((x) => btn("chip toggle", x, () => {
+    box.value = a.text = x;
+    box.focus();
+  }, x)));
   return [
     el("label", "field", span("", "What do you do?"), box),
+    examples,
     el("label", "field", span("", "Website domain (optional)"), dom),
     btn("btn primary", "Show what I depend on", go, icon("target", 16), "Show what I depend on", icon("arrow", 15)),
-    el("small", "muted", "Your words go to two outside miners, so leave out names and anything private. Adding a domain also checks public DNS and web services (#6763, #6769) without sending the domain to those two miners. You can ask 3 times a day, and sending an answer to a follow-up question counts as one. Each run costs this site up to 0.06 test USDC (0.08 with a domain). You pay nothing."),
+    el("small", "muted", PRIVACY),
+    details(
+      "How this works",
+      el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
+      el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
+      el("p", "muted", "Each run may cost this site up to 0.06 test USDC (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
+    ),
   ];
 }
 async function runAbout() {
@@ -1350,7 +1423,7 @@ async function runAbout() {
   } catch (e) {
     if (run !== a.run) return;
     a.result = null;
-    a.error = e.limited || "Neither miner gave an answer that could be read. Try again in a minute.";
+    a.error = e.limited || "No answer could be read. Try again in a minute.";
   }
   a.busy = false;
   if (state.route !== "footprint") return;
@@ -1360,7 +1433,7 @@ async function runAbout() {
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 function aboutBrief() {
   const a = state.footprint.about;
-  if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two miners what this relies on. It usually takes 5 to 20 seconds."));
+  if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."));
   if (a.error) return el("p", "notice", a.error);
   const r = a.result;
   if (!r) return null;
@@ -1917,7 +1990,7 @@ function palette() {
   const g = current();
   const incidents = state.index?.incidents || [];
   // Every saved map is read, so a company in a hack that is not open can be found too.
-  const maps = new Map(g && !mine() ? [[g.incidentId, g]] : []);
+  const maps = new Map(g && g !== BLANK && !mine() ? [[g.incidentId, g]] : []);
   const open = ({ route, id, node }) => async () => {
     await go(route, { id });
     if (node) select(node);
@@ -1927,7 +2000,9 @@ function palette() {
     input.oninput();
     input.focus();
   };
+  let note = null;
   const items = () => {
+    note = null;
     const q = input.value.toLowerCase().trim();
     if (!q) return examples(incidents, state.incidentId).map((x) => ({ label: x, hint: "Example", stay: true, run: fill(x) }));
     const acts = [
@@ -1938,7 +2013,10 @@ function palette() {
         runLive();
       } },
     ].filter((x) => `${x.label} ${x.hint}`.toLowerCase().includes(q));
-    const found = find(input.value, { maps: [...maps.values()], incidents, openId: state.incidentId }).map((x) => ({ ...x, run: open(x) }));
+    const answers = find(input.value, { maps: [...maps.values()], incidents, openId: state.incidentId });
+    // "Nobody was affected" is said only once every saved map has been read.
+    if (!reading && incidents.every((i) => maps.has(i.id))) note = answers.note || null;
+    const found = answers.map((x) => ({ ...x, run: open(x) }));
     return [...found, ...acts].slice(0, 12);
   };
   let active = 0;
@@ -1948,6 +2026,7 @@ function palette() {
     active = Math.min(active, Math.max(0, xs.length - 1));
     if (!xs.length) return list.replaceChildren(el("p", "pal-none", reading ? "Looking through the saved maps…" : "Nothing in the saved maps matches that. Try a company, an incident or an industry."));
     list.replaceChildren(
+      ...(note ? [el("p", "pal-note", note)] : []),
       ...xs.map((x, i) => {
         const b = btn("pal-item", x.label, () => {
           if (!x.stay) d.close();
@@ -2052,15 +2131,21 @@ async function boot({ keepCascade = false } = {}) {
   renderTimeline();
   paint({ fit: true });
   renderRight();
-  document.title = `${ROUTES[state.route].title} · ${incidentMeta(id)?.organisation || "Cascade"} | Telegraph Cascade`;
+  // My situation is the visitor's own, so no company is named beside it.
+  const about = state.route === "footprint" ? "" : ` · ${incidentMeta(id)?.organisation || "Cascade"}`;
+  document.title = `${ROUTES[state.route].title}${about} | Telegraph Cascade`;
 }
 
 buildRail();
+netStatus();
 mapUi();
 boot().catch((e) => {
   console.error(e);
   right.replaceChildren(el("h1", "", "Cascade unavailable"), el("p", "notice", "The desk could not start."), btn("btn outline", "Reload", () => location.reload()));
 });
 request("/api/live-feed", null, 12000)
-  .then(netStatus)
-  .catch(() => netStatus(null));
+  .then((feed) => {
+    feedEpoch = feed?.telegraph?.epoch ?? null;
+    netStatus();
+  })
+  .catch(() => {});

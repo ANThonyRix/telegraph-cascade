@@ -307,3 +307,16 @@ test("Unset, the day limit is 1.50 test USDC and the daily job takes 1.00 of it 
   assert.equal(seen, 1);
   assert.equal((await withBudget(0.5, async () => new Promise((r) => setTimeout(r, 5)), unset)).ran, true);
 });
+
+test("Answers to a follow-up do not use one of a visitor's three runs, and still cost money", async () => {
+  clear();
+  const { withBudget, VISITOR_SITUATIONS, FOLLOW_UPS, WRITES } = await instance(43);
+  const ask = (followUp) =>
+    withBudget(0.06, async () => moment(), env, { visitor: "aaaa", followUp, writes: WRITES.situation });
+  for (let i = 0; i < VISITOR_SITUATIONS; i++) assert.equal((await ask(null)).ran, true);
+  assert.match((await ask(null)).message, /3 runs of your own situation/);
+  for (let i = 0; i < FOLLOW_UPS; i++) assert.equal((await ask("first-question")).ran, true, `follow-up ${i + 1}`);
+  assert.equal((await ask("first-question")).ran, false, "one question cannot be followed up for ever");
+  assert.deepEqual(count().visitors, { aaaa: VISITOR_SITUATIONS });
+  assert.equal(count().runs, VISITOR_SITUATIONS + FOLLOW_UPS, "each is still a paid run of the day");
+});

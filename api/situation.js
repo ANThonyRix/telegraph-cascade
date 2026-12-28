@@ -9,7 +9,7 @@ import { input, send } from "./_lib/io.js";
 import { COST, WRITES, withBudget } from "./_lib/budget.js";
 import { nearby, townIn } from "./_lib/conditions.js";
 import { visitorOf } from "./_lib/limits.js";
-import { idOf, recall, remember } from "./_lib/saved-answers.js";
+import { answeredBefore, idOf, recall, remember } from "./_lib/saved-answers.js";
 
 export const config = { maxDuration: 45 };
 
@@ -17,12 +17,15 @@ export const config = { maxDuration: 45 };
 const asking = new Map();
 
 /** Asks, within one sum set aside: the two miners, and the storm risk and price the page will read next. */
-function paidFor(req, asked) {
+async function paidFor(req, asked) {
   const { text, answers, domain } = asked;
   const said = [text, ...answers.map((a) => a.a)];
   const states = statesIn(said.join(". "));
   const cost = (domain ? COST.situationDns : COST.situation) + (states.length ? COST.conditions : 0);
   const visitor = visitorOf(req, new Date().toISOString().slice(0, 10), process.env);
+  // Answers to the follow-ups on words already answered do not use one of the visitor's runs. The money still counts.
+  const first = { text, answers: [], domain };
+  const followUp = answers.length && (await answeredBefore(first)) ? idOf(first) : null;
   return withBudget(
     cost,
     async () => {
@@ -34,7 +37,7 @@ function paidFor(req, asked) {
       return found;
     },
     process.env,
-    { visitor, writes: WRITES.situation },
+    { visitor, followUp, writes: WRITES.situation },
   );
 }
 

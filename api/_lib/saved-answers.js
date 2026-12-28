@@ -49,6 +49,17 @@ export async function recall(asked, env = process.env, now = Date.now()) {
   }
 }
 
+/** Whether this question was answered in the last day, however long its answer is shown for. */
+export async function answeredBefore(asked, env = process.env, now = Date.now()) {
+  const { id } = fingerprint(asked, env);
+  try {
+    const kept = env.BLOB_READ_WRITE_TOKEN ? await readState(file(id)) : memory.get(file(id));
+    return !!kept && now - Date.parse(kept.at) < 24 * 3_600_000;
+  } catch {
+    return false;
+  }
+}
+
 /** Keeps an answer for its question. Never throws: an answer that cannot be kept is simply asked for again. */
 export async function remember(asked, result, env = process.env, now = Date.now()) {
   const { id, key } = fingerprint(asked, env);

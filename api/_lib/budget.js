@@ -15,6 +15,8 @@ export const MAX_RESERVATIONS = 30;
 export const MCP_RESERVATIONS = 3;
 /** The most times a day one visitor may have their own situation asked about. A reused answer is not counted. */
 export const VISITOR_SITUATIONS = 3;
+/** Answers to follow-up questions that do not use up one of those, for each question a visitor asks about. */
+export const FOLLOW_UPS = 3;
 // Blob's free plan allows 2,000 writes a month, and past it storage stops for 30 days. The daily job needs about 20 a
 // day, so everything else stops at 1,300 a month, counted as each request is set aside: 30 is for a busy day, not all.
 export const MONTH_WRITES = 1300;
@@ -53,9 +55,12 @@ export async function jobReserve(env = process.env) {
   return cents(Math.min(Math.max(0.4, turn.need), limit * 0.75));
 }
 
-function refusal(state, usd, env, { share, job, reserve, visitor, writes }) {
+// Whether this request is an answer to a follow-up that the visitor's count leaves out.
+const followsOn = (state, visitor, followUp) => !!followUp && (state.followUps?.[`${visitor}|${followUp}`] || 0) < FOLLOW_UPS;
+
+function refusal(state, usd, env, { share, job, reserve, visitor, followUp, writes }) {
   const limit = config(env).dailyLimitUsd;
-  if (visitor && (state.visitors?.[visitor] || 0) >= VISITOR_SITUATIONS) return `You have used your ${VISITOR_SITUATIONS} runs of your own situation for today. ${RESET}`;
+  if (visitor && !followsOn(state, visitor, followUp) && (state.visitors?.[visitor] || 0) >= VISITOR_SITUATIONS) return `You have used your ${VISITOR_SITUATIONS} runs of your own situation for today. ${RESET}`;
   if (!job && (state.before || 0) + (state.writes || 0) + writes > MONTH_WRITES) return "This month's paid requests have been used, which keeps storage inside its free plan. They start again on the 1st.";
   // Until the daily job has run, part of the money and one of the runs are kept for it.
   const held = job || state.job ? 0 : reserve;
@@ -110,9 +115,9 @@ async function change(day, env, edit, dry = false) {
 const dayNow = () => new Date().toISOString().slice(0, 10);
 
 // Sets money aside. With `upTo`, takes what is left, up to `usd`.
-async function claim(day, usd, env, { share, upTo = false, dry = false, job = false, visitor = null, writes = WRITES.other } = {}) {
+async function claim(day, usd, env, { share, upTo = false, dry = false, job = false, visitor = null, followUp = null, writes = WRITES.other } = {}) {
   const reserve = job ? 0 : await jobReserve(env);
-  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}|${visitor || ""}|${writes}`;
+  const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}|${visitor || ""}|${followUp || ""}|${writes}`;
   const hit = refused.get(key);
   if (hit && Date.now() < hit.until) return { message: hit.message };
   let granted = 0;
@@ -123,13 +128,16 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
       const left = cents(config(env).dailyLimitUsd - state.usd);
       granted = upTo ? Math.min(usd, left) : usd;
       // Less than a nickel is not worth a run.
-      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, { share, job, reserve, visitor, writes });
+      const no = refusal(state, upTo && granted < 0.05 ? 0.05 : granted, env, { share, job, reserve, visitor, followUp, writes });
       if (no) return no;
+      const free = followsOn(state, visitor, followUp);
       state.usd = cents(state.usd + granted);
       state.runs++;
       if (job) state.job = true;
       else state.writes = (state.writes || 0) + writes;
-      if (visitor) state.visitors = { ...state.visitors, [visitor]: (state.visitors?.[visitor] || 0) + 1 };
+      const k = `${visitor}|${followUp}`;
+      if (visitor && free) state.followUps = { ...state.followUps, [k]: (state.followUps?.[k] || 0) + 1 };
+      else if (visitor) state.visitors = { ...state.visitors, [visitor]: (state.visitors?.[visitor] || 0) + 1 };
       if (share === "mcp") (state.mcp.usd = cents(state.mcp.usd + granted)), state.mcp.runs++;
       return null;
     },

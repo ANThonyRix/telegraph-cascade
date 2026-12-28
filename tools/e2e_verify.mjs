@@ -167,7 +167,8 @@ try {
         const resp = await page.goto(base + rt, { waitUntil: "domcontentloaded" });
         if (!process.env.CASCADE_BASE) assert.equal(resp.headers()["content-security-policy"], HEADERS["Content-Security-Policy"]);
         await page.waitForSelector(".scroll h1", { timeout: 25000 });
-        if (!["/calibration", "/developers"].includes(rt)) await settle(page);
+        // My situation starts on a blank map: nothing is drawn until there is something of the visitor's.
+        if (!["/calibration", "/developers", "/footprint"].includes(rt)) await settle(page);
         const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, theme: document.documentElement.dataset.theme }));
         assert.ok(dims.sw <= dims.iw, `horizontal overflow on ${rt} at ${w}x${h}`);
         assert.equal(dims.theme, theme, "theme applied before first paint");
@@ -185,6 +186,8 @@ try {
         assert.match(credit.href, /github\.com\/ace-coderr\/telegraph-cascade#who-built-what$/);
         assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
+          // Contrast is judged on the settled page, not part way through the panel fading in.
+          await page.evaluate(() => Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {}))));
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>
             (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))]),
@@ -447,7 +450,7 @@ try {
           assert.ok(t.y + t.height <= bar.y && t.x >= 0 && t.x + t.width <= w, "the name sits above its icon, on the screen");
         }
         await page.getByRole("button", { name: "More" }).click();
-        for (const name of ["Replay by date", "My company", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
+        for (const name of ["Replay by date", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
         await page.getByRole("button", { name: "More" }).click();
         await page.locator(".case", { hasText: "Yotpo" }).click();
         await page.waitForFunction(() => /Yotpo/.test(document.querySelector(".panel.right h1")?.textContent || ""), null, { timeout: 20000 });
@@ -461,6 +464,64 @@ try {
       assert.deepEqual(errors, [], `${w}x${h} ${theme}: ${errors.join("; ")}`);
       await ctx.close();
     }
+  }
+  // First-time visitors, on a computer and a phone.
+  for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mobile, hasTouch: mobile });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // Until the server answers, the dot claims nothing, and then it is drawn again.
+    let up = false;
+    await page.route("**/api/cascade", (r) => (up ? r.continue() : r.abort()));
+    const sent = [];
+    await page.route("**/api/situation", async (r) => {
+      sent.push(r.request().postDataJSON());
+      await r.fulfill({ json: situationReply(sent.at(-1)) });
+    });
+    await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+    await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".ask-home");
+    assert.match(await page.locator("#net").textContent(), /^Checking/);
+    assert.doesNotMatch(await page.locator("#net").getAttribute("title"), /key/i);
+    up = true;
+    await page.waitForFunction(() => !/Checking/.test(document.querySelector("#net").textContent), null, { timeout: 30000 });
+    // My situation is in the menu itself, on a phone too.
+    assert.ok(await page.locator("#rail").getByRole("link", { name: "My situation" }).isVisible(), "My situation is in the main menu");
+    assert.equal(await page.locator("#rail").getByRole("link", { name: "My situation" }).count(), 1);
+    // The way in sits above the list of hacks.
+    const box = page.getByLabel("Tell us what you do");
+    assert.ok((await box.boundingBox()).y < (await page.locator(".case").first().boundingBox()).y);
+    await box.fill("I sell flowers in Geelong");
+    await page.getByRole("button", { name: "See what could affect me" }).click();
+    await page.waitForSelector(".brief.about", { timeout: 20000 });
+    assert.equal(new URL(page.url()).pathname, "/footprint");
+    assert.deepEqual([sent.length, sent[0].text, sent[0].domain], [1, "I sell flowers in Geelong", undefined]);
+    // Before there is an answer the map is Australia alone, examples only fill the box, and the form is in plain words.
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What you do").waitFor();
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator(".stage .node:not(.leaving)").count(), 0, "no company is on the map");
+    const examples = page.locator(".examples button");
+    assert.equal(await examples.count(), 3);
+    await examples.nth(1).click();
+    assert.equal(await page.getByLabel("What you do").inputValue(), await examples.nth(1).textContent());
+    assert.equal(sent.length, 1, "an example asks nothing by itself");
+    const form = await page.locator(".panel.left").innerText();
+    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 3 times a day\./);
+    assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
+    // A power cut with no sites chosen says what to do.
+    await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What fails").selectOption("grid:nsw1");
+    await page.getByRole("button", { name: "Run simulation" }).click();
+    await page.getByText("Choose where you operate to see your own sites.").waitFor({ timeout: 45000 });
+    assert.equal(await page.locator(".brief.sim .stats").count(), 0);
+    // The bank that was affected comes before banks that only might have been.
+    await page.keyboard.press("Control+k");
+    await page.locator("#palette input").fill("which banks were affected");
+    await page.waitForFunction(() => /where it began/.test(document.querySelector(".pal-item small")?.textContent || ""), null, { timeout: 30000 });
+    assert.deepEqual(errors, [], `first visit ${w}: ${errors.join("; ")}`);
+    await ctx.close();
   }
   // A browser that kept a Footprint profile with a sector must still load the app.
   {

@@ -6,6 +6,9 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 
 | File | What changed |
 |---|---|
+| `public/app.js` | The status dot says "Checking" until the server answers and names a missing key only when the server does; a box on the home page; "My company" is now "My situation", in the phone's bar; a plain map until there is something of yours to show; three example sentences; plain words in the form |
+| `api/_lib/budget.js`, `api/situation.js`, `api/_lib/saved-answers.js` | Answers to follow-up questions no longer use one of a visitor's three daily runs (3 rounds a question); their cost still counts |
+| `public/simulate.js`, `public/find.js` | A power cut with no sites chosen asks where you operate; search lists affected companies first and says when none was |
 | `api/_lib/cascade.js`, `api/_lib/entities.js` | Whole-word name matching, share codes checked, failed quote checks lower the finding |
 | `public/core.js`, `public/app.js`, `public/stage.js`, `public/styles.css` | Replay cut-off, live result kept on screen and named, run limit and kept-map notices, offline source pages shown as text |
 | `api/_lib/store.js`, `api/cascade.js`, `api/_lib/cycle.js`, `api/mcp.js`, `tools/bake_cascades.mjs` | Failed reads and failed runs replace nothing; live run caps; fewer storage reads |
