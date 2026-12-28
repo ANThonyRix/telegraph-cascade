@@ -21,7 +21,9 @@ Cascade does not hold its own intelligence. Each finding comes from a Telegraph 
 
 [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) states: "All versions of Natural Earth raster + vector map data found on this website are in the public domain."
 
-`tools/atlas.py` projects the [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_land.geojson) and [state](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_1_states_provinces.geojson) layers to the same grid as the [shaded relief](https://naturalearth.s3.amazonaws.com/50m_raster/SR_50M.zip). Offshore lines are decorative contours. `tools/world.mjs` draws the other continents from the 1:110m [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson) layer, for orientation only.
+`tools/atlas.py` projects the [land](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_land.geojson) and [state](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_1_states_provinces.geojson) layers for Australia. `tools/world.py` shades the whole world on the same grid from the [shaded relief](https://naturalearth.s3.amazonaws.com/50m_raster/SR_50M.zip), the land layer, and the [border](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_0_boundary_lines_land.geojson) and [country name](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_0_countries.geojson) layers, all 1:50m. Borders and names are Natural Earth's and take no position on disputes. Offshore lines are decorative contours.
+
+`public/places.js` lists head offices, each with its source, for organisations whose saved record has no location.
 
 ## Type
 

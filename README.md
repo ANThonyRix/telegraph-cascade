@@ -61,7 +61,7 @@ An organisation is counted as **affected** only when a source says it was affect
 | Forecast scores `/calibration` | Brier scores for resolved forecasts, each beside the simple baseline "same as last time": Woolworths state bulletins, and dated share price forecasts on five listed companies settled by Hindcast. Unresolved forecasts stay open. |
 | Developers `/developers` | REST, streaming, MCP and webhook examples, the miners in use and the capabilities still missing. |
 
-Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; larger screens get one panel beside the map, with a slim menu that opens on hover. Zoomed out, the map shows the other continents for orientation. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.
+Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; larger screens get one panel beside the map, with a slim menu that opens on hover. Companies sit at their head offices anywhere in the world; the map opens on Australia and a note says who is overseas. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.
 
 **Critical infrastructure.** Footprint takes the sectors as named in section 8D of the [Security of Critical Infrastructure Act 2018](https://www.legislation.gov.au/C2018A00029/latest/text). It says duties may apply; it does not decide whether they do, and it is not legal advice.
 

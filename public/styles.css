@@ -297,32 +297,24 @@ svg.icon {
 .dragging .stage-svg {
   cursor: grabbing;
 }
-.basemap image {
-  opacity: 0.9;
-}
-/* The edge of the shaded picture only shows from further out, and hiding it costs drawing time. */
-[data-zoom="far"] .basemap image {
-  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 90%, transparent), linear-gradient(transparent, #000 8%, #000 92%, transparent);
-  mask-composite: intersect;
-}
-.basemap,
-.overseas-ring {
+.basemap {
   transition: opacity var(--t-slow) var(--ease);
 }
 .basemap.faded {
   opacity: 0.16;
 }
-.land {
-  fill: #193b52;
-  opacity: 0.08;
-}
-.elsewhere {
-  fill: #15384c;
-  fill-opacity: 0.62;
+.coast-far {
+  fill: none;
   stroke: #6cc0d6;
   stroke-width: 1.2;
-  stroke-opacity: 0.3;
-  vector-effect: non-scaling-stroke;
+  stroke-opacity: 0.7;
+}
+.border-far {
+  fill: none;
+  stroke: #6f9db0;
+  stroke-width: 0.9;
+  stroke-opacity: 0.5;
+  stroke-dasharray: 3 4;
 }
 .coast {
   fill: none;
@@ -350,13 +342,37 @@ svg.icon {
   opacity: 0.75;
   pointer-events: none;
 }
-.overseas-ring {
-  fill: none;
-  stroke: rgb(170 207 234 / 0.12);
-  stroke-dasharray: 2 6;
+.country-name {
+  font: 520 calc(var(--zk) * 11px) var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  fill: #7fa6b8;
+  opacity: 0.6;
+  pointer-events: none;
 }
-.overseas-ring.faded {
-  opacity: 0;
+.beyond {
+  position: absolute;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid rgb(170 207 234 / 0.28);
+  border-radius: 999px;
+  background: rgb(10 22 36 / 0.9);
+  color: #d8f5f3;
+  font: 560 13px var(--sans);
+  width: max-content;
+  text-align: left;
+  cursor: pointer;
+}
+.beyond[hidden] {
+  display: none;
+}
+.beyond:hover {
+  background: #14304a;
 }
 
 /* nodes */
@@ -687,7 +703,7 @@ svg .link.possible.possible .flow {
   border: 1px solid rgb(200 155 255 / 0.5);
   backdrop-filter: blur(10px);
 }
-.simulation .basemap image {
+.simulation .relief {
   filter: hue-rotate(40deg) saturate(0.6);
 }
 

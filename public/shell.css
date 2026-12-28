@@ -399,6 +399,9 @@ button.company:hover {
     font-size: 14.5px;
   }
 }
+.rail-tip {
+  display: none;
+}
 /* Phones and portrait tablets: the same sheet rises from the bottom, with the five steps as a bar under it. */
 @media (max-width: 899px) {
   :root {
@@ -495,6 +498,40 @@ button.company:hover {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .rail-steps .rail-item,
+  .rail-item.menu-btn {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .rail-tip {
+    display: block;
+    position: absolute;
+    z-index: 3;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    padding: 8px 13px;
+    border-radius: 12px;
+    background: #0a2036;
+    color: #d8f5f3;
+    font-weight: 620;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, 4px);
+    transition: opacity 0.14s, transform 0.14s;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  }
+  :root[data-theme="dark"] .rail-tip {
+    background: #d8f5f3;
+    color: #0a2036;
+  }
+  .rail-tip.on {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  body.menu-open .rail-tip {
+    opacity: 0;
   }
   .rail-mark {
     right: auto;

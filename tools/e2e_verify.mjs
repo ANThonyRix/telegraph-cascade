@@ -166,10 +166,19 @@ try {
           await page.waitForTimeout(300);
         }
         const seen = await page.evaluate(() => {
-          const m = document.querySelector(".stage .elsewhere").getScreenCTM();
-          return { left: m.e - 2300 * m.a, right: m.e + 3960 * m.a, side: document.querySelector("#sheet").getBoundingClientRect().right };
+          const m = document.querySelector(".stage .relief").getScreenCTM();
+          return { left: m.e - 2272 * m.a, right: m.e + 3872 * m.a, side: document.querySelector("#sheet").getBoundingClientRect().right };
         });
         assert.ok(seen.left >= seen.side && seen.right <= 1280, `the world runs from ${seen.left} to ${seen.right}`);
+        // Close up again, the note says who is overseas, and pressing it brings them into view.
+        await page.getByRole("button", { name: "Show the whole cascade" }).click();
+        await page.waitForTimeout(900);
+        assert.equal(await page.locator(".beyond").isVisible(), false);
+        for (const [id, side] of [["org:relex solutions", -1], ["org:google cloud", 1]]) {
+          const [there, home] = await page.evaluate((id) => [id, "org:woolworths"].map((x) => (document.querySelector(`.node[data-id="${x}"]`) || document.querySelector(".node.origin")).getBoundingClientRect().x), id);
+          assert.ok((there - home) * side > 100, `${id} is not drawn overseas`);
+        }
+        await page.waitForFunction(() => [...document.querySelectorAll(".relief image")].every((e) => e.ready));
         await page.getByRole("button", { name: "Show the whole cascade" }).click();
         await page.waitForTimeout(800);
         await page.getByText("Map options").click();
@@ -237,6 +246,15 @@ try {
         // The sheet sits below the map; the list leads into the steps.
         const sheet = await page.locator("#sheet").boundingBox();
         assert.ok(sheet.y > h * 0.5, "the map keeps most of the screen");
+        // Touching an icon in the bar shows its name above it, inside the screen.
+        for (const [name, text] of [["Current hacks", "Current hacks"], ["Simulate", "Simulate"]]) {
+          await page.locator("#rail .rail-steps").getByRole("link", { name }).dispatchEvent("pointerdown", { bubbles: true });
+          await page.waitForTimeout(300);
+          const tip = page.locator(".rail-tip.on");
+          assert.equal(await tip.textContent(), text);
+          const [t, bar] = [await tip.boundingBox(), await page.locator("#rail").boundingBox()];
+          assert.ok(t.y + t.height <= bar.y && t.x >= 0 && t.x + t.width <= w, "the name sits above its icon, on the screen");
+        }
         await page.getByRole("button", { name: "More" }).click();
         for (const name of ["Replay by date", "My company", "Forecast scores", "For developers"]) assert.ok(await page.locator("#rail").getByRole("link", { name }).isVisible(), `${name} is in the phone menu`);
         await page.getByRole("button", { name: "More" }).click();

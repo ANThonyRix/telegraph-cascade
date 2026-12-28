@@ -141,7 +141,36 @@ function buildRail() {
   home.setAttribute("aria-label", "Telegraph Cascade home");
   const steps = div("rail-steps", span("rail-mark"), ...STEPS.map((s) => item(s.route)));
   const tools = div("rail-tools", search, ...TOOLS.map(item), div("rail-gap"), theme, net);
-  $("#rail").replaceChildren(home, steps, tools, menu);
+  const tip = span("rail-tip");
+  tip.setAttribute("aria-hidden", "true");
+  $("#rail").replaceChildren(home, steps, tools, menu, tip);
+  nameIcons($("#rail"), tip);
+}
+// On phones the bar has room for icons only, so touching, hovering or focusing one shows its name above it.
+function nameIcons(rail, tip) {
+  let timer = 0;
+  const show = (e) => {
+    const item = e.target.closest(".rail-steps .rail-item, .menu-btn");
+    clearTimeout(timer);
+    if (!item) return tip.classList.remove("on");
+    tip.textContent = item.id === "menu-btn" ? "More" : ROUTES[item.dataset.route].title;
+    const [bar, box, half] = [rail.getBoundingClientRect(), item.getBoundingClientRect(), tip.offsetWidth / 2];
+    const middle = box.x + box.width / 2 - bar.x;
+    tip.style.left = `${Math.max(half + 8, Math.min(bar.width - half - 8, middle))}px`;
+    tip.classList.add("on");
+  };
+  const hide = (wait) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => tip.classList.remove("on"), wait);
+  };
+  rail.addEventListener("pointerdown", show);
+  rail.addEventListener("pointerover", show);
+  rail.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && show(e));
+  rail.addEventListener("focusout", () => hide(0));
+  // After a touch the name stays a moment, long enough to read.
+  for (const end of ["pointerup", "pointercancel", "pointerleave"]) rail.addEventListener(end, (e) => hide(e.pointerType === "mouse" ? (end === "pointerleave" ? 0 : 1400) : 1400));
+  // Holding an icon to read its name should not open the browser's link menu over it.
+  rail.addEventListener("contextmenu", (e) => matchMedia("(max-width: 899px)").matches && e.target.closest(".rail-steps, .menu-btn") && e.preventDefault());
 }
 function setMenu(open) {
   document.body.classList.toggle("menu-open", open);
@@ -262,7 +291,7 @@ function legend() {
     div("lg-grid", item("o-0", "Origin"), item("o-1", "1st order"), item("o-2", "2nd order"), item("o-3", "3rd order"), item("o-4", "4th+")),
     div("lg-grid", item("st-confirmed", "Confirmed"), item("st-stated", "Named in disclosure"), item("st-estimated", "Estimate"), item("st-documented", "Documented link, effect unknown"), item("st-observed", "Observed (market, DNS)"), item("st-possible", "Possible exposure: relationship only"), item("st-simulated", "Simulation")),
     div("lg-grid", item("shape-circle", "Organisation"), item("shape-sector", "Group or sector"), item("shape-market", "Shareholders"), item("shape-provider", "Provider"), item("unplaced", "Location not recorded")),
-    el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes. Companies based overseas sit on the ring around Australia, not at their real place. Cascade follows Australian incidents only; the rest of the world is there for orientation."),
+    el("small", "muted", "Halo size shows a quantified amount: red for losses, green for estimated gains. Moving dashes show the direction consequences travel. Lines are relationships, not freight routes. Companies sit at their head office, which is not always where the effect was felt. Cascade follows Australian incidents only."),
   );
   box.className = "legend";
   const summary = box.querySelector("summary");
