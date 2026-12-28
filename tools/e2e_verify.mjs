@@ -46,7 +46,7 @@ function situationReply({ text, answers, domain }) {
   const delays = states.includes("VIC")
     ? {
         fuel: { status: "not-checked", miner: "Countersign Maritime & Delay Risk (#6596)", reason: "it did not answer" },
-        payments: { status: "checked", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port of Melbourne (AUMEL): ~48 h wait (moderate congestion)." },
+        payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
       }
     : {};
   return { ok: true, about: text, domain: domain || null, answers, states, ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
@@ -358,7 +358,7 @@ try {
         await page.getByLabel("Days you could carry on without it").fill("30");
         assert.match(await page.locator(".case-out").innerText(), /You carry on/);
         await page.getByLabel("What fails").selectOption("payments");
-        assert.match(await page.locator(".case-out").innerText(), /Starting baseline from Countersign Maritime/);
+        assert.match(await page.locator(".case-out").innerText(), /Starting baseline \(port wait\) from Countersign Maritime/);
         await page.getByLabel("What fails").selectOption("fuel");
         assert.match(await page.locator(".case-out").innerText(), /Delay figure: not checked/);
         await page.locator('.stage .node[data-id="mine:fuel"]').waitFor({ state: "attached", timeout: 10000 });

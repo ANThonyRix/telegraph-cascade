@@ -1535,7 +1535,7 @@ function caseOutcome(r, c) {
           el(
             "p",
             "",
-            span("muted", `Starting ${listOf(sourced.map((k) => CASES[k].toLowerCase()))} from ${delay.miner}: `),
+            span("muted", `Starting ${listOf(sourced.map((k) => CASES[k].toLowerCase()))}${delay.kind ? ` (${delay.kind})` : ""} from ${delay.miner}: `),
             delay.summary,
             delay.source ? ` Source: ${delay.source}${delay.asOf ? ` (${date(delay.asOf, true)})` : ""}.` : "",
           ),

@@ -172,14 +172,11 @@ export function nextQuestions(answers, states, asked = []) {
 
 const STATE_PORTS = { NSW: "Sydney", ACT: "Sydney", VIC: "Melbourne", TAS: "Melbourne", QLD: "Brisbane", WA: "Fremantle", SA: "Adelaide", NT: "Darwin" };
 
-/** Extracts sourced outage-duration figures from AEMO grid notices (already fetched by gridExposure, zero extra calls). */
+/** Extracts sourced outage durations from AEMO grid notices that state an end time (reuses gridExposure, zero extra calls). */
 export function gridDelays(grid) {
   if (!grid || !Array.isArray(grid.regions) || !grid.regions.length) return {};
-  const timed = grid.regions.flatMap((reg) =>
-    (reg.events || [])
-      .filter((e) => e.supplyLost === true && Number.isFinite(e.outageHours) && e.outageHours > 0)
-      .map((e) => ({ reg, e })),
-  );
+  const hasEndTime = (e) => e.supplyLost === true && Number.isFinite(e.outageHours) && e.outageHours > 0 && (e.endTime === undefined || Boolean(e.endTime));
+  const timed = grid.regions.flatMap((reg) => (reg.events || []).filter(hasEndTime).map((e) => ({ reg, e })));
   if (timed.length) {
     timed.sort((a, b) => a.e.outageHours - b.e.outageHours);
     const daysList = timed.map((x) => Math.max(1, Math.round(x.e.outageHours / 24)));
@@ -192,6 +189,7 @@ export function gridDelays(grid) {
     return {
       power: {
         status: "checked",
+        kind: "outage duration",
         miner: MINERS.grid.name,
         minerId: MINERS.grid.id,
         source: ev.noticeId ? `AEMO market notice ${ev.noticeId}` : "AEMO market notices",
@@ -200,7 +198,22 @@ export function gridDelays(grid) {
         hours: mid.e.outageHours,
         days,
         summary: `AEMO reported supply back after ${mid.e.outageHours} h in ${mid.reg.name} (${mid.reg.region}).`,
-        caveat: "AEMO figures are region-wide notices from the checked window, not a forecast of how long a future outage would last.",
+        caveat: "AEMO figures come from notices that state an end time in the checked window, not a forecast of how long a future outage would last.",
+      },
+    };
+  }
+  const openEvent = grid.regions.flatMap((reg) => (reg.events || []).filter((e) => e.supplyLost === true && !hasEndTime(e)));
+  if (openEvent.length) {
+    const ev = openEvent[0].evidence?.[0] || {};
+    return {
+      power: {
+        status: "not-checked",
+        miner: MINERS.grid.name,
+        minerId: MINERS.grid.id,
+        source: ev.noticeId ? `AEMO market notice ${ev.noticeId}` : "AEMO market notices",
+        url: ev.url || null,
+        asOf: ev.publishedAt || null,
+        reason: "AEMO has not stated an end time for the outage",
       },
     };
   }
@@ -238,6 +251,7 @@ async function portDelays({ states, needs, env }) {
       const baseline = Math.max(1, Math.round(p.waitHours / 24));
       entry = {
         status: "checked",
+        kind: "port wait",
         miner: `${MINERS.port.name} (#${MINERS.port.id})`,
         minerId: MINERS.port.id,
         source: p.sources.length ? p.sources.join("; ") : p.waitHoursBasis || "Port congestion telemetry",
@@ -245,8 +259,8 @@ async function portDelays({ states, needs, env }) {
         asOf: p.asOf,
         hours: p.waitHours,
         days: { baseline },
-        summary: `${p.port}${p.locode ? ` (${p.locode})` : ""}: ~${p.waitHours} h wait (${p.congestionLevel || "current"} congestion${p.waitHoursBasis ? `, ${p.waitHoursBasis}` : ""}).`,
-        caveat: p.caveats[0] || "Current port wait estimate before a shock; best and worst remain editable defaults.",
+        summary: `Port wait at ${p.port}${p.locode ? ` (${p.locode})` : ""}: ~${p.waitHours} h (${p.congestionLevel || "current"} congestion${p.waitHoursBasis ? `, ${p.waitHoursBasis}` : ""}).`,
+        caveat: p.caveats[0] || "This figure is a current port wait before a shock, not a full outage duration; best and worst remain editable defaults.",
         callId: r.provenance.id,
       };
     } else {

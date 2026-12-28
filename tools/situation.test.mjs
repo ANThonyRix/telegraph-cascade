@@ -157,6 +157,8 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
   assert.ok(checked.r.dnsRoutes.some((x) => x.incidentId === "au-yotpo-retail" && x.provider === "Shopify"));
   assert.ok(checked.r.dnsRoutes.every((x) => /A shared provider is exposure, not evidence of a common attack/.test(x.statement)));
   assert.equal(checked.r.delays.transport.status, "checked");
+  assert.equal(checked.r.delays.transport.kind, "port wait");
+  assert.match(checked.r.delays.transport.summary, /Port wait/);
   assert.equal(checked.r.delays.transport.days.baseline, 2);
   assert.match(checked.r.delays.transport.miner, /#6596/);
   assert.match(checked.r.delays.transport.source, /Port of Melbourne/);
@@ -205,7 +207,7 @@ test("situation reuses #6763 Enrich alongside #6769 SkyClaim DNS without sending
   assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
 });
 
-test("gridDelays extracts sourced AEMO outage hours and marks unreadable notices not-checked", async () => {
+test("gridDelays uses AEMO outage hours only when an end time is given, and marks missing end time or unreadable notices not-checked", async () => {
   const { gridDelays } = await import("../api/_lib/situation.js");
   const timed = gridDelays({
     window: { date: "2026-12-28" },
@@ -222,6 +224,27 @@ test("gridDelays extracts sourced AEMO outage hours and marks unreadable notices
   assert.equal(timed.power.status, "checked");
   assert.deepEqual(timed.power.days, { best: 1, baseline: 3, worst: 3 });
   assert.match(timed.power.source, /AEMO market notice/);
+
+  const noEnd = gridDelays({
+    regions: [{
+      region: "SA1",
+      name: "South Australia",
+      supplyLost: true,
+      events: [{ supplyLost: true, outageHours: null, evidence: [{ noticeId: "146290", url: "https://aemo.com.au/notice/146290", publishedAt: "2026-11-12" }] }],
+    }],
+  });
+  assert.equal(noEnd.power.status, "not-checked");
+  assert.match(noEnd.power.reason, /end time/);
+
+  const explicitMissingEnd = gridDelays({
+    regions: [{
+      region: "SA1",
+      name: "South Australia",
+      supplyLost: true,
+      events: [{ supplyLost: true, outageHours: 12, endTime: null, evidence: [{ noticeId: "146291" }] }],
+    }],
+  });
+  assert.equal(explicitMissingEnd.power.status, "not-checked");
 
   const unknown = gridDelays({ regions: [{ region: "NSW1", name: "New South Wales", supplyLost: null, reason: "notices unreadable", events: [] }] });
   assert.equal(unknown.power.status, "not-checked");
