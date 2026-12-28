@@ -69,6 +69,7 @@ export function promptFor(text, answers = []) {
     `{"needs":[6 of {"kind":one of ${UP.join("|")},"what":"max 5 words","who":["0 to 2 real organisations likely to provide it there"],"behind":"what that in turn relies on, max 8 words","if_lost":"what happens to them, max 14 words"}],`,
     `"serves":[2 of {"kind":one of ${DOWN.join("|")},"what":"max 5 words","who":[],"behind":"who relies on those in turn, max 8 words","if_lost":"what happens to these people if the person stops, max 14 words"}],`,
     `"ask":[1 of {"q":"one short everyday question whose answer would change this list","options":["","",""]}]}`,
+    "Ask about their suppliers, power, payments, transport or where they sell. Never ask about opening hours, days or years.",
     "Use a different kind for each need. Leave who empty when unsure. No figures.",
   ].filter(Boolean).join(" ");
 }
@@ -164,11 +165,18 @@ export function combine(answers, cascades = []) {
   return { needs: side("needs", UP), serves: side("serves", DOWN) };
 }
 
+// A question whose answer would not change the list is not put to the person, and one about something on it comes first.
+const IDLE = /\b(opening|closing|trading|business) (hours|times?|days)\b|\bwhat (time|hours|days)\b|\bwhich days\b|\bwhen (do|are) you (open|trade|trading)\b|\bbusiest\b|\bhow (long have|many years|old)\b|\bhow many (days|hours)\b.*\b(open|trade|trading|work)\b/i;
+const ON_THE_LIST = /\b(suppl\w*|buy|bought|grow\w*|source[ds]?|stock|wholesal\w*|power|electric\w*|generator|solar|fridge|refrigerat\w*|pay|paid|payments?|card|cash|eftpos|bank\w*|deliver\w*|transport\w*|truck|van|vehicle|courier|post|sell\w*|market|shop|online|website|water|irrigat\w*|internet|phone|software)\b/i;
+
 /** The questions to ask next: where, if no state was given, then what a miner wants to know. */
 export function nextQuestions(answers, states, asked = []) {
   const done = new Set(asked.map((a) => plain(a.q)));
   const where = { q: "Which state or territory are you in?", options: Object.keys(STATES) };
-  const theirs = answers.flatMap((a) => (a.read?.asks || []).map((x) => ({ ...x, by: a.miner }))).filter((x) => !/\b(state|territory|where)\b/i.test(x.q));
+  const theirs = answers.flatMap((a) => (a.read?.asks || []).map((x) => ({ ...x, by: a.miner })))
+    // "Where do you sell?" is about the list. Asking which state they are in is left to our own question.
+    .filter((x) => !/\b(state|territory)\b|\bwhere (are|is|do you (live|operate))\b/i.test(x.q) && !IDLE.test(x.q))
+    .sort((a, b) => Number(ON_THE_LIST.test(b.q)) - Number(ON_THE_LIST.test(a.q)));
   return [...(states.length ? [] : [where]), ...theirs].filter((x) => !done.has(plain(x.q))).slice(0, 2);
 }
 
