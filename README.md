@@ -13,7 +13,7 @@ Follow an Australian cyber incident through every organisation, industry, region
 
 ![Node](https://img.shields.io/badge/Node-24-142038) ![MCP](https://img.shields.io/badge/MCP-JSON--RPC-087d76) ![Licence](https://img.shields.io/badge/licence-Apache--2.0-087d76)
 
-<img src="docs/screens/live-dark.png" alt="Woolworths cascade on the map: suppliers, displaced demand, investor reaction and the brief" width="100%">
+<img src="docs/screens/live-dark.png" alt="The five others affected after Woolworths was hit, in one panel beside the map" width="100%">
 
 | Phone | Detonate | Evidence |
 |---|---|---|
@@ -51,15 +51,17 @@ An organisation is counted as **affected** only when a source says it was affect
 
 | Route | What you can do |
 |---|---|
-| Live `/live` | Explore the cascade, select any node for its chain, money, quotes, verification and the calls behind it. Best, baseline and worst case change which unconfirmed consequences count; confirmed facts stay fixed. Run the investigation now and watch the map grow as answers stream in. |
-| Detonate `/detonate` | Simulate a 24-hour, 7-day or 30-day disruption of a shared provider (AWS Sydney, Akamai, Microsoft...) or an organisation (Telstra, Australia Post...). Dependants come from evidence; timing comes from how real cascades unfolded (for example Endeavour disclosed 6 days after Woolworths, Inghams 11). Paste contract terms to compute what is owed at each length. Port of Melbourne shows that no evidence exists yet instead of drawing guesses. |
+| 1. Current hacks `/live` | Pick the incident to follow. One button at the foot of the panel leads through the five steps. |
+| 2. Affected companies `/affected` | Who was affected and who might be. Select any name for its chain, money, quotes, verification and the calls behind it. |
+| 3. Loss so far `/money` | Losses, displaced demand and investor reaction across the cascade, each with its basis and source. |
+| 4. Providers and further loss `/providers` | What another week would cost, where a named source gives a figure; every provider that answered; services the companies share. Run the investigation now and watch the map grow as answers stream in. |
+| 5. Simulate `/detonate` | Best, baseline and worst case change which unconfirmed consequences count; confirmed facts stay fixed. Or simulate a 24-hour, 7-day or 30-day disruption of a shared provider (AWS Sydney, Akamai, Microsoft...) or an organisation (Telstra, Australia Post...). Dependants come from evidence; timing comes from how real cascades unfolded (for example Endeavour disclosed 6 days after Woolworths, Inghams 11). Paste contract terms to compute what is owed at each length. Port of Melbourne shows that no evidence exists yet instead of drawing guesses. |
 | Replay `/replay` | Drag or play the timeline. Nodes, statuses, money, investor reaction and shaded regions change to what was published by that day only. |
-| Follow the money `/money` | Losses, displaced demand and investor reaction across the cascade, each with its basis and source. |
-| My footprint `/footprint` | Name your suppliers, customers, domain, regions and industries. Cascade finds every route a cascade could take to reach you, including through shared providers you never chose together, and draws it on the map. For the states where you operate it also lists the grid events AEMO reported on a chosen day, with AEMO's words and notice links; WA and the NT are outside that market and show as not covered. |
+| My company `/footprint` | Name your suppliers, customers, domain, regions and industries. Cascade finds every route a cascade could take to reach you, including through shared providers you never chose together, and draws it on the map. For the states where you operate it also lists the grid events AEMO reported on a chosen day, with AEMO's words and notice links; WA and the NT are outside that market and show as not covered. |
 | Forecast scores `/calibration` | Brier scores for resolved forecasts, each beside the simple baseline "same as last time": Woolworths state bulletins, and dated share price forecasts on five listed companies settled by Hindcast. Unresolved forecasts stay open. |
 | Developers `/developers` | REST, streaming, MCP and webhook examples, the miners in use and the capabilities still missing. |
 
-Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; tablets and laptops get collapsible panels; large screens get wider panels. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.
+Layouts: phones and portrait tablets get a bottom sheet with snap points over a full-height map; landscape phones get a side sheet; larger screens get one panel beside the map, with a slim menu that opens on hover. Zoomed out, the map shows the other continents for orientation. The map switches between geography and rings by order of consequence with an animated morph. Motion follows `prefers-reduced-motion`.
 
 **Critical infrastructure.** Footprint takes the sectors as named in section 8D of the [Security of Critical Infrastructure Act 2018](https://www.legislation.gov.au/C2018A00029/latest/text). It says duties may apply; it does not decide whether they do, and it is not legal advice.
 
