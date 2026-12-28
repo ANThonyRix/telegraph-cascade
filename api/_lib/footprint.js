@@ -6,6 +6,7 @@
 // industry that a cascade's evidence names; or AEMO reported a grid event in a region where it operates. A route is exposure to investigate, never a finding of compromise.
 import { ask } from "./telegraph.js";
 import { MINERS, readInfrastructure, readEnrichment, readGridEvents, keyOf } from "./capabilities.js";
+import { GRID_REGIONS, GRID_NAMES } from "./grid.js";
 import { listed } from "./entities.js";
 import { loadCascades } from "./detonate.js";
 import { sociView } from "./soci.js";
@@ -20,10 +21,6 @@ const DOMAIN = /^(?=.{4,120}$)([a-z0-9-]+\.)+[a-z]{2,}$/i;
 // The day of a date as given, or nothing: a missing date stays missing.
 const dayOf = (s) => (/^\d{4}-\d{2}-\d{2}/.test(s || "") ? String(s).slice(0, 10) : null);
 
-// The National Electricity Market by state. The ACT is supplied within the New South Wales region. Western Australia
-// and the Northern Territory run separate grids that AEMO's market notices do not cover.
-export const GRID_REGIONS = { NSW: "NSW1", ACT: "NSW1", VIC: "VIC1", QLD: "QLD1", SA: "SA1", TAS: "TAS1" };
-const GRID_NAMES = { NSW1: "New South Wales and the ACT", VIC1: "Victoria", QLD1: "Queensland", SA1: "South Australia", TAS1: "Tasmania" };
 const HOUR = 3_600_000;
 
 // One market day (midnight to midnight AEST, the grid's own clock) when a date is given, otherwise the last 24 hours.
