@@ -6,10 +6,17 @@ import { withDeadline } from "./_lib/telegraph.js";
 import { situation } from "./_lib/situation.js";
 import { input, send } from "./_lib/io.js";
 import { COST, withBudget } from "./_lib/budget.js";
+import { nearby } from "./_lib/conditions.js";
 
 export const config = { maxDuration: 45 };
 
 async function handle(req, res) {
+  const query = new URL(req.url, "http://x").searchParams;
+  // GET ?near=SA&place=Mount%20Gambier : what to watch there now. Kept for hours and shared, so it is rarely paid for.
+  if (req.method === "GET" && query.has("near")) {
+    const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 300));
+    return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
+  }
   if (req.method !== "POST") return send(res, { ok: true, usage: "POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }] }. Asks two miners and, for a state on the national grid, AEMO notices: up to 0.03 test USDC." });
   let b;
   try {

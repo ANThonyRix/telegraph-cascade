@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+// Added in the community continuation, December 2026. See CHANGES.md.
+// What to watch and what to do next, for a person's own situation. Worked out in the page from what the two miners said
+// they rely on, so it asks nobody. The steps are Cascade's own suggestions: ordinary preparation, not advice on a
+// particular business, and never a sign that something is about to fail.
+import { leaning } from "./cases.js";
+
+const DO = {
+  supplies: "Ask your main supplier what happens if they cannot deliver, and write down one other place you could buy from.",
+  power: "List what stops without electricity and how long each can wait. Keep your phone and card reader charged.",
+  water: "Work out how long you can go without running water, and store some if you need it every day.",
+  fuel: "Know a second place to fill up, and do not let the tank run low.",
+  transport: "Find one other route or carrier now, and decide who you would call first if something ran late.",
+  payments: "Find out who runs your card machine and whether it works without internet. Keep a way to take cash.",
+  connection: "Have a second way to get online, such as a phone on another network. Keep key numbers on paper.",
+  software: "Turn on two-step sign-in, and keep a copy of your orders and contacts that opens without internet.",
+  people: "Agree who could step in, and write down the one or two jobs only one person knows.",
+  equipment: "Write down who repairs it and how long a replacement takes.",
+  rules: "Check when each licence or permit runs out, and who to call about it.",
+  weather: "Decide now which warning would make you close, move stock or stay off the road.",
+};
+const hitBy = (need) => need.names.flatMap((n) => n.record.filter((r) => r.standing !== "possible").map((r) => ({ name: n.name, ...r })))[0] || null;
+const list = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`);
+
+/** Up to three steps, most pressing first: something on record, then what other things lean on, then what both miners named. */
+export function nextSteps(result) {
+  const steps = result.needs
+    .filter((n) => DO[n.kind])
+    .map((n, i) => {
+      const hit = hitBy(n);
+      const on = leaning(result.needs, n.kind).map((x) => x.label.toLowerCase());
+      const why = hit
+        ? `${hit.name} was ${hit.standing === "origin" ? "where an incident on record began" : "affected by an incident on record"}, and you may rely on it.`
+        : on.length
+          ? `By the miners' account, ${list(on.length > 3 ? [...on.slice(0, 2), `${on.length - 2} other things`] : on)} ${on.length > 1 ? "lean" : "leans"} on it too.`
+          : n.agreed
+            ? "Both miners named it."
+            : `${n.said[0].miner} named it.`;
+      return { kind: n.kind, label: n.label, what: n.said[0].what, why, do: DO[n.kind], score: (hit ? 4 : 0) + Math.min(3, on.length) + (n.agreed ? 1.5 : 0) - i / 100 };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+  return steps.map(({ score, ...s }) => s);
+}
+/** Who relies on them, and so who to tell. Null when the miners named nobody. */
+export const tell = (result) => (result.serves.length ? `Decide how you would reach the people who rely on you if you had to stop: ${list(result.serves.map((s) => s.said[0].what.toLowerCase()))}.` : null);
+
+const ROADS = {
+  NSW: ["Live Traffic NSW", "https://www.livetraffic.com/"],
+  QLD: ["QLDTraffic", "https://qldtraffic.qld.gov.au/"],
+  SA: ["Traffic SA", "https://www.traffic.sa.gov.au/"],
+  WA: ["Main Roads WA", "https://www.mainroads.wa.gov.au/pages/alerts.aspx"],
+};
+/** The official pages for the things on their list. */
+export function follow(result) {
+  const has = (...kinds) => result.needs.some((n) => kinds.includes(n.kind));
+  const words = [result.about, ...result.needs.filter((n) => n.kind === "supplies").flatMap((n) => n.said.map((s) => `${s.what} ${s.behind}`))].join(" ");
+  const roads = result.states.map((s) => ROADS[s]).find(Boolean);
+  return [
+    { name: "Bureau of Meteorology", url: "https://www.bom.gov.au/australia/", for: "Weather warnings in force" },
+    has("transport", "fuel") && roads ? { name: roads[0], url: roads[1], for: "Road closures and conditions" } : null,
+    has("software", "payments", "connection") ? { name: "Australian Cyber Security Centre", url: "https://www.cyber.gov.au/alerts-and-advisories", for: "Cyber alerts" } : null,
+    has("payments") ? { name: "Scamwatch", url: "https://www.scamwatch.gov.au/", for: "Fake invoices and other scams" } : null,
+    /\b(food|fruit|berr(y|ies)|strawberr\w*|apples?|vegetables?|produce|meat|dairy|milk|bread|bak(ery|ing)|caf[eé]|restaurant|eggs?)\b/i.test(words) ? { name: "Food Standards Australia New Zealand", url: "https://www.foodstandards.gov.au/food-recalls/recall-alert", for: "Food recalls" } : null,
+  ].filter(Boolean);
+}
+
+const clock = (t) => `${t.slice(11, 16)} UTC`;
+/** What the live readings say, in words. `now` is the answer of /api/situation?near=. */
+export function watchWords(now) {
+  if (!now) return { storm: null, price: null, note: "The storm risk could not be read just now, so it is unknown, not low." };
+  const where = now.named ? now.city : `${now.city}, the capital of your state or territory`;
+  const { storm, price } = now;
+  return {
+    storm: storm
+      ? { level: storm.level, act: storm.level === "HIGH" || storm.level === "SEVERE", text: `Storm risk in ${where}: ${storm.level.toLowerCase()} for the ${now.hours} hours from ${clock(storm.readAt)}, with gusts up to ${storm.gustKmh} km/h${storm.estimated ? " (estimated)" : ""}.`, readAt: storm.readAt }
+      : null,
+    price: price ? { text: `Wholesale electricity in ${now.region}: ${price.audPerMwh < 0 ? "-" : ""}A$${Math.abs(price.audPerMwh).toLocaleString("en-AU")} per MWh. This is what power companies pay, not your bill.`, readAt: price.readAt } : null,
+    note: storm ? null : now.limited ? "Storm risk was not checked, because today's paid calls are used up. It is unknown, not low." : "No usable answer on storm risk, so it is unknown, not low.",
+  };
+}

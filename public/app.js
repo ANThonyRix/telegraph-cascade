@@ -11,6 +11,7 @@ import { createTide } from "./tide.js";
 import { STEPS, stepOf, inWords, head, nameOf, affectedHead, affectedLists, moneyHead, amountCards, providersHead, weeklyCard, furtherCards, providerRows, sharedServices } from "./steps.js";
 import { whatNext, providerComparison } from "./insight.js";
 import { find, examples } from "./find.js";
+import { nextSteps, tell, follow, watchWords } from "./next.js";
 import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
@@ -1417,6 +1418,7 @@ function aboutBrief() {
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
     section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the miners from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
     r.serves.length ? section("Who you could affect", el("p", "muted", "The same thing in the other direction: who would notice if you stopped."), ...r.serves.map((x) => strand(x, true))) : null,
+    nextSection(r),
     section(
       "How this was asked",
       el("p", "", heard.length > 1 ? `${listOf(heard.map((h) => h.miner))} were asked the same question separately. They agreed on ${r.agreed} of ${r.needs.length + r.serves.length} kinds of thing.` : `Only ${heard[0]?.miner} gave an answer that could be read, so nothing here has a second opinion.`),
@@ -1424,6 +1426,42 @@ function aboutBrief() {
       el("small", "muted", "Agreement means two models think alike. It is not proof, and none of this is medical, safety or financial advice."),
       r.calls.length ? details(`Calls · ${r.calls.length}`, ...r.calls.map(callCard)) : null,
     ),
+  );
+}
+// ---------- what to watch and do next, for your own situation ----------
+const nearbyNow = new Map();
+function watchCard(r) {
+  const state = r.states[0];
+  if (!state) return el("p", "muted", "Say which state or territory you are in, above, to see the storm risk near you.");
+  const said = [r.about, ...r.answers.map((x) => x.a)].join(" ");
+  const key = `${state} ${said}`;
+  const body = div("watch", el("p", "muted", "Reading the storm risk near you…"));
+  if (!nearbyNow.has(key))
+    nearbyNow.set(key, request(`/api/situation?near=${state}&place=${encodeURIComponent(said.slice(0, 300))}`, null, 30000).then((d) => d.now).catch(() => {
+      nearbyNow.delete(key);
+      return null;
+    }));
+  nearbyNow.get(key).then((now) => {
+    const w = watchWords(now);
+    body.replaceChildren(...[
+      w.storm ? el("p", w.storm.act ? "notice" : "", w.storm.text, w.storm.act ? " Check the Bureau's warnings before you travel or open." : null) : null,
+      w.price ? el("p", "", w.price.text, el("small", "muted", ` ${readAt(w.price)}`)) : null,
+      w.note ? el("p", "muted", w.note) : null,
+      now?.calls?.length ? details(`Calls · ${now.calls.length}`, ...now.calls.map(callCard)) : null,
+    ].filter(Boolean));
+  });
+  return body;
+}
+function nextSection(r) {
+  const reach = tell(r);
+  return section(
+    "What to watch and do next",
+    watchCard(r),
+    ...nextSteps(r).map((s) => div("next-step", el("strong", "", s.label), el("p", "", s.do), el("small", "muted", s.why))),
+    reach ? div("next-step", el("strong", "", "The people who rely on you"), el("p", "", reach)) : null,
+    el("small", "muted", "These steps are Cascade's own suggestions, chosen from the list above. They are ordinary preparation, not a sign that anything is about to fail."),
+    el("p", "", el("strong", "", "Official pages to follow")),
+    ...follow(r).map((f) => div("row wrap", link(f.url, icon("external", 13), f.name), el("small", "muted", f.for))),
   );
 }
 // One or two questions whose answers change the list. Nothing is sent until the button is pressed.
