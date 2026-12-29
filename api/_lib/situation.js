@@ -77,7 +77,7 @@ export function promptFor(text, answers = []) {
     `{"needs":[${NEEDS} of {"kind":one of ${UP.join("|")},"what":"max 4 words","who":["0 to 2 real organisations likely to provide it there"],"behind":"what that in turn relies on, max 5 words","if_lost":"what happens to them, max 8 words"}],`,
     `"serves":[2 of {"kind":one of ${DOWN.join("|")},"what":"max 4 words","who":[],"behind":"who relies on those in turn, max 5 words","if_lost":"what happens to these people if the person stops, max 8 words"}],`,
     `"ask":[1 of {"q":"one short everyday question whose answer would change this list","options":["","",""]}]}`,
-    "Ask about their suppliers, power, payments, transport or where they sell. Never ask about opening hours, days or years.",
+    "Ask about their suppliers, power, payments, transport or where they sell. The options are answers to your question, not topics. Never ask about opening hours, days or years.",
     "Use a different kind for each need. Leave who empty when unsure. No figures. Be brief: a reply that runs long is cut off and lost.",
   ].filter(Boolean).join(" ");
 }
@@ -95,6 +95,8 @@ const isName = (w) => {
 /** The text of either miner's answer. */
 // `response_text` is the name #6274 declares for its text, should Telegraph hand that back in place of the chat shape.
 const textOf = (data) => data?.choices?.[0]?.message?.content ?? data?.response_text ?? data?.answer ?? data?.reply ?? data?.reason ?? (typeof data === "string" ? data : "");
+
+const TOPIC = /^(supplier|power|payment|transport|delivery|sales|selling)s?( (origin|provider|method|network|channel)s?)?$/i;
 
 /** Reads one answer. Anything not in the agreed shape is dropped; null when nothing usable is left. */
 export function readAnswer(data) {
@@ -114,7 +116,7 @@ export function readAnswer(data) {
       const what = clip(x?.what, 60);
       if (!what || !kinds.includes(x.kind) || seen.has(x.kind)) return [];
       seen.add(x.kind);
-      const who = (Array.isArray(x.who) ? x.who : []).flatMap((w) => (typeof w === "string" ? w.split(/ or /i) : [])).map((w) => clip(w, 60)).filter(isName).slice(0, 2);
+      const who = (Array.isArray(x.who) ? x.who : []).flatMap((w) => (typeof w === "string" ? w.split(/ or /i) : [])).map((w) => clip(w.replace(/["\u201c\u201d]/g, ""), 60)).filter(isName).slice(0, 2);
       return [{ kind: x.kind, what, who, behind: clip(x.behind, 80), ifLost: clip(x.if_lost, 140) }];
     });
   };
@@ -125,7 +127,8 @@ export function readAnswer(data) {
   const asks = [body.ask].flat().slice(0, 1).flatMap((x) => {
     const q = clip(x?.q, 120);
     const options = (Array.isArray(x?.options) ? x.options : []).map((o) => clip(o, 40)).filter(Boolean).slice(0, 4);
-    return q && options.length > 1 ? [{ q, options }] : [];
+    // Offered "Suppliers, Power, Payments" as answers, a model has copied the topics it was given, not answered its question.
+    return q && options.length > 1 && options.filter((o) => TOPIC.test(o)).length < 2 ? [{ q, options }] : [];
   });
   return needs.length || serves.length ? { needs, serves, asks } : null;
 }

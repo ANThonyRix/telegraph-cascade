@@ -401,3 +401,10 @@ test("free shipping and a town called Port Something do not count as goods comin
   for (const said of ["I run an online candle shop with free shipping", "Shipping is free on every order", "flat-rate shipping across Australia", "I run a cafe in Port Adelaide", "hairdresser in Port Macquarie", "I fix utes in port hedland", "a gym in Port Melbourne"]) assert.equal(goesBySea(said), false, said);
   for (const said of ["I import furniture and offer free shipping", "I work on the Port Adelaide wharf", "our stock comes through the Port of Melbourne", "we load ships at Port Hedland"]) assert.equal(goesBySea(said), true, said);
 });
+
+test("a question whose options are only our topic names is dropped, and quote marks are not part of a name", () => {
+  const read = (options) => readAnswer(chat({ needs: [need("supplies", "furniture", ['"Global Furniture Imports"'])], ask: [{ q: "Where do your cars come from?", options }] }));
+  for (const options of [["suppliers", "power", "payments", "transport"], ["Supplier origin", "Power provider", "Payment methods", "Delivery network"]]) assert.deepEqual(read(options).asks, []);
+  for (const options of [["Delivery", "Pickup", "Both"], ["Henry Schein", "Dental Depot", "Other"], ["Card", "Cash"]]) assert.equal(read(options).asks.length, 1, options.join());
+  assert.deepEqual(read(["a", "b"]).needs[0].who, ["Global Furniture Imports"]);
+});
