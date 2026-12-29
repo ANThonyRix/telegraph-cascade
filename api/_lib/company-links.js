@@ -12,6 +12,9 @@ import { domainOf, norm, storedPlaces } from "./places.js";
 const DATA = JSON.parse(readFileSync(new URL("./company-links.json", import.meta.url), "utf8"));
 const QUESTION = "q-documents";
 
+/** The organisations those documents name, whether or not a saved map holds them yet. */
+export const LINKED_NAMES = Object.values(DATA.maps).flatMap((m) => m.links.filter((l) => l.kind !== "sector").map((l) => l.name));
+
 const placeOn = (name) => {
   const p = storedPlaces()[norm(name)];
   return p ? { city: p.city, country: p.country, lat: p.lat, lon: p.lon, region: null, source: p.source, basis: "Headquarters (Wikidata P159)" } : null;

@@ -17,6 +17,9 @@ export const MCP_RESERVATIONS = 3;
 export const VISITOR_SITUATIONS = 3;
 /** Answers to follow-up questions that do not use up one of those, for each question a visitor asks about. */
 export const FOLLOW_UPS = 3;
+/** Runs a day that got no readable answer and so do not count against the visitor. After these they do, so nobody can
+ *  retry without end. Their money is counted either way. */
+export const FREE_RETRIES = 2;
 // Blob's free plan allows 2,000 writes a month, and past it storage stops for 30 days. The daily job needs about 20 a
 // day, so everything else stops at 1,300 a month, counted as each request is set aside: 30 is for a busy day, not all.
 export const MONTH_WRITES = 1300;
@@ -120,7 +123,8 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
   const key = `${day}|${share || ""}|${usd}|${config(env).dailyLimitUsd}|${reserve}|${upTo}|${job}|${visitor || ""}|${followUp || ""}|${writes}`;
   const hit = refused.get(key);
   if (hit && Date.now() < hit.until) return { message: hit.message };
-  let granted = 0;
+  let granted = 0,
+    counted = false;
   const message = await change(
     day,
     env,
@@ -138,6 +142,7 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
       const k = `${visitor}|${followUp}`;
       if (visitor && free) state.followUps = { ...state.followUps, [k]: (state.followUps?.[k] || 0) + 1 };
       else if (visitor) state.visitors = { ...state.visitors, [visitor]: (state.visitors?.[visitor] || 0) + 1 };
+      counted = !!visitor && !free;
       if (share === "mcp") (state.mcp.usd = cents(state.mcp.usd + granted)), state.mcp.runs++;
       return null;
     },
@@ -147,22 +152,27 @@ async function claim(day, usd, env, { share, upTo = false, dry = false, job = fa
     refused.set(key, { message, until: Date.now() + 60_000 });
     if (refused.size > 500) refused.clear();
   }
-  return { message, granted };
+  return { message, granted, counted };
 }
 
 /** Looks without setting anything aside: null if a run of `usd` would fit, otherwise why not. */
 export const whyNot = async (usd, env = process.env, options = {}) =>
   paid(env) ? (await claim(dayNow(), usd, env, { ...options, dry: true })).message : null;
 
-/** Runs `fn` with `usd` set aside. Returns { ran: false, message } when it does not fit. */
+/** Runs `fn` with `usd` set aside. Returns { ran: false, message } when it does not fit.
+ *  `unanswered(value)` says the run gave the visitor nothing: it then does not count against them (FREE_RETRIES). */
 export async function withBudget(usd, fn, env = process.env, options = {}) {
   if (!paid(env)) return { ran: true, value: await fn() };
   const day = dayNow();
-  const { message, granted } = await claim(day, usd, env, options);
+  const { message, granted, counted } = await claim(day, usd, env, options);
   if (message) return { ran: false, message };
   const allowance = { usd: granted, spent: 0, closed: false };
+  // A run that throws answered nothing either.
+  let nothing = true;
   try {
-    return { ran: true, value: await withAllowance(allowance, fn) };
+    const value = await withAllowance(allowance, fn);
+    nothing = !!options.unanswered?.(value);
+    return { ran: true, value };
   } finally {
     // Nothing may be paid for after the count is settled.
     allowance.closed = true;
@@ -170,6 +180,11 @@ export async function withBudget(usd, fn, env = process.env, options = {}) {
     await change(day, env, (state) => {
       state.usd = back(state.usd);
       if (options.share === "mcp") state.mcp.usd = back(state.mcp.usd);
+      const { visitor } = options;
+      if (options.unanswered && nothing && counted && (state.freed?.[visitor] || 0) < FREE_RETRIES) {
+        state.visitors = { ...state.visitors, [visitor]: Math.max(0, (state.visitors?.[visitor] || 0) - 1) };
+        state.freed = { ...state.freed, [visitor]: (state.freed?.[visitor] || 0) + 1 };
+      }
       return null;
     });
     refused.clear();

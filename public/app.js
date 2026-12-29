@@ -563,23 +563,31 @@ let ledgerRead;
 // The day the daily job last could not open Woolworths' list of notices, or null.
 let listMissed = null;
 function readLedger() {
-  ledgerRead ??= request("/api/signals", null, 12000)
+  return (ledgerRead ??= request("/api/signals", null, 12000)
     .then((r) => {
       listMissed = r.indexRead === false && r.lastRun ? r.lastRun : null;
       if (r.calibration) seed.calibration = r.calibration;
-      if (["calibration", "replay", "providers", "affected"].includes(state.route)) renderRight();
+      if (["calibration", "replay", "providers"].includes(state.route)) renderRight();
     })
-    .catch(() => (ledgerRead = null));
+    .catch(() => (ledgerRead = null)));
 }
 // Only Woolworths' list is read this way, so only its pages can be short of a notice because of it.
-const listNote = (g) =>
-  listMissed && g.incidentId === "au-woolworths-dc"
-    ? el("p", "notice", `On ${date(listMissed, true)} the daily check could not open Woolworths' list of notices, so a newer notice from Woolworths may be missing here.`)
-    : null;
+// It fills itself in when the answer arrives, so nothing the reader has opened is rebuilt under them.
+function listNote(g) {
+  if (g.incidentId !== "au-woolworths-dc") return null;
+  const note = el("p", "notice");
+  note.hidden = true;
+  readLedger().then(() => {
+    if (!listMissed) return;
+    note.textContent = `On ${date(listMissed, true)} the daily check could not open Woolworths' list of notices, so a newer notice from Woolworths may be missing here.`;
+    note.hidden = false;
+  });
+  return note;
+}
 function renderRight() {
   const g = current();
   const r = state.route;
-  if (["calibration", "replay", "providers"].includes(r) || (r === "affected" && g?.incidentId === "au-woolworths-dc")) readLedger();
+  if (["calibration", "replay", "providers"].includes(r)) readLedger();
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
@@ -1693,6 +1701,12 @@ function aboutBrief() {
   };
   const reached = [...named.values()].filter(({ n }) => n.record.some((x) => x.standing !== "possible")).map(recordCard);
   const linked = [...named.values()].filter(({ n }) => n.record.every((x) => x.standing === "possible")).map(recordCard);
+  // Shown openly: both services gave the name, Cascade has its own record of it, or the visitor typed it. An answer
+  // saved before names were marked is judged the same way from what it holds.
+  const open = (n) => n.open ?? (n.by.length > 1 || n.record.length > 0);
+  const unsure = [...r.needs, ...r.serves].map((need) => ({ label: need.label, names: need.names.filter((n) => !open(n) && !saidBy(n.name)).map((n) => n.name) })).filter((x) => x.names.length);
+  const suggested = (need) => need.names.filter((n) => open(n) && !saidBy(n.name)).map((n) => n.name);
+  const typed = (need) => need.names.filter((n) => saidBy(n.name)).map((n) => n.name);
   const strand = (need, down = false) =>
     div(
       "strand",
@@ -1703,10 +1717,11 @@ function aboutBrief() {
           need.said.length > 1 ? el("small", "muted", aiName(r, s.miner)) : null,
           el("p", "", s.what),
           s.behind ? el("p", "behind", span("muted", down === true ? "Further on: " : "Behind that: "), s.behind) : null,
-          s.ifLost ? el("p", "behind", span("muted", down === true ? "If you stopped: " : "If it stopped: "), s.ifLost) : null,
+          s.ifLost ? el("p", "behind", span("muted", down === true ? "AI suggests, if you stopped: " : "AI suggests, if it stopped: "), s.ifLost) : null,
         ),
       ),
-      need.names.some((n) => !saidBy(n.name)) ? el("small", "muted", `Suggested by AI, not checked: ${listOf(need.names.filter((n) => !saidBy(n.name)).map((n) => n.name))}`) : null,
+      typed(need).length ? el("small", "muted", `You named: ${listOf(typed(need))}`) : null,
+      suggested(need).length ? el("small", "muted", `Suggested by AI, not checked: ${listOf(suggested(need))}`) : null,
       down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
     );
@@ -1721,6 +1736,13 @@ function aboutBrief() {
       "What you rely on",
       el("p", "muted", "If one of these stopped, it could stop you too. Suggested by AI from general knowledge, with no source."),
       ...(r.needs.length ? r.needs.map((x) => strand(x)) : [el("p", "muted", "Neither answer listed anything you rely on.")]),
+      unsure.length
+        ? details(
+            "Other names one AI suggested, may not exist",
+            el("p", "muted", "Only one of the two gave each of these, and Cascade has no record of it. Check that it exists before you act on it."),
+            ...unsure.map((x) => el("p", "", el("strong", "", `${x.label}: `), listOf(x.names))),
+          )
+        : null,
     ),
     ...r.heard
       .filter((h) => h.partialNeeds?.length)

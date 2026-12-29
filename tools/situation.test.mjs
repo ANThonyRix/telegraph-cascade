@@ -34,9 +34,10 @@ test("two answers are lined up by kind, and it is said who said what", () => {
   const a = { miner: "A", read: readAnswer(chat({ needs: [need("power", "fridge"), need("fuel", "van")] })) };
   const b = { miner: "B", read: readAnswer(chat({ needs: [need("weather", "sun"), need("power", "lights")] })) };
   const { needs } = combine([a, b], []);
-  assert.equal(needs[0].kind, "power");
-  assert.equal(needs[0].agreed, true);
-  assert.deepEqual(needs[0].said.map((s) => [s.miner, s.what]), [["A", "fridge"], ["B", "lights"]]);
+  assert.deepEqual(needs.map((x) => x.kind), ["fuel", "power", "weather"]);
+  const power = needs.find((x) => x.kind === "power");
+  assert.equal(power.agreed, true);
+  assert.deepEqual(power.said.map((s) => [s.miner, s.what]), [["A", "fridge"], ["B", "lights"]]);
   assert.deepEqual(needs.filter((x) => !x.agreed).map((x) => x.said[0].miner).sort(), ["A", "B"]);
   assert.equal(combine([a, { miner: "B", read: null }], []).needs[0].agreed, null, "one answer alone is neither agreement nor disagreement");
 });
@@ -367,12 +368,15 @@ test("a category is not shown as an organisation, and a real name that looks lik
 
 test("the reply asked for fits inside what #6274 will write, and asks for what is particular to the business", () => {
   const p = promptFor("I run a car dealership in Brisbane");
-  assert.match(p, /specific to this line of work/);
+  assert.match(p, /specific to this line of work, and put what is most particular to it first/);
   assert.match(p, /Do not list general shops or office suppliers/);
+  for (const asked of [/how its customers usually pay in this trade/, /who moves its goods/, /which regulator or official body it answers to/, /first practical thing that breaks and roughly how soon/]) assert.match(p, asked);
+  // The question holds no list of businesses or answers: only the person's own words name one.
+  assert.doesNotMatch(p.replace(JSON.stringify("I run a car dealership in Brisbane"), ""), /dealership|HICAPS|Toyota|car finance|dental|Medicare/i);
   assert.match(p, /"needs":\[5 of/);
   // A reply that uses every word it is allowed, with long names, at a cautious 3 characters to a token.
   const words = (n) => Array(n).fill("dealership").join(" ");
-  const row = (kind, who) => ({ kind, what: words(4), who, behind: words(5), if_lost: words(8) });
+  const row = (kind, who) => ({ kind, what: words(4), who, behind: words(5), if_lost: words(10) });
   const long = JSON.stringify({
     needs: ["supplies", "payments", "software", "power", "rules"].map((k) => row(k, ["Toyota Motor Corporation Australia", "Macquarie Leasing Australia"])),
     serves: ["customers", "community"].map((k) => row(k, [])),
@@ -407,4 +411,43 @@ test("a question whose options are only our topic names is dropped, and quote ma
   for (const options of [["suppliers", "power", "payments", "transport"], ["Supplier origin", "Power provider", "Payment methods", "Delivery network"]]) assert.deepEqual(read(options).asks, []);
   for (const options of [["Delivery", "Pickup", "Both"], ["Henry Schein", "Dental Depot", "Other"], ["Card", "Cash"]]) assert.equal(read(options).asks.length, 1, options.join());
   assert.deepEqual(read(["a", "b"]).needs[0].who, ["Global Furniture Imports"]);
+});
+
+test("what is most particular to the business comes first, whether or not both said it", () => {
+  const first = { miner: "A", read: readAnswer(chat({ needs: [need("payments", "car loans"), need("power", "lights"), need("software", "dealer system")] })) };
+  const second = { miner: "B", read: readAnswer(chat({ needs: [need("payments", "card terminal"), need("supplies", "new cars")] })) };
+  const { needs } = combine([first, second], cascades);
+  assert.deepEqual(needs.map((x) => x.kind), ["supplies", "software", "payments", "power"], "cars before banking");
+  assert.equal(needs[0].agreed, false);
+});
+
+test("a name only one service gave, with no record of it, is not shown openly", () => {
+  const row = (who) => need("supplies", "stock", who);
+  const combined = (mine, other = [], typed = "") => combine([{ miner: "A", read: readAnswer(chat({ needs: [row(mine)] })) }, { miner: "B", read: readAnswer(chat({ needs: [row(other)] })) }], cascades, typed).needs[0].names;
+  const open = (names) => Object.fromEntries(names.map((n) => [n.name, n.open]));
+  // The four a live run or a tester met.
+  for (const name of ["Breville Care", "HCAI", "Lactose-free Dairy Tasmania", "Global Furniture Imports"]) assert.equal(open(combined([name]))[name], false, name);
+  // Both services, ASX's directory, a saved map and the visitor's own words each make a name open.
+  assert.deepEqual(open(combined(["Henry Schein"], ["Henry Schein Australia"])), { "Henry Schein": true });
+  assert.deepEqual(open(combined(["Westpac", "Australia Post"])), { Westpac: true, "Australia Post": true });
+  // Each service words it its own way. One shared word is not enough to call two names one firm.
+  assert.deepEqual(open(combined(["Henry Schein Dental"], ["Henry Schein Australia"])), { "Henry Schein Dental": true });
+  assert.deepEqual(open(combined(["Snap-on Tools"], ["Snap-on"])), { "Snap-on Tools": true });
+  assert.deepEqual(open(combined(["Lactose Dairy"], ["Lactose Foods"])), { "Lactose Dairy": false, "Lactose Foods": false });
+  assert.equal(open(combined(["Breville Care"], [], "I sell Breville Care kits in Hobart"))["Breville Care"], true);
+  assert.equal(open(combined(["HCAI"], ["HCAI"])).HCAI, true);
+});
+
+test("never two questions about the same thing, and no yes or no that changes nothing", () => {
+  const ask = (q, options = ["One", "Two"]) => ({ read: { asks: [{ q, options }] } });
+  const yn = ["Yes", "No"];
+  const shown = (asks, done = []) => nextQuestions(asks, ["QLD"], done).map((x) => x.q);
+  assert.deepEqual(shown([ask("Do you use a specific software?", yn), ask("Which software vendor do you use?")]), ["Which software vendor do you use?"]);
+  assert.deepEqual(shown([ask("Who supplies your dental consumables?"), ask("Which primary wholesaler supplies your consumables?")]), ["Who supplies your dental consumables?"]);
+  for (const q of ["Do you use a specific software?", "Do you have any backup?", "Do you use an internet connection?", "Do you accept card payments?"]) assert.deepEqual(shown([ask(q, yn)]), [], q);
+  // A yes or no that would change the list is still asked.
+  for (const q of ["Do you grow them yourself?", "Do you deliver to customers?", "Do you import your stock?"]) assert.deepEqual(shown([ask(q, yn)]), [q]);
+  // Two different things are both asked, and an answered one is not asked again in other words.
+  assert.equal(shown([ask("Which software vendor do you use?"), ask("How do customers pay you?")]).length, 2);
+  assert.deepEqual(shown([ask("Which dealer software do you run?")], [{ q: "Which software vendor do you use?", a: "CDK" }]), []);
 });

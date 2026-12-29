@@ -888,6 +888,17 @@ try {
       await page.goto(`${base}/${path}?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
       await page.getByText("could not open Woolworths' list of notices").waitFor({ timeout: 30000 });
     }
+    // An answer that arrives late adds the note and rebuilds nothing: what the reader opened stays open.
+    let release;
+    const held = new Promise((r) => (release = r));
+    await page.unroute("**/api/signals");
+    await page.route("**/api/signals", async (r) => (await held, r.fulfill({ json: { ok: true, lastRun: "2026-12-29T05:53:06.061Z", indexRead: false, events: [] } })));
+    await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    const box = page.locator("#right details").first();
+    await box.locator("summary").first().click();
+    release();
+    await page.getByText("could not open Woolworths' list of notices").waitFor({ timeout: 30000 });
+    assert.equal(await box.evaluate((d) => d.open), true, "a late answer does not close what was opened");
     await ctx.close();
   }
   // A browser that kept a Footprint profile with a sector must still load the app.

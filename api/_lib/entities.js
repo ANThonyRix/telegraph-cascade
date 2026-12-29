@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 const dir = JSON.parse(readFileSync(new URL("./asx-companies.json", import.meta.url), "utf8"));
 const SUFFIX =
   /\b(limited|ltd|group|holdings?|corporation|corp|company|co|australia|australian|plc|inc|nl|trust|fund|reit|the|of)\b\.?/g;
-const core = (name) =>
+/** A name without "Limited", "Group", "Australia" and the like, so two ways of writing one company match. */
+export const core = (name) =>
   String(name || "")
     .toLowerCase()
     .replace(/[’'.]/g, "")

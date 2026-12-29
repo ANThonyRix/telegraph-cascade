@@ -320,3 +320,44 @@ test("Answers to a follow-up do not use one of a visitor's three runs, and still
   assert.deepEqual(count().visitors, { aaaa: VISITOR_SITUATIONS });
   assert.equal(count().runs, VISITOR_SITUATIONS + FOLLOW_UPS, "each is still a paid run of the day");
 });
+
+test("A run with no readable answer does not use one of a visitor's three, twice a day at most, and its money is still counted", async () => {
+  clear();
+  const { withBudget, VISITOR_SITUATIONS, FREE_RETRIES, WRITES } = await instance(50);
+  const { ask } = await import("../api/_lib/telegraph.js");
+  const { MINERS } = await import("../api/_lib/capabilities.js");
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => {
+    const id = /\/api\/miners\/(\d+)/.exec(String(u))?.[1];
+    const body = id ? { miner: { registration_id: Number(id), activation_status: "active", min_price_usdc: "10000" } } : { result: { answer: "not readable" }, cost_usd: 0.01 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  let sent = 0;
+  const run = (visitor, ok) =>
+    withBudget(
+      0.06,
+      async () => {
+        await ask(MINERS.general, { model: "gemini-router", messages: [{ role: "user", content: `question ${sent++}` }] }, { env });
+        return { ok };
+      },
+      env,
+      { visitor, writes: WRITES.situation, unanswered: (found) => !found.ok },
+    );
+  try {
+    const failed = [];
+    for (let i = 0; i < 8; i++) failed.push(await run("aaaa", false));
+    assert.equal(FREE_RETRIES, 2);
+    assert.equal(failed.filter((d) => d.ran).length, VISITOR_SITUATIONS + FREE_RETRIES, "no retrying without end");
+    assert.match(failed[5].message, /3 runs of your own situation/);
+    assert.equal(count().visitors.aaaa, VISITOR_SITUATIONS);
+    assert.equal(count().runs, 5);
+    assert.equal(count().usd, 0.05, "every paid call is in the day's money, freed or not");
+    // An answered run always counts. One that throws is treated as unanswered.
+    await run("bbbb", true);
+    assert.equal(count().visitors.bbbb, 1);
+    await assert.rejects(withBudget(0.06, async () => Promise.reject(Error("down")), env, { visitor: "cccc", unanswered: (found) => !found.ok }));
+    assert.equal(count().visitors.cccc, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

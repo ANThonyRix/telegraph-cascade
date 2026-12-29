@@ -37,7 +37,7 @@ async function paidFor(req, asked) {
       return found;
     },
     process.env,
-    { visitor, followUp, writes: WRITES.situation },
+    { visitor, followUp, writes: WRITES.situation, unanswered: (found) => !found.ok },
   );
 }
 

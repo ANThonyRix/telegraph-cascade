@@ -138,3 +138,31 @@ test("Follow-up answers to a question already answered do not use a run; made-up
     for (const k of Object.keys(set)) delete process.env[k];
   }
 });
+
+test("Through the address, two runs with no readable answer are free and the third counts", async () => {
+  const { Readable } = await import("node:stream");
+  const { default: handler } = await import("../api/situation.js");
+  forget();
+  const real = globalThis.fetch;
+  const set = { TELEGRAPH_API_KEY: "tgk_" + "x".repeat(24), CASCADE_JOB_RESERVE_USD: "0", TELEGRAPH_URL: "https://node2.example.com" };
+  Object.assign(process.env, set);
+  globalThis.fetch = async (u) => {
+    const id = /\/api\/miners\/(\d+)/.exec(String(u))?.[1];
+    const body = id ? { miner: { registration_id: Number(id), activation_status: "active", min_price_usdc: "10000" } } : { result: { answer: "no list here" }, cost_usd: 0.01 };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const post = async (text) => {
+    let out = "";
+    const req = Object.assign(Readable.from([JSON.stringify({ text })]), { method: "POST", url: "/api/situation", headers: { "content-type": "application/json", "x-real-ip": "192.0.2.99" }, socket: {} });
+    const res = { statusCode: 200, setHeader() {}, write: (s) => (out += s), end: (s) => (out += s || "") };
+    await handler(req, res);
+    return JSON.parse(out);
+  };
+  try {
+    for (let i = 1; i <= 5; i++) assert.match((await post(`I mend kites, try ${i}`)).error, /Neither AI service/, `try ${i}`);
+    assert.match((await post("I mend kites, try 6")).limited, /3 runs of your own situation/);
+  } finally {
+    globalThis.fetch = real;
+    for (const k of Object.keys(set)) delete process.env[k];
+  }
+});
