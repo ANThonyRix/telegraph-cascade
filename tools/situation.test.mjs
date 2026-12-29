@@ -2,7 +2,7 @@
 // Starting from a person's own words: reading two miners' answers, lining them up, and keeping suggestions apart from facts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds } from "../api/_lib/situation.js";
+import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds, cutOff, REPLY_TOKENS, goesBySea } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 
 const cascades = loadCascades();
@@ -363,4 +363,41 @@ test("a category is not shown as an organisation, and a real name that looks lik
   assert.deepEqual(who(["Major Banks", "Cloud Providers"]), []);
   assert.deepEqual(who(["Bank of Queensland", "Meta Platforms"]), ["Bank of Queensland", "Meta Platforms"]);
   assert.deepEqual(who(["Dairy Farmers", "Services Australia"]), ["Dairy Farmers", "Services Australia"]);
+});
+
+test("the reply asked for fits inside what #6274 will write, and asks for what is particular to the business", () => {
+  const p = promptFor("I run a car dealership in Brisbane");
+  assert.match(p, /specific to this line of work/);
+  assert.match(p, /Do not list general shops or office suppliers/);
+  assert.match(p, /"needs":\[5 of/);
+  // A reply that uses every word it is allowed, with long names, at a cautious 3 characters to a token.
+  const words = (n) => Array(n).fill("dealership").join(" ");
+  const row = (kind, who) => ({ kind, what: words(4), who, behind: words(5), if_lost: words(8) });
+  const long = JSON.stringify({
+    needs: ["supplies", "payments", "software", "power", "rules"].map((k) => row(k, ["Toyota Motor Corporation Australia", "Macquarie Leasing Australia"])),
+    serves: ["customers", "community"].map((k) => row(k, [])),
+    ask: [{ q: "Do you sell new cars, used cars or both?", options: ["New", "Used", "Both"] }],
+  });
+  const usual = long.replaceAll("dealership", "cars");
+  assert.ok(usual.length / 3 < REPLY_TOKENS, `${usual.length} characters`);
+});
+
+test("a reply cut off mid-way says so, and its whole items are kept apart as a partial list", async () => {
+  const whole = JSON.stringify({ needs: [need("supplies", "new cars"), need("software", "dealer software {x}"), need("payments", "car finance")] });
+  const cut = whole.slice(0, whole.lastIndexOf('{"kind":"payments"') + 20);
+  for (const data of [chat(cut), chat("```json\n" + cut), { response_text: cut }, { choices: [{ finish_reason: "length", message: { content: cut } }] }]) {
+    assert.equal(cutOff(data), true);
+    assert.equal(readAnswer(data), null);
+    assert.deepEqual(partialNeeds(data).map((n) => n.what), ["new cars", "dealer software x"]);
+  }
+  assert.equal(cutOff(chat(whole)), false);
+  assert.equal(cutOff(chat("I cannot help with that.")), false);
+  const complete = { needs: [need("power", "lights")], serves: [need("customers", "drivers")] };
+  const { r } = await withFetch((u) => (u.includes("omni-chat") ? chat('{"needs":[{"kind":"supp') : { answer: JSON.stringify(complete) }), () => situation({ text: "I run a car dealership in Brisbane", env: {} }));
+  assert.equal(r.heard[0].why, "Its answer was cut off before the end");
+});
+
+test("free shipping and a town called Port Something do not count as goods coming by sea", () => {
+  for (const said of ["I run an online candle shop with free shipping", "Shipping is free on every order", "flat-rate shipping across Australia", "I run a cafe in Port Adelaide", "hairdresser in Port Macquarie", "I fix utes in port hedland", "a gym in Port Melbourne"]) assert.equal(goesBySea(said), false, said);
+  for (const said of ["I import furniture and offer free shipping", "I work on the Port Adelaide wharf", "our stock comes through the Port of Melbourne", "we load ships at Port Hedland"]) assert.equal(goesBySea(said), true, said);
 });
