@@ -1605,6 +1605,7 @@ function aboutForm() {
       "How this works",
       el("p", "muted", "Two miners from different builders are asked the same question through Telegraph. Their answers come from general knowledge, with no source."),
       el("p", "muted", "If you add a website, public DNS and web services are also checked (#6763, #6769). The website is not sent to those two miners."),
+      el("p", "muted", "If you name a carrier, host or supplier that is not in Cascade's saved maps, recent outage and cyber incident news is checked (#6762)."),
       el("p", "muted", "Each run may cost this site up to 0.06 test USDC (0.08 with a website). Answering a follow-up question does not use up one of your 3. The same question asked again within 3 hours gets the saved answer."),
     ),
   ];
@@ -1756,6 +1757,7 @@ function aboutBrief() {
       ...(r.gridRoutes || []).map(gridRoute),
     ),
     dnsSection(r.dns, r.dnsRoutes, onDnsMap),
+    newsSection(r.news),
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
     ripplePanel(r, rippleCtx()),
@@ -2085,6 +2087,33 @@ function dnsSection(dns, routes = [], onPick) {
       ? matched
       : [el("p", "muted", checked && dns.providers?.length ? "None of Cascade's tracked incidents share these providers. Cascade tracks a limited number of incidents, so this is not an all-clear." : dns.note)]),
     checked && dns.providers?.length ? el("small", "muted", dns.note) : null,
+  );
+}
+function newsSection(news) {
+  if (!news) return null;
+  const checked = news.status === "checked";
+  const count = news.items?.length || 0;
+  return section(
+    "Live news check outside saved maps",
+    div(
+      "row wrap",
+      chip(news.organisation),
+      badge(
+        checked ? (count ? "reported" : "unknown") : "unknown",
+        checked ? (count ? `${count} news ${count === 1 ? "report" : "reports"}` : "No reports found") : "Not checked",
+      ),
+      news.checkedAt ? span("muted mono", date(news.checkedAt, true)) : null,
+    ),
+    ...(checked && count
+      ? news.items.map((item) =>
+          div(
+            "finding",
+            link(item.url, icon("external", 13), item.title),
+            el("small", "muted", [item.publisher, item.publishedAt ? date(item.publishedAt, true) : null].filter(Boolean).join(" · ")),
+          ),
+        )
+      : [!checked ? el("p", "muted", `${news.miner}: not checked (${news.reason}).`) : null]),
+    el("small", "muted", `${news.note} Checked via ${news.miner}.`),
   );
 }
 function dnsCrossCheckSection(d) {

@@ -2,7 +2,7 @@
 // Starting from a person's own words: reading two miners' answers, lining them up, and keeping suggestions apart from facts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds, cutOff, REPLY_TOKENS, goesBySea } from "../api/_lib/situation.js";
+import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds, cutOff, REPLY_TOKENS, goesBySea, unmappedNamed, isIncidentHeadline, mentionsOrg } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 
 const cascades = loadCascades();
@@ -469,4 +469,134 @@ test("an office and the same office with its state are one body, and two states'
   assert.deepEqual(names(["Office of Fair Trading"], ["Office of Fair Trading Queensland", "Office of Fair Trading NSW"]).map((n) => n[1]), [1, 1, 1]);
   // "Act" in a title is not the ACT.
   assert.equal(names(["Fair Trading Act Office"], ["Fair Trading Office"]).length, 2);
+});
+
+test("situation checks #6762 news only for one user-named organisation outside saved maps, never passes domain, and stays inside 0.06", async () => {
+  const { MINERS } = await import("../api/_lib/capabilities.js");
+  const { COST } = await import("../api/_lib/budget.js");
+  const { withAllowance } = await import("../api/_lib/telegraph.js");
+
+  // 1. User names an unmapped carrier (FedEx): #6762 runs once, keeps matching incident articles, drops unrelated promo news, never sees domain.
+  const fedexBody = { needs: [need("transport", "parcel delivery", ["FedEx"]), need("supplies", "orchard fruit", ["Local Growers"])], serves: [need("customers", "buyers")] };
+  const fedex = await withFetch(
+    (u) => {
+      if (u.includes("countersign-intel/search")) {
+        return {
+          query: "FedEx outage cyber incident",
+          checked_at: "2026-12-28T09:00:00Z",
+          articles: [
+            { title: "FedEx reports parcel network outage across regional hubs", url: "https://example.org/fedex-outage", source: "Reuters", published_at: "2026-12-28T07:00:00Z", snippet: "FedEx confirmed a service outage affecting parcel tracking." },
+            { title: "FedEx quarterly dividend raised by 5%", url: "https://example.org/fedex-dividend", source: "MarketWatch", published_at: "2026-12-27T12:00:00Z", snippet: "Routine investor payout update." },
+            { title: "Unrelated airline suffers baggage delay", url: "https://example.org/other", source: "News", published_at: "2026-12-28T06:00:00Z", snippet: "No mention of carrier." },
+          ],
+        };
+      }
+      if (u.includes("skyclaimpro.vercel.app")) return { domain: "applefarm.example.com.au", record_type: "NS", has_record: false, dns_status: 3, values: [] };
+      if (u.includes("countersign.ink") && u.includes("/enrich")) return { domain: "applefarm.example.com.au", checked_at: "2026-12-28", shared_infrastructure: [] };
+      return u.includes("omni-chat") ? chat(fedexBody) : { answer: JSON.stringify(fedexBody) };
+    },
+    () => situation({ text: "I sell apples and use FedEx for deliveries in Victoria", domain: "applefarm.example.com.au", env: {} }),
+  );
+  assert.equal(fedex.r.ok, true);
+  assert.equal(fedex.r.news.status, "checked");
+  assert.equal(fedex.r.news.organisation, "FedEx");
+  assert.equal(fedex.r.news.minerId, MINERS.news.id);
+  assert.equal(fedex.r.news.items.length, 1, "keeps only outage/incident article naming FedEx");
+  assert.equal(fedex.r.news.items[0].publisher, "Reuters");
+  assert.equal(fedex.r.news.items[0].publishedAt, "2026-12-28");
+  const intelAsk = fedex.asked.filter((x) => x.u.includes("countersign-intel/search"));
+  assert.equal(intelAsk.length, 1);
+  assert.ok(!intelAsk[0].u.includes("applefarm"), "optional domain is never passed to #6762");
+
+  // 2. Organisations already in saved maps (NAB) or only AI-suggested (not named by the user) do not trigger #6762.
+  const mappedBody = { needs: [need("payments", "bank account", ["National Australia Bank"]), need("software", "cloud host", ["GoDaddy"])], serves: [] };
+  const skipped = await withFetch(
+    (u) => (u.includes("omni-chat") ? chat(mappedBody) : { answer: JSON.stringify(mappedBody) }),
+    () => situation({ text: "I run a flower shop using National Australia Bank", env: {} }),
+  );
+  assert.equal(skipped.r.news, null);
+  assert.ok(!skipped.asked.some((x) => x.u.includes("countersign-intel")), "neither mapped org nor unmentioned AI guess calls #6762");
+  assert.equal(unmappedNamed([{ kind: "software", label: "Software", names: [{ name: "applefarm.com.au", by: ["A"], record: [] }] }], "I use applefarm.com.au", "applefarm.com.au"), null);
+
+  // 3. Failed #6762 returns not-checked without failing the situation run.
+  const godaddyBody = { needs: [need("software", "web hosting", ["GoDaddy"])], serves: [] };
+  const failed = await withFetch(
+    (u) => {
+      if (u.includes("countersign-intel/search")) return new Response("Bad gateway", { status: 502 });
+      return u.includes("omni-chat") ? chat(godaddyBody) : { answer: JSON.stringify(godaddyBody) };
+    },
+    () => situation({ text: "My online store is hosted on GoDaddy", env: {} }),
+  );
+  assert.equal(failed.r.ok, true);
+  assert.equal(failed.r.news.status, "not-checked");
+  assert.equal(failed.r.news.organisation, "GoDaddy");
+  assert.match(failed.r.news.miner, /#6762/);
+
+  // 4. Through Telegraph with domain + sea shipping + named unmapped host, total spend stays strictly inside COST.situationDns (0.06).
+  const paidUrls = [];
+  const keyEnv = { TELEGRAPH_API_KEY: "tgk_" + "y".repeat(24), TELEGRAPH_URL: "https://node.situation-intel.example" };
+  const allowance = { usd: COST.situationDns, spent: 0, closed: false };
+  const fullBody = { needs: [need("software", "web hosting", ["GoDaddy"]), need("transport", "sea freight", ["Maersk"])], serves: [] };
+  const full = await withFetch(
+    (u) => {
+      if (/\/api\/miners\/(\d+)$/.test(u)) {
+        const id = Number(u.match(/\/api\/miners\/(\d+)$/)[1]);
+        return { miner: { registration_id: id, activation_status: "active", validation: [{ routable: true }], min_price_usdc: "10000" } };
+      }
+      if (/\/engine\/ask\//.test(u)) {
+        paidUrls.push(u);
+        if (u.endsWith("/6769")) return { result: { result: { domain: "store.example.com.au", record_type: "NS", has_record: true, dns_status: 0, values: ["ns1.godaddy.com."] }, cost_usd: 0.01 } };
+        if (u.endsWith("/6763")) return { result: { result: { domain: "store.example.com.au", checked_at: "2026-12-28", shared_infrastructure: [] }, cost_usd: 0.01 } };
+        if (u.endsWith("/6596")) return { result: { result: { port: "Darwin", wait_hours: 24, sources: ["Port of Darwin"] }, cost_usd: 0.01 } };
+        if (u.endsWith("/6762")) return { result: { result: { query: "GoDaddy outage cyber incident", checked_at: "2026-12-28T09:00:00Z", articles: [] }, cost_usd: 0.01 } };
+        return { result: { result: u.endsWith("/6274") ? chat(fullBody) : { answer: JSON.stringify(fullBody) }, cost_usd: 0.01 } };
+      }
+      return {};
+    },
+    () => withAllowance(allowance, () => situation({ text: "I import stock into Darwin and my store is hosted on GoDaddy", domain: "store.example.com.au", env: keyEnv })),
+  );
+  assert.equal(full.r.ok, true);
+  assert.equal(full.r.news.status, "checked");
+  assert.equal(full.r.news.organisation, "GoDaddy");
+  assert.ok(paidUrls.some((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)), "routes #6762 through Telegraph");
+  assert.equal(paidUrls.filter((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)).length, 1, "asks #6762 at most once");
+  assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
+});
+
+test("news matching rejects market-move 'down'/broad words without operational context and preserves capitals for names like Square", () => {
+  // Broad words (down, attack, delay, fault) alone and contract-lawsuit or market-move noise do not match.
+  for (const h of [
+    "FedEx shares down 5% after earnings",
+    "FedEx shares down after service revenue misses",
+    "FedEx breach of contract lawsuit",
+    "GoDaddy stock fell down as hosting revenue slows",
+    "FedEx faces political attack over trade tariffs",
+    "FedEx delays annual board meeting by a week",
+    "Analyst finds fault with FedEx margin forecast",
+  ]) {
+    assert.equal(isIncidentHeadline(h), false, h);
+  }
+  // Accepted alongside operational/tech words (systems, network, service, website, delivery) or strong cyber/outage/data-breach words.
+  for (const h of [
+    "FedEx network down across regional hubs",
+    "GoDaddy website down after DNS fault",
+    "Square payment systems down for merchants",
+    "FedEx reports parcel delivery delays across Victoria",
+    "GoDaddy confirms cyberattack on hosting servers",
+    "FedEx confirms data breach affecting customer records",
+    "LINFOX systems hit by ransomware",
+  ]) {
+    assert.equal(isIncidentHeadline(h), true, h);
+  }
+  // Case-sensitive org match: "Times Square" and lowercase "square" do not count as Square; ALL CAPS (LINFOX, FEDEX) is accepted.
+  assert.equal(mentionsOrg("Times Square website down after fault", "Square"), false);
+  assert.equal(mentionsOrg("TIMES SQUARE website down after fault", "Square"), false);
+  assert.equal(mentionsOrg("Federation Square network outage in Melbourne", "Square"), false);
+  assert.equal(mentionsOrg("A square box fell down on the service desk", "Square"), false);
+  assert.equal(mentionsOrg("fedex network down in regional hub", "FedEx"), false);
+  assert.equal(mentionsOrg("LINFOX systems hit by ransomware", "Linfox"), true);
+  assert.equal(mentionsOrg("FEDEX network outage hits regional parcels", "FedEx"), true);
+  assert.equal(mentionsOrg("Square payment systems down across Australia", "Square"), true);
+  assert.equal(mentionsOrg("Outage hits Square checkout service", "Square"), true);
+  assert.equal(mentionsOrg("Major FedEx network outage hits deliveries", "FedEx"), true);
 });

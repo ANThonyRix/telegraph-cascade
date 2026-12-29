@@ -10,7 +10,7 @@
 //   what happened near you    grid events AEMO reported in a state the person gave
 import { createHash } from "node:crypto";
 import { ask } from "./telegraph.js";
-import { MINERS, readPort } from "./capabilities.js";
+import { MINERS, readPort, readHeadlines } from "./capabilities.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
 import { townPlace } from "./grid.js";
 import { core, listed } from "./entities.js";
@@ -86,7 +86,7 @@ export function promptFor(text, answers = []) {
   ].filter(Boolean).join(" ");
 }
 /** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
-const ANSWER_FORM = 2;
+const ANSWER_FORM = 3;
 /** Part of every saved answer's key, so one made under another question or form is never given back. */
 export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 
@@ -520,6 +520,132 @@ async function portDelays({ states, needs, env, said = "" }) {
   return { delays: Object.fromEntries(relevant.map((k) => [k, entry])), call: r.provenance };
 }
 
+const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+const dayOf = (s) => (/^\d{4}-\d{2}-\d{2}/.test(s || "") ? String(s).slice(0, 10) : null);
+const INTEL_KINDS = ["transport", "software", "payments", "connection", "supplies"];
+const STRONG_INCIDENT = /\b(outage|cyber\w*|ransomware|hack(?:ed|ing|s)?|disrupt\w*|downtime|offline|shutdown|compromis\w*)\b|\b(?:data|security|cyber|privacy|systems?|networks?|account|customer|record|server)\s+breach\w*\b|\bbreach\w*\s+of\s+(?:data|security|systems?|networks?|records?|servers?|accounts?|privacy)\b/i;
+const MARKET_NOISE = /\b(?:shares?|stocks?|profits?|revenues?|earnings?|sales|prices?|margins?|guidance|forecasts?)\s+(?:are\s+|is\s+|were\s+|was\s+|fell\s+|drop\w*\s+|slid\w*\s+|tumbl\w*\s+|slipp\w*\s+|sink\w*\s+|sank\s+|edge\w*\s+|dip\w*\s+|down\b)(?:\s*down\b)?|\b(?:services?|clouds?|networks?|deliver(?:y|ies)|payments?|platforms?|hosting|systems?|websites?|sites?|apps?)\s+(?:revenues?|sales|profits?|earnings?|margins?|growth|units?|divisions?|segments?|sectors?|businesses?)\b/gi;
+const BROAD_INCIDENT = /\b(down|attack\w*|delay\w*|fault\w*|incident\w*)\b/i;
+const TECH_CONTEXT = /\b(systems?|networks?|services?|websites?|sites?|servers?|portals?|platforms?|apps?|checkouts?|payments?|deliver(?:y|ies)|parcels?|hosting|dns|cloud|email)\b/i;
+const HEADLINE_LEAD = /^(The|A|An|At|In|On|By|For|To|Of|With|From|After|Before|Over|Into|Via|How|Why|When|What|Is|Are|Was|Were|Has|Have|Had|Did|Does|Do|Can|Could|Will|Would|Major|Global|Widespread|Massive|Brief|Live|Breaking|Report|Reports|Update|Users|Customers|Merchants|Sellers|Outage|Disruption|Incident|Attack|Hack|Breach|Hits|Affects|Stops)$/i;
+
+/** True when a headline/snippet describes an operational or cyber incident rather than share moves, contract disputes or general news. */
+export function isIncidentHeadline(text) {
+  const s = String(text || "");
+  if (STRONG_INCIDENT.test(s)) return true;
+  const cleaned = s.replace(MARKET_NOISE, " ");
+  return BROAD_INCIDENT.test(cleaned) && TECH_CONTEXT.test(cleaned);
+}
+
+/** Case-sensitive whole-word match for an organisation name (accepting exact capitals or ALL CAPS),
+ *  guarding single-word Title-Case names (e.g. Square) against multi-word proper-noun phrases like "Times Square". */
+export function mentionsOrg(text, name) {
+  const s = String(text || "");
+  const n = String(name || "").trim();
+  if (!s || !n) return false;
+  const variants = [...new Set([n, n.toUpperCase()])].map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?<![A-Za-z0-9])(?:${variants.join("|")})(?![A-Za-z0-9])`, "g");
+  const singleTitle = !/\s/.test(n) && /^[A-Z][a-z]+$/.test(n);
+  for (const m of s.matchAll(re)) {
+    if (!singleTitle) return true;
+    const before = s.slice(0, m.index);
+    const prev = /([A-Za-z0-9]+)[ \t]+$/.exec(before);
+    if (prev && /^[A-Z]/.test(prev[1]) && !HEADLINE_LEAD.test(prev[1])) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Picks at most one organisation the person named that is not in any saved map, keeping personal words and any
+ *  optional website domain out of the query. */
+export function unmappedNamed(needs, said = "", domain = "") {
+  const own = words(said);
+  const dom = cleanDomain(domain);
+  const found = [];
+  for (const need of needs || []) {
+    for (const n of need.names || []) {
+      if (n.record?.length) continue;
+      if (plain(n.name).length < 3 || cleanDomain(n.name)) continue;
+      if (dom && plain(n.name) === plain(dom)) continue;
+      if (!own.includes(words(n.name))) continue;
+      found.push({
+        name: n.name,
+        kind: need.kind,
+        label: need.label,
+        agreed: (n.by?.length || 0) > 1,
+        rank: INTEL_KINDS.includes(need.kind) ? INTEL_KINDS.indexOf(need.kind) : INTEL_KINDS.length,
+      });
+    }
+  }
+  found.sort((a, b) => Number(b.agreed) - Number(a.agreed) || a.rank - b.rank);
+  return found[0] ? { name: found[0].name, kind: found[0].kind, label: found[0].label } : null;
+}
+
+/** Optional live news check (#6762) for one named carrier, host or supplier outside the saved maps.
+ *  Stays inside the existing situation budget cap and never sends the user's optional domain. */
+async function intelCheck({ needs, said = "", domain = "", env }) {
+  const target = unmappedNamed(needs, said, domain);
+  if (!target) return { news: null, call: null };
+  const query = `${target.name} outage cyber incident`;
+  const miner = `${MINERS.news.name} (#${MINERS.news.id})`;
+  const r = await ask(
+    MINERS.news,
+    { query },
+    { question: `Are there recent outage or cyber incident news reports naming ${target.name}?`, env, timeout: 6_000 },
+  );
+  r.provenance.optional = true;
+  if (!r.ok) {
+    return {
+      news: {
+        status: "not-checked",
+        organisation: target.name,
+        kind: target.kind,
+        label: target.label,
+        miner,
+        minerId: MINERS.news.id,
+        query,
+        checkedAt: null,
+        items: [],
+        reason: r.provenance.error || "no answer came back",
+        note: `Recent news for ${target.name} could not be checked just now. This is not an all-clear.`,
+        callId: r.provenance.id,
+      },
+      call: r.provenance,
+    };
+  }
+  const items = readHeadlines(r.data)
+    .filter((h) => {
+      const hay = `${h.title} ${h.snippet || ""}`;
+      return mentionsOrg(hay, target.name) && isIncidentHeadline(hay);
+    })
+    .slice(0, 3)
+    .map((h) => ({
+      title: h.title,
+      url: h.url,
+      publisher: h.publisher,
+      publishedAt: dayOf(h.publishedAt),
+      snippet: h.snippet,
+    }));
+  return {
+    news: {
+      status: "checked",
+      organisation: target.name,
+      kind: target.kind,
+      label: target.label,
+      miner,
+      minerId: MINERS.news.id,
+      query,
+      checkedAt: dayOf(r.data?.checked_at) || new Date().toISOString().slice(0, 10),
+      items,
+      note: items.length
+        ? "Recent news articles naming this organisation beside an outage or incident. News reports are leads to check, not confirmation of an active impact on you."
+        : `No recent outage or cyber incident articles naming ${target.name} came back in this news search. News search is not exhaustive, so this is not an all-clear.`,
+      callId: r.provenance.id,
+    },
+    call: r.provenance,
+  };
+}
+
 export async function situation({ text, answers = [], domain = "", env = process.env } = {}) {
   const about = clip(text, 300);
   const added = answers.map((a) => ({ q: clip(a?.q, 120), a: clip(a?.a, 80) })).filter((a) => a.q && a.a).slice(0, 4);
@@ -543,7 +669,13 @@ export async function situation({ text, answers = [], domain = "", env = process
   });
   const { needs, serves } = combine(heard, coverage.maps, [about, ...added.map((a) => a.a)].join(" "));
   const town = townIn(states[0], [about, ...added.map((a) => a.a)].join(" "));
-  const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env, said: [about, ...added.map((a) => a.a)].join(". ") }) : { delays: {}, call: null };
+  const saidText = [about, ...added.map((a) => a.a)].join(". ");
+  const [portRes, intelRes] = heard.some((h) => h.read)
+    ? await Promise.all([
+        portDelays({ states, needs, env, said: saidText }),
+        intelCheck({ needs, said: saidText, domain: clean, env }),
+      ])
+    : [{ delays: {}, call: null }, { news: null, call: null }];
   const delays = { ...gridDelays(power.grid), ...portRes.delays };
   return {
     ok: heard.some((h) => h.read),
@@ -564,8 +696,9 @@ export async function situation({ text, answers = [], domain = "", env = process
     gridRoutes: power.routes,
     dns: domRes.dns,
     dnsRoutes: domRes.routes,
+    news: intelRes.news,
     delays,
-    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call].filter(Boolean),
+    calls: [one.provenance, two.provenance, power.call, ...(domRes.calls || []), portRes.call, intelRes.call].filter(Boolean),
     coverage: { maps: coverage.maps.length, missed: coverage.missed, incomplete: !!coverage.incomplete },
     note: `The two AI services answer from general knowledge and give no source. Treat what they suggest as a list to check, not as fact.${coverage.missed ? ` ${coverage.missed} saved map${coverage.missed === 1 ? "" : "s"} could not be read, so coverage of past incidents is incomplete.` : ""}${coverage.incomplete ? " The list of found incidents could not be checked, so coverage is incomplete." : ""}`,
   };
