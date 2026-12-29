@@ -231,7 +231,8 @@ function renderFoot() {
   const i = stepOf(state.route);
   const foot = $("#step-foot");
   const asks = (label, inForm) => {
-    const b = btn("next", label, () => $(inForm)?.click(), label);
+    const text = state.footprint.about.busy ? "Asking\u2026" : label;
+    const b = btn("next", text, () => $(inForm)?.click(), text);
     b.disabled = state.footprint.about.busy;
     return b;
   };
@@ -559,19 +560,26 @@ function incidentList() {
 // ---------- the second half of the panel: the step itself, or the company you selected ----------
 // The ledger grows with the daily job, so it is read from the server; the baked copy is the fallback.
 let ledgerRead;
+// The day the daily job last could not open Woolworths' list of notices, or null.
+let listMissed = null;
 function readLedger() {
   ledgerRead ??= request("/api/signals", null, 12000)
     .then((r) => {
-      if (!r.calibration) return;
-      seed.calibration = r.calibration;
-      if (["calibration", "replay", "providers"].includes(state.route)) renderRight();
+      listMissed = r.indexRead === false && r.lastRun ? r.lastRun : null;
+      if (r.calibration) seed.calibration = r.calibration;
+      if (["calibration", "replay", "providers", "affected"].includes(state.route)) renderRight();
     })
     .catch(() => (ledgerRead = null));
 }
+// Only Woolworths' list is read this way, so only its pages can be short of a notice because of it.
+const listNote = (g) =>
+  listMissed && g.incidentId === "au-woolworths-dc"
+    ? el("p", "notice", `On ${date(listMissed, true)} the daily check could not open Woolworths' list of notices, so a newer notice from Woolworths may be missing here.`)
+    : null;
 function renderRight() {
   const g = current();
   const r = state.route;
-  if (["calibration", "replay", "providers"].includes(r)) readLedger();
+  if (["calibration", "replay", "providers"].includes(r) || (r === "affected" && g?.incidentId === "au-woolworths-dc")) readLedger();
   let body;
   if (r === "calibration") body = calibrationDoc();
   else if (r === "developers") body = developersDoc();
@@ -591,9 +599,48 @@ function renderRight() {
   const now = [r, state.incidentId, state.selected].join("|");
   if (now !== shownNow) $("#scroll").scrollTop = 0;
   shownNow = now;
+  drawStatus();
   renderFoot();
 }
 let shownNow = "";
+
+// What is being waited for, or why it did not come, pinned to the top of the panel. On a phone the result is below the
+// form and out of sight, so this is where the visitor learns that something is happening.
+function drawStatus() {
+  const a = state.footprint.about;
+  const f = state.footprint;
+  const d = state.detonate;
+  const about = state.route === "footprint" && !state.selected;
+  const sim = state.route === "detonate" && !state.selected;
+  const wait =
+    about && a.busy ? "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."
+    : about && f.checking ? "Tracing routes through every cascade\u2026"
+    : sim && d.busy ? "Running the simulation\u2026"
+    : null;
+  const failed =
+    about && a.error ? [a.error, a.final ? null : runAbout]
+    : about && f.checkError ? [f.checkError.why, f.checkError.final ? null : runFootprint]
+    : sim && d.error ? [d.error.why, d.error.final ? null : runDetonate]
+    : null;
+  const box = $("#ask-status");
+  box.hidden = !wait && !failed;
+  box.replaceChildren(...[
+    wait ? div("row", span("spinner"), el("p", "", wait)) : null,
+    failed ? el("p", "", failed[0]) : null,
+    failed?.[1] ? btn("btn primary", "Try again", failed[1], "Try again") : null,
+  ].filter(Boolean));
+  left.querySelector(".about-go")?.toggleAttribute("disabled", !!a.busy);
+  left.querySelector(".sim-go")?.toggleAttribute("disabled", !!d.busy);
+}
+// Why a request failed, in plain words. A refusal for a limit says its own reason, and trying again would not help.
+const whyFailed = (e, other) =>
+  e.limited || (e.name === "TimeoutError" ? "This took too long, so it was stopped." : e instanceof TypeError ? "The request did not get through. Check your internet connection." : other);
+// Closes the keyboard and raises the sheet, so the message at the top is in view.
+function showWaiting() {
+  if (phone.matches) document.activeElement?.blur?.();
+  drawStatus();
+  sheet.open("half");
+}
 
 // Handlers behind the "Could this reach you?" section on your own situation. All ripple state lives in
 // state.footprint.about.ripple, in memory only; picking a route loads the saved incident through the cache.
@@ -673,6 +720,7 @@ function affectedBrief(g) {
   return div(
     "brief",
     intro,
+    listNote(g),
     incidentsApart(g, meta),
     btn("btn outline", "How could this affect me?", async () => {
       // The note lands on the your-situation step.
@@ -1007,6 +1055,7 @@ function replayBrief(g) {
     head(state.asOf ? `${nameOf(g)}, as known on ${date(state.asOf, true)}` : `Replay what happened at ${nameOf(g)}`, state.asOf ? "Only what was published by that day is shown. Drag the timeline under the map to move." : "Drag the timeline under the map to see what was known on each day."),
     div("stats", stat("Affected", String(s.affected ?? 0), s.affected ? `up to order ${s.depth}` : null), stat("Possibly exposed", String(s.possible ?? 0)), stat("Findings", String(s.findings)), stat("Quantified", String(s.quantified))),
     noneAffected(s),
+    listNote(g),
     section("Published notices", ...steps.slice().reverse().map((x) => div("finding", div("row", el("strong", "", [incidentOn(incidentMeta(g.incidentId), x.at), x.delta].filter(Boolean).join(": ")), el("time", "mono", date(x.at, true))), el("p", "", x.known), x.predicted ? el("p", "muted", `Outlook then: ${x.predicted}`) : null, source(x.source)))),
     ledger.length
       ? section(
@@ -1094,6 +1143,11 @@ function stopPlay() {
 }
 
 // ---------- detonate ----------
+const SIM_EXAMPLES = [
+  { label: "Telstra is down for a day", target: "org:telstra", hours: 24, scenario: "baseline" },
+  { label: "AWS Sydney fails for a week", target: "provider:aws-sydney", hours: 168, scenario: "worst" },
+  { label: "Port of Melbourne closes for a month", target: "infra:port-of-melbourne", hours: 720, scenario: "worst" },
+];
 async function detonateControls() {
   if (!state.detonate.targets) {
     left.replaceChildren(div("loading", span("spinner")));
@@ -1120,7 +1174,11 @@ async function detonateControls() {
     select.append(og);
   }
   select.value = d.target;
-  const changed = () => d.result && (selfStarts() ? runDetonate() : toast("Press Run simulation to update the result."));
+  const changed = () => {
+    d.error = null;
+    drawStatus();
+    if (d.result) selfStarts() ? runDetonate() : toast("Press Run simulation to update the result.");
+  };
   select.onchange = () => {
     d.target = select.value;
     showPower();
@@ -1191,17 +1249,28 @@ async function detonateControls() {
   contract.value = d.contract;
   contract.setAttribute("aria-label", "Contract terms");
   contract.onchange = () => (d.contract = contract.value);
+  // An example only fills in the choices. The visitor still presses Run.
+  const examples = div("examples", el("small", "muted", "Or start from an example:"), ...SIM_EXAMPLES.filter((x) => t.targets.some((y) => y.id === x.target)).map((x) => btn("chip toggle", x.label, async () => {
+    Object.assign(d, { target: x.target, hours: x.hours, scenario: x.scenario, error: null });
+    await detonateControls();
+    drawStatus();
+    toast("Filled in. Press Run simulation.");
+  }, x.label)));
+  const terms = details("Have a contract? Check what you'd be owed (optional)", el("label", "field", span("", "Paste the part of your contract about outages"), contract));
+  terms.classList.add("contract-terms");
+  terms.open = !!d.contract;
   left.replaceChildren(...[
     head("What if it goes on, or something else fails?", "Try a what-if and see who would feel it. Nothing here changes the record of a real hack."),
     scenarioBox,
     el("h2", "sec-title", "If something else fails"),
     el("p", "muted", "Pick a company, an online service, a port or a power grid. Who relies on it comes from published records. How soon they feel it comes from past cases, where there are any."),
+    examples,
     el("label", "field", span("", "What fails"), select),
     power,
     el("div", "field", span("", "For how long"), seg([[24, "24 hours"], [168, "7 days"], [720, "30 days"]], "hours", "Duration")),
     el("div", "field", span("", "How bad it gets"), seg([["best", "Best"], ["baseline", "Baseline"], ["worst", "Worst"]], "scenario", "How bad it gets"), meaning),
-    el("label", "field", span("", "Your contract with them (optional), to see what you would be owed"), contract),
-    btn("btn primary", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
+    terms,
+    btn("btn primary sim-go", "Run simulation", runDetonate, icon("bolt", 16), "Run simulation", icon("arrow", 15)),
     selfStarts() ? null : cost,
   ].filter(Boolean));
   drawScenario();
@@ -1230,10 +1299,12 @@ async function runDetonate() {
   const d = state.detonate;
   const n = ++detSeq;
   right.setAttribute("aria-busy", "true");
-  if (!d.result) right.replaceChildren(div("loading", span("spinner"), el("p", "muted", "Simulating…")));
+  Object.assign(d, { busy: true, error: null });
+  showWaiting();
   try {
     const { result } = await request("/api/detonate", { target: d.target, durationHours: d.hours, scenario: d.scenario, contract: d.contract || "", ...(d.targets?.targets.find((x) => x.id === d.target)?.states ? { states: state.footprint.input.states, backupHours: +d.backup || 0 } : {}) }, 60000);
     if (n !== detSeq) return;
+    d.busy = false;
     d.result = { ...result, incidentId: "sim:" + result.target.id, seed: { name: result.target.name } };
     d.day = result.nodes.some((x) => x.exposedFromDay) ? result.horizonDays : null;
     state.selected = null;
@@ -1245,7 +1316,10 @@ async function runDetonate() {
     right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
     sheet.open("half");
   } catch (e) {
-    if (n === detSeq) toast(e.limited || "Simulation failed. Try again.");
+    if (n !== detSeq) return;
+    Object.assign(d, { busy: false, error: { why: whyFailed(e, "The simulation could not be run."), final: !!e.limited } });
+    drawStatus();
+    sheet.open("half");
   } finally {
     right.removeAttribute("aria-busy");
   }
@@ -1536,13 +1610,15 @@ async function runAbout() {
   const run = ++a.run;
   a.busy = true;
   a.error = null;
+  a.final = false;
   a.cases = null;
   a.ripple = null;
-  state.footprint.route = null;
+  Object.assign(state.footprint, { route: null, checking: false, checkError: null });
   if (state.selected) select(null);
   paint({ fit: false });
   renderRight();
-  sheet.open("half");
+  showWaiting();
+  renderFoot();
   try {
     const clean = cleanDomainInput(a.domain);
     const payload = { text: a.text.trim(), answers: Object.entries(a.answers).map(([q, x]) => ({ q, a: x })), ...(clean ? { domain: clean } : {}) };
@@ -1552,20 +1628,22 @@ async function runAbout() {
   } catch (e) {
     if (run !== a.run) return;
     a.result = null;
-    a.error = e.limited || "No answer could be read. Try again in a minute.";
+    a.error = whyFailed(e, "Neither AI service gave an answer that could be read.");
+    a.final = !!e.limited;
   }
   a.busy = false;
   if (state.route !== "footprint") return;
   renderRight();
-  right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  if (a.error) sheet.open("half");
+  else right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
 }
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 // On a result, the two that answered are the first and second AI service. Their names and numbers are under
 // "How this works" and "Calls".
 function aboutBrief() {
   const a = state.footprint.about;
-  if (a.busy) return div("loading", span("spinner"), el("p", "muted", "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."));
-  if (a.error) return el("p", "notice", a.error);
+  // The message at the top of the panel says both, so nothing older is left under it.
+  if (a.busy || a.error) return div("brief");
   const r = a.result;
   if (!r) return null;
   const heard = r.heard.filter((h) => h.usable);
@@ -1607,7 +1685,7 @@ function aboutBrief() {
       () => onMap(x, need, n.name),
       div("row", chip(n.name), hit.length && x.start ? span("muted mono", date(x.start, true)) : null),
       el("p", "", hit.length ? `${incidentMeta(x.incidentId)?.title || "Incident"} at ${x.origin}. ${x.says}.` : `Linked to the ${n.record.length > 1 ? "incidents" : "incident"} at ${others}. No source says ${n.record.length > 1 ? "any of them" : "it"} reached ${n.name}.`),
-      el("small", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is the AI services' suggestion.`}`),
+      el("small", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is suggested by AI, not checked.`}`),
     );
     if (state.footprint.route?.via === x.node && state.footprint.route.incidentId === x.incidentId) b.setAttribute("aria-current", "true");
     return b;
@@ -1627,7 +1705,7 @@ function aboutBrief() {
           s.ifLost ? el("p", "behind", span("muted", down === true ? "If you stopped: " : "If it stopped: "), s.ifLost) : null,
         ),
       ),
-      need.names.some((n) => !saidBy(n.name)) ? el("small", "muted", `Possible names, not checked: ${listOf(need.names.filter((n) => !saidBy(n.name)).map((n) => n.name))}`) : null,
+      need.names.some((n) => !saidBy(n.name)) ? el("small", "muted", `Suggested by AI, not checked: ${listOf(need.names.filter((n) => !saidBy(n.name)).map((n) => n.name))}`) : null,
       down === true ? null : whatIf(need),
       ...need.alike.map((x) => btn("textlink", `Open the ${x.origin} incident`, () => go("affected", { id: x.incidentId }), `It has happened in this industry: ${x.origin}${x.start ? `, ${date(x.start, true)}` : ""}`)),
     );
@@ -1635,8 +1713,24 @@ function aboutBrief() {
   return div(
     "brief about",
     div("brief-head", el("h2", "", "What you rely on, and who relies on you"), el("p", "about-words", r.about), metaLine.length ? el("p", "muted", metaLine.join(" · ")) : null),
-    ripplePanel(r, rippleCtx()),
+    // With one answer there is nothing to compare it with, and the reader is told before the list, not after it.
+    heard.length === 1 ? el("p", "notice", "Only one of the two AI services gave an answer that could be read, so nothing here has a second opinion.") : null,
     a.cases ? caseSection(r) : null,
+    section(
+      "What you rely on",
+      el("p", "muted", "If one of these stopped, it could stop you too. Suggested by AI from general knowledge, with no source."),
+      ...(r.needs.length ? r.needs.map((x) => strand(x)) : [el("p", "muted", "Neither answer listed anything you rely on.")]),
+    ),
+    ...r.heard
+      .filter((h) => h.partialNeeds?.length)
+      .map((h) =>
+        details(
+          `Other things to check: ${aiName(r, h.miner)}, partial reply`,
+          el("p", "muted", "Only part of this answer was readable. These suggestions do not count as a second opinion and did not add names or links to the map."),
+          ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
+        ),
+      ),
+    section("Who relies on you", ...(r.serves.length ? r.serves.map((x) => strand(x, true)) : [el("p", "muted", "Neither answer said who relies on you.")])),
     r.ask.length ? askMore(r) : null,
     section(
       "What has happened",
@@ -1646,17 +1740,7 @@ function aboutBrief() {
     dnsSection(r.dns, r.dnsRoutes, onDnsMap),
     gridSection(r.grid),
     linked.length ? section("Linked to an incident, not known to be hit", ...linked) : null,
-    section("What could reach you", el("p", "muted", "If one of these stopped, it could stop you too. Suggested by the AI services from general knowledge, with no source."), ...r.needs.map((x) => strand(x))),
-    ...r.heard
-      .filter((h) => h.partialNeeds?.length)
-      .map((h) =>
-        details(
-          `Other things to check: ${aiName(r, h.miner)}, partial reply`,
-          el("p", "muted", "Only the list of possible needs was readable. These suggestions do not count as a second opinion and did not add names or links to the map."),
-          ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
-        ),
-      ),
-    r.serves.length ? section("Who you could affect", el("p", "muted", "The same thing in the other direction: who would notice if you stopped."), ...r.serves.map((x) => strand(x, true))) : null,
+    ripplePanel(r, rippleCtx()),
     nextSection(r),
     section(
       "How this was asked",
@@ -1894,13 +1978,14 @@ async function runFootprint() {
   const f = state.footprint.input;
   // The panel shows one result at a time: the last one asked for.
   Object.assign(state.footprint.about, { result: null, error: null, busy: false, run: state.footprint.about.run + 1, ripple: null });
-  right.replaceChildren(div("loading", span("spinner"), el("p", "muted", "Tracing routes through every cascade…")));
-  sheet.open("half");
+  Object.assign(state.footprint, { result: null, checking: true, checkError: null });
+  right.replaceChildren();
+  showWaiting();
   try {
     const { orgName, ...rest } = f;
     const r = await request("/api/footprint", { ...rest, orgName: "Your organisation" }, 45000);
     r.self.name = orgName || "Your organisation";
-    state.footprint.result = r;
+    Object.assign(state.footprint, { result: r, checking: false });
     state.footprint.route = r.routes.find((x) => x.via) || null;
     if (state.footprint.route && state.footprint.route.incidentId !== state.incidentId) await openIncident(state.footprint.route.incidentId);
     paint();
@@ -1908,7 +1993,9 @@ async function runFootprint() {
     if (state.footprint.route) stage.select("you");
     right.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   } catch (e) {
-    right.replaceChildren(el("p", "notice", e.limited || "The exposure check failed. Try again."));
+    Object.assign(state.footprint, { checking: false, checkError: { why: whyFailed(e, "The exposure check could not be run."), final: !!e.limited } });
+    drawStatus();
+    sheet.open("half");
   }
 }
 // Your side of a shared provider is read now; the other organisation's side is what its saved map recorded.
@@ -1918,6 +2005,7 @@ function footprintBrief(g) {
   const r = state.footprint.result;
   if (about) return about;
   if (!r) return div("brief");
+  if (state.footprint.checking) return div("brief");
   const pick = async (x) => {
     state.footprint.route = x;
     if (x.incidentId !== state.incidentId) await openIncident(x.incidentId);

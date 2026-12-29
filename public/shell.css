@@ -845,3 +845,28 @@ button.company:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* What is being waited for, pinned where it cannot scroll away. */
+.ask-status {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--accent);
+  background: var(--panel-solid);
+  box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.7);
+}
+.ask-status[hidden] {
+  display: none;
+}
+.ask-status .row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.ask-status .spinner {
+  flex: none;
+}

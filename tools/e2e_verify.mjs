@@ -36,10 +36,10 @@ if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => 
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
-function situationReply({ text, answers, domain }) {
+function situationReply({ text, answers, domain }, one = false) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
   const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
-  const heard = [{ miner: "First", read }, { miner: "Second", read: { ...read, needs: read.needs.slice(1) } }];
+  const heard = [{ miner: "First", read }, { miner: "Second", read: one ? null : { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
   const dns = domain
@@ -68,7 +68,7 @@ function situationReply({ text, answers, domain }) {
         payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
       }
     : {};
-  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: true })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
+  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -727,6 +727,138 @@ try {
     await page.locator("#palette input").fill("which banks were affected");
     await page.waitForFunction(() => /where it began/.test(document.querySelector(".pal-item small")?.textContent || ""), null, { timeout: 30000 });
     assert.deepEqual(errors, [], `first visit ${w}: ${errors.join("; ")}`);
+    await ctx.close();
+  }
+  // On a phone the result is below the form. Waiting, failing and a single answer all have to be seen.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    let next, release;
+    const reply = (kind) => {
+      next = kind;
+      const held = new Promise((r) => (release = r));
+      return () => release(held);
+    };
+    await page.route("**/api/situation", async (r) => {
+      const kind = next;
+      const body = r.request().postDataJSON();
+      await new Promise((done) => {
+        const go = release;
+        release = () => (go?.(), done());
+      });
+      if (kind === "offline") return r.abort();
+      if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
+      if (kind === "limited") return r.fulfill({ status: 429, json: { ok: false, limited: "You have used your 3 runs of your own situation for today." } });
+      return r.fulfill({ json: situationReply(body, kind === "one") });
+    });
+    await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
+    const status = page.locator("#ask-status");
+    // Really on screen: the thing at its middle is the message, not something over it or below the fold.
+    const seen = () =>
+      page.waitForFunction(() => {
+        const box = document.querySelector("#ask-status");
+        const r = box.getBoundingClientRect();
+        return !box.hidden && r.height > 0 && r.bottom <= document.querySelector("#step-foot").getBoundingClientRect().top && box.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }, null, { timeout: 10000 });
+    const ask = async (kind, words) => {
+      const send = reply(kind);
+      await page.getByLabel("What you do").fill(words);
+      await page.locator("#step-foot").getByRole("button", { name: "Show what I depend on" }).tap();
+      await seen();
+      return send;
+    };
+    await page.goto(`${base}/footprint`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What you do").waitFor();
+    // Slow.
+    let send = await ask("good", "I run a car dealership in Brisbane");
+    assert.match(await status.innerText(), /Asking two AI services/);
+    assert.ok(await page.locator("#step-foot").getByRole("button", { name: "Asking" }).isDisabled());
+    await page.locator("#scroll").evaluate((n) => (n.scrollTop = n.scrollHeight));
+    await seen();
+    send();
+    await page.waitForSelector(".brief.about");
+    assert.ok(await status.isHidden());
+    // What is relied on, then who relies on the person, then what has happened, then the incident routes.
+    const titles = await page.locator(".brief.about .sec-title").allInnerTexts();
+    const at = (t) => titles.findIndex((x) => x.toLowerCase() === t.toLowerCase());
+    assert.ok(at("What you rely on") === 0, titles.join(" | "));
+    assert.ok(at("What you rely on") < at("Who relies on you") && at("Who relies on you") < at("What has happened") && at("What has happened") < at("Could this reach you?"), titles.join(" | "));
+    assert.match(await page.locator(".brief.about").innerText(), /Suggested by AI, not checked: National Australia Bank/);
+    // Failed, then tried again.
+    for (const [kind, words, said] of [["failed", "I am a dentist in Perth", /Neither AI service gave an answer that could be read/], ["offline", "I move freight in Melbourne", /The request did not get through/]]) {
+      (await ask(kind, words))();
+      await status.getByRole("button", { name: "Try again" }).waitFor();
+      await seen();
+      assert.match(await status.innerText(), said);
+      assert.equal(await page.locator(".brief.about").count(), 0, "no older result is left under an error");
+      send = reply("good");
+      await status.getByRole("button", { name: "Try again" }).tap();
+      await seen();
+      send();
+      await page.waitForSelector(".brief.about");
+      assert.ok(await status.isHidden());
+    }
+    // Refused for the day: the reason is shown and nothing offers to try again.
+    (await ask("limited", "I cut hair in Hobart"))();
+    await status.getByText("You have used your 3 runs").waitFor();
+    await seen();
+    assert.equal(await status.getByRole("button").count(), 0);
+    // One answer.
+    (await ask("one", "I bake bread in Adelaide"))();
+    await page.waitForSelector(".brief.about");
+    assert.match(await page.locator(".brief.about > .notice").innerText(), /Only one of the two AI services/);
+    // The box on the home page does the same.
+    await page.goto(`${base}/live`, { waitUntil: "domcontentloaded" });
+    send = reply("good");
+    await page.getByLabel("Tell us what you do").fill("I sell flowers in Geelong");
+    await page.locator("#step-foot").getByRole("button", { name: "See what could affect me" }).tap();
+    await seen();
+    send();
+    await page.waitForSelector(".brief.about");
+    // Simulate: the contract box is folded away, an example fills in the choices, and the wait and failure are seen.
+    await page.route("**/api/detonate", async (r) => {
+      if (r.request().method() !== "POST") return r.continue();
+      await new Promise((done) => (release = done));
+      await r.fulfill({ status: 502, json: { ok: false } });
+    });
+    await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
+    await page.getByLabel("What fails").waitFor();
+    assert.equal(await page.getByLabel("Contract terms").isVisible(), false);
+    assert.equal(await page.locator(".contract-terms summary").innerText(), "Have a contract? Check what you'd be owed (optional)");
+    assert.equal(await page.locator(".panel.left .examples button").count(), 3);
+    await page.getByRole("button", { name: "Port of Melbourne closes for a month" }).tap();
+    assert.equal(await page.getByLabel("What fails").inputValue(), "infra:port-of-melbourne");
+    assert.deepEqual(await page.locator('.panel.left .segment .seg[aria-pressed="true"]').filter({ hasText: /30 days|Worst/ }).allInnerTexts(), ["30 days", "Worst"]);
+    await page.getByRole("button", { name: "Run simulation" }).tap();
+    await seen();
+    assert.match(await status.innerText(), /Running the simulation/);
+    release();
+    await status.getByRole("button", { name: "Try again" }).waitFor();
+    await seen();
+    assert.match(await status.innerText(), /The simulation could not be run/);
+    // Money: the food figure is inside the group figure, and earnings are never added to sales.
+    await page.goto(`${base}/money?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await page.locator(".amount-card").first().waitFor();
+    const money = await page.locator("#right").innerText();
+    assert.match(money, /\$180M in lost sales/);
+    assert.match(money, /\$10M to \$20M/);
+    assert.match(money, /not added together/);
+    assert.doesNotMatch(money, /\$(190|195|200|320|330|340)M/);
+    assert.equal(await page.locator(".amount-card", { hasText: /\$140M/ }).count(), 0);
+    assert.deepEqual(errors, [], `phone waiting: ${errors.join("; ")}`);
+    await ctx.close();
+  }
+  // A day the list of notices could not be read is said on the pages it could leave short.
+  {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.route("**/api/signals", (r) => r.fulfill({ json: { ok: true, lastRun: "2026-12-29T05:53:06.061Z", indexRead: false, events: [] } }));
+    for (const path of ["affected", "replay"]) {
+      await page.goto(`${base}/${path}?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+      await page.getByText("could not open Woolworths' list of notices").waitFor({ timeout: 30000 });
+    }
     await ctx.close();
   }
   // A browser that kept a Footprint profile with a sector must still load the app.

@@ -23,6 +23,7 @@ function routeList(r, ctx) {
   const routes = routesFor(r, ctx.incidentId);
   const named = routes.filter((x) => x.mode === "named");
   const industry = routes.filter((x) => x.mode === "industry");
+  const own = [r.about, ...(r.answers || []).map((a) => a.a)].join(" ").toLowerCase();
   const card = (x) => {
     const b = btn(
       "route action",
@@ -30,7 +31,7 @@ function routeList(r, ctx) {
       () => ctx.pick(x),
       div("row", chip(x.name), badge(x.standing === "affected" ? "reported" : "stated", x.standing), x.start ? el("time", "mono muted", date(x.start, true)) : null),
       el("p", "", `${x.origin}: ${x.says}.`),
-      el("small", "muted", `You might be connected through ${x.need.label.toLowerCase()}. Check whether this applies to you.`),
+      el("small", "muted", `You might be connected through ${x.need.label.toLowerCase()}. ${own.includes(x.name.toLowerCase()) ? "You named it yourself." : "Suggested by AI, not checked."}`),
     );
     return b;
   };
