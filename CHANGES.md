@@ -101,6 +101,9 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/records.js`, `public/steps.js` | Woolworths' earlier breach says it included Everyday Rewards members, with the Guardian's report as a source. Both from onchaindc (#24). |
 | `public/styles.css` | On a phone, tapping a company's name on the map opened another company: names ignored taps, so the tap went to a link line or another company's loss halo underneath (tapping Inghams opened Chemist Warehouse). Shown names now open their own company; hidden names, halos, pulses and rings take no taps. Tapping each shown name on the Woolworths map at phone size: 12 of 12 open their own company, from 1 of 14 (AdversarialEval, testing Affected and the map) |
 | `public/app.js`, `public/simulate.js`, `api/_lib/detonate.js`, `tools/simulate-examples.test.mjs`, `verify.sh` | Simulate has five examples, as Ahmed Ali asked, and a test checks that each one names who would feel it when the services behind it answer. Microsoft and Amazon are no longer listed among the companies hit when they fail themselves |
+| `api/_lib/situation.js`, `public/app.js`, `tools/situation.test.mjs` | "If it stopped" lines are asked for as a full effect, not just the thing lost, and a supplier as a maker or wholesaler the business could buy from, never a shop or rival. The wait is said to take up to 30 seconds (NFT KING measured 27). For Tasmania and the ACT the port is called the nearest one that can be checked. |
+| `public/core.js`, `public/data/cascades/`, `tools/rules.test.mjs` | A share price is named for its company ("Woolworths shareholders"), not its share code. |
+| `public/stage.js`, `tools/e2e_verify.mjs` | On a phone nothing is drawn under the "companies are overseas" button, found by Ritapossible. |
 
 ## New files
 

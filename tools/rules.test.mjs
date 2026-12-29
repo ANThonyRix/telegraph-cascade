@@ -138,3 +138,15 @@ test("Woolworths' two incidents stay apart, and its lost sales belong to the sec
   // An organisation that reported one incident is shown as before.
   assert.ok(INCIDENTS.filter((i) => i !== meta).every((i) => !i.events && incidentOn(i, i.reportedAt) === null));
 });
+
+test("a share price is named for its company, not its code", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { companyNames } = await import("../public/core.js");
+  const dir = new URL("../public/data/cascades/", import.meta.url);
+  const names = readdirSync(dir).filter((f) => f.startsWith("au-")).flatMap((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")).nodes.filter((n) => n.kind === "market").map((n) => n.name));
+  assert.ok(names.every((n) => !/^(WOW|COL|MTS|EDV|ING|AFG|CBA|PPS|QAN|TLS|WES|DTL) shareholders$/.test(n)), names.join(", "));
+  for (const n of ["Woolworths shareholders", "Coles shareholders", "Wesfarmers shareholders", "Australian Finance Group shareholders", "Qantas shareholders"]) assert.ok(names.includes(n), n);
+  // A newer map from storage is named the same way when it is read. Without its company, the code stays.
+  const g = { nodes: [{ id: "org:x", name: "Acme Group", kind: "organisation" }, { id: "mkt:acm", name: "ACM shareholders", kind: "market" }, { id: "mkt:zzz", name: "ZZZ shareholders", kind: "market" }], links: [{ from: "org:x", to: "mkt:acm", kind: "market" }] };
+  assert.deepEqual(companyNames(g).nodes.map((n) => n.name), ["Acme Group", "Acme shareholders", "ZZZ shareholders"]);
+});

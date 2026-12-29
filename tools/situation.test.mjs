@@ -375,13 +375,13 @@ test("the reply asked for fits inside what #6274 will write, and asks for what i
   const p = promptFor("I run a car dealership in Brisbane");
   assert.match(p, /specific to this line of work, and put what is most particular to it first/);
   assert.match(p, /Do not list general shops or office suppliers/);
-  for (const asked of [/how its customers usually pay in this trade/, /who moves its goods/, /which regulator or official body it answers to/, /first practical thing that breaks and roughly how soon/]) assert.match(p, asked);
+  for (const asked of [/how its customers usually pay in this trade/, /who moves its goods/, /which regulator or official body it answers to/, /what then happens and how soon, as a full effect, never just the thing lost/, /Always cover what it buys[^(]*never a shop or rival \(supplies\)/]) assert.match(p, asked);
   // The question holds no list of businesses or answers: only the person's own words name one.
   assert.doesNotMatch(p.replace(JSON.stringify("I run a car dealership in Brisbane"), ""), /dealership|HICAPS|Toyota|car finance|dental|Medicare/i);
   assert.match(p, /"needs":\[5 of/);
   // A reply that uses every word it is allowed, with long names, at a cautious 3 characters to a token.
   const words = (n) => Array(n).fill("dealership").join(" ");
-  const row = (kind, who) => ({ kind, what: words(4), who, behind: words(5), if_lost: words(10) });
+  const row = (kind, who) => ({ kind, what: words(4), who, behind: words(5), if_lost: words(12) });
   const long = JSON.stringify({
     needs: ["supplies", "payments", "software", "power", "rules"].map((k) => row(k, ["Toyota Motor Corporation Australia", "Macquarie Leasing Australia"])),
     serves: ["customers", "community"].map((k) => row(k, [])),
@@ -618,4 +618,18 @@ test("news matching rejects market-move 'down'/broad words without operational c
   assert.equal(mentionsOrg("Square payment systems down across Australia", "Square"), true);
   assert.equal(mentionsOrg("Outage hits Square checkout service", "Square"), true);
   assert.equal(mentionsOrg("Major FedEx network outage hits deliveries", "FedEx"), true);
+});
+
+test("where a state has no port on the list, the one checked is called the nearest", async () => {
+  const real = globalThis.fetch;
+  const answer = JSON.stringify({ needs: [need("supplies", "stock"), need("transport", "freight")], serves: [] });
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: answer } }], answer }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const why = async (text) => (await situation({ text, env: {} })).delays.supplies.reason;
+    assert.match(await why("I run a bakery in Hobart"), /no port wait was checked; Melbourne is the nearest port we can check/);
+    assert.doesNotMatch(await why("I run a bakery in Hobart"), /Melbourne's port/);
+    assert.match(await why("I run a bakery in Brisbane"), /wait at Brisbane's port would not measure your delay/);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

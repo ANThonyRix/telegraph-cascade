@@ -892,6 +892,25 @@ try {
     assert.deepEqual(errors, [], `phone waiting: ${errors.join("; ")}`);
     await ctx.close();
   }
+  // On a short phone nothing is drawn under the "overseas" button, and tapping a company's name opens it.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await page.locator(".beyond:not([hidden])").waitFor({ timeout: 30000 });
+    await page.waitForTimeout(1500);
+    const under = await page.evaluate(() => {
+      const b = document.querySelector(".beyond").getBoundingClientRect();
+      const hit = (r) => r.width && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
+      return [...document.querySelectorAll("g.node")].filter((n) => [n.querySelector("circle"), n.classList.contains("label-off") ? null : n.querySelector(".label")].some((p) => p && hit(p.getBoundingClientRect()))).map((n) => n.textContent.trim());
+    });
+    assert.deepEqual(under, [], "no company is behind the overseas button");
+    const amazon = page.locator("g.node", { has: page.locator(".label", { hasText: "Amazon" }) }).first();
+    const name = await amazon.locator((await amazon.evaluate((n) => n.classList.contains("label-off"))) ? "circle" : ".label").first().boundingBox();
+    await page.touchscreen.tap(name.x + name.width / 2, name.y + name.height / 2);
+    await page.locator("#right").getByRole("heading", { name: "Amazon", exact: true }).waitFor({ timeout: 10000 });
+    await ctx.close();
+  }
   // A day the list of notices could not be read is said on the pages it could leave short.
   {
     const ctx = await browser.newContext();

@@ -15,7 +15,7 @@ import { nextSteps, tell, follow, watchWords } from "./next.js";
 import { ripplePanel, newRipple } from "./ripple-panel.js";
 import { rippleMap, aiName } from "./ripples.js";
 import { reportPanel } from "./report-panel.js";
-import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, quoteCounts } from "./core.js";
+import { STATUS, KINDS, projectAsOf, forecastsAsOf, stats as cascadeStats, diff, audM, range, applyStanding, companyNames, quoteCounts } from "./core.js";
 import { badge, chip, stat, section, nodeInspector, moneyLedger, callCard, callRoute, routeSummary, questionRow, evidenceItem, verificationLine } from "./panels.js";
 
 const seed = window.CASCADE_SEED || { incidents: [], calibration: { metrics: {}, ledger: [] }, mcpEvidence: { mcp_investigations: [] } };
@@ -398,7 +398,7 @@ async function loadCascade(id) {
   try {
     g = await request(`/api/cascade?id=${encodeURIComponent(id)}`, null, 15000);
   } catch {
-    g = await request(`/data/cascades/${encodeURIComponent(id)}.json`, null, 15000);
+    g = companyNames(await request(`/data/cascades/${encodeURIComponent(id)}.json`, null, 15000));
   }
   cache.set(id, g);
   return g;
@@ -621,7 +621,7 @@ function drawStatus() {
   const about = state.route === "footprint" && !state.selected;
   const sim = state.route === "detonate" && !state.selected;
   const wait =
-    about && a.busy ? "Asking two AI services what this relies on. It usually takes 5 to 20 seconds."
+    about && a.busy ? "Asking two AI services what this relies on. It can take up to 30 seconds."
     : about && f.checking ? "Tracing routes through every cascade\u2026"
     : sim && d.busy ? "Running the simulation\u2026"
     : null;
@@ -954,7 +954,7 @@ function runLive() {
       if (state.incidentId !== id) return;
       // The map drawn during a run applies the same rule to what has arrived so far.
       const seen = applyStanding(working);
-      state.cascade = { ...working, ...seen, stats: cascadeStats({ ...seen, findings: working.findings }) };
+      state.cascade = companyNames({ ...working, ...seen, stats: cascadeStats({ ...seen, findings: working.findings }) });
       paint({ fit: false });
       if (!state.selected) renderRight();
     }, 260);
