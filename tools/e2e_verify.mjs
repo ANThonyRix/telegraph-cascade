@@ -856,7 +856,7 @@ try {
     await page.getByLabel("What fails").waitFor();
     assert.equal(await page.getByLabel("Contract terms").isVisible(), false);
     assert.equal(await page.locator(".contract-terms summary").innerText(), "Have a contract? Check what you'd be owed (optional)");
-    assert.equal(await page.locator(".panel.left .examples button").count(), 3);
+    assert.equal(await page.locator(".panel.left .examples button").count(), 5);
     await page.getByRole("button", { name: "Port of Melbourne closes for a month" }).tap();
     assert.equal(await page.getByLabel("What fails").inputValue(), "infra:port-of-melbourne");
     assert.deepEqual(await page.locator('.panel.left .segment .seg[aria-pressed="true"]').filter({ hasText: /30 days|Worst/ }).allInnerTexts(), ["30 days", "Worst"]);

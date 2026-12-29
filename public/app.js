@@ -3,7 +3,7 @@
 // Telegraph Cascade. One persistent map with one panel beside it. Five steps lead through a hack (what happened, who it
 // reached, what it cost, who says so, what could follow); Replay, My situation, Forecast scores and Developers are tools.
 import { $, el, div, span, btn, icon, link, modal, toast, request, getStorage, save, date, details, json, source } from "./ui.js";
-import { needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
+import { SIM_EXAMPLES, needsSites, answer, groups, lengthOf, recoveryWords } from "./simulate.js";
 import { createStage } from "./stage.js";
 import { CASES, furtherBack, startCase, tidy, allCases, workOut, caseMap } from "./cases.js";
 import { createSheet } from "./sheet.js";
@@ -1151,11 +1151,6 @@ function stopPlay() {
 }
 
 // ---------- detonate ----------
-const SIM_EXAMPLES = [
-  { label: "Telstra is down for a day", target: "org:telstra", hours: 24, scenario: "baseline" },
-  { label: "AWS Sydney fails for a week", target: "provider:aws-sydney", hours: 168, scenario: "worst" },
-  { label: "Port of Melbourne closes for a month", target: "infra:port-of-melbourne", hours: 720, scenario: "worst" },
-];
 async function detonateControls() {
   if (!state.detonate.targets) {
     left.replaceChildren(div("loading", span("spinner")));

@@ -94,6 +94,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/situation.js`, `public/app.js` | An office named with and without its state is one body, and two states' offices stay two. The folded list is now "Other names, suggested by one AI and not checked". |
 | `api/_lib/saved-answers.js`, `api/_lib/situation.js` | A saved answer is kept under the version of the question asked and of the answer's form, so an older one is not shown again. |
 | `api/_lib/records.js`, `public/steps.js` | Woolworths' earlier breach says it included Everyday Rewards members, with the Guardian's report as a source. Both from onchaindc (#24). |
+| `public/app.js`, `public/simulate.js`, `api/_lib/detonate.js`, `tools/simulate-examples.test.mjs`, `verify.sh` | Simulate has five examples, as Ahmed Ali asked, and a test checks that each one names who would feel it when the services behind it answer. Microsoft and Amazon are no longer listed among the companies hit when they fail themselves |
 
 ## New files
 
