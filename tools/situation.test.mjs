@@ -2,7 +2,7 @@
 // Starting from a person's own words: reading two miners' answers, lining them up, and keeping suggestions apart from facts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds, cutOff, REPLY_TOKENS, goesBySea, unmappedNamed } from "../api/_lib/situation.js";
+import { readAnswer, combine, nextQuestions, statesIn, promptFor, situation, partialNeeds, cutOff, REPLY_TOKENS, goesBySea, unmappedNamed, isIncidentHeadline, mentionsOrg } from "../api/_lib/situation.js";
 import { loadCascades } from "../api/_lib/detonate.js";
 
 const cascades = loadCascades();
@@ -561,4 +561,34 @@ test("situation checks #6762 news only for one user-named organisation outside s
   assert.ok(paidUrls.some((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)), "routes #6762 through Telegraph");
   assert.equal(paidUrls.filter((u) => u.endsWith(`/engine/ask/${MINERS.news.id}`)).length, 1, "asks #6762 at most once");
   assert.ok(allowance.spent <= COST.situationDns + 1e-9, `spent ${allowance.spent} stays inside COST.situationDns (${COST.situationDns})`);
+});
+
+test("news matching rejects market-move 'down'/broad words without operational context and preserves capitals for names like Square", () => {
+  // Broad words (down, attack, delay, fault) alone do not match financial or general news.
+  for (const h of [
+    "FedEx shares down 5% after earnings",
+    "FedEx faces political attack over trade tariffs",
+    "FedEx delays annual board meeting by a week",
+    "Analyst finds fault with FedEx margin forecast",
+  ]) {
+    assert.equal(isIncidentHeadline(h), false, h);
+  }
+  // Accepted alongside operational/tech words (systems, network, service, website, delivery) or strong cyber/outage words.
+  for (const h of [
+    "FedEx network down across regional hubs",
+    "GoDaddy website down after DNS fault",
+    "Square payment systems down for merchants",
+    "FedEx reports parcel delivery delays across Victoria",
+    "GoDaddy confirms cyberattack on hosting servers",
+  ]) {
+    assert.equal(isIncidentHeadline(h), true, h);
+  }
+  // Case-sensitive org match: "Times Square" and lowercase "square" do not count as Square.
+  assert.equal(mentionsOrg("Times Square website down after fault", "Square"), false);
+  assert.equal(mentionsOrg("Federation Square network outage in Melbourne", "Square"), false);
+  assert.equal(mentionsOrg("A square box fell down on the service desk", "Square"), false);
+  assert.equal(mentionsOrg("fedex network down in regional hub", "FedEx"), false);
+  assert.equal(mentionsOrg("Square payment systems down across Australia", "Square"), true);
+  assert.equal(mentionsOrg("Outage hits Square checkout service", "Square"), true);
+  assert.equal(mentionsOrg("Major FedEx network outage hits deliveries", "FedEx"), true);
 });

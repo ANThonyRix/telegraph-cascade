@@ -2104,8 +2104,8 @@ function newsSection(news) {
       "row wrap",
       chip(news.organisation),
       badge(
-        checked ? (count ? "reported" : "unaffected") : "unknown",
-        checked ? (count ? `${count} news ${count === 1 ? "report" : "reports"}` : "No incident news found") : "Not checked",
+        checked ? (count ? "reported" : "unknown") : "unknown",
+        checked ? (count ? `${count} news ${count === 1 ? "report" : "reports"}` : "No reports found") : "Not checked",
       ),
       news.checkedAt ? span("muted mono", date(news.checkedAt, true)) : null,
     ),

@@ -523,7 +523,35 @@ async function portDelays({ states, needs, env, said = "" }) {
 const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 const dayOf = (s) => (/^\d{4}-\d{2}-\d{2}/.test(s || "") ? String(s).slice(0, 10) : null);
 const INTEL_KINDS = ["transport", "software", "payments", "connection", "supplies"];
-const INCIDENT_WORDS = /\b(outage|disrupt\w*|cyber\w*|breach\w*|incident|ransomware|hack\w*|attack\w*|delay\w*|down|downtime|fault\w*|shutdown|offline|compromis\w*|disclos\w*|service\s+issue)\b/i;
+const STRONG_INCIDENT = /\b(outage|cyber\w*|breach\w*|ransomware|hack(?:ed|ing|s)?|disrupt\w*|downtime|offline|shutdown|compromis\w*)\b/i;
+const BROAD_INCIDENT = /\b(down|attack\w*|delay\w*|fault\w*|incident\w*)\b/i;
+const TECH_CONTEXT = /\b(systems?|networks?|services?|websites?|sites?|servers?|portals?|platforms?|apps?|checkouts?|payments?|deliver(?:y|ies)|parcels?|hosting|dns|cloud|email)\b/i;
+const HEADLINE_LEAD = /^(The|A|An|At|In|On|By|For|To|Of|With|From|After|Before|Over|Into|Via|How|Why|When|What|Is|Are|Was|Were|Has|Have|Had|Did|Does|Do|Can|Could|Will|Would|Major|Global|Widespread|Massive|Brief|Live|Breaking|Report|Reports|Update|Users|Customers|Merchants|Sellers|Outage|Disruption|Incident|Attack|Hack|Breach|Hits|Affects|Stops)$/;
+
+/** True when a headline/snippet describes an operational or cyber incident rather than share moves or general news. */
+export function isIncidentHeadline(text) {
+  const s = String(text || "");
+  return STRONG_INCIDENT.test(s) || (BROAD_INCIDENT.test(s) && TECH_CONTEXT.test(s));
+}
+
+/** Case-sensitive whole-word match for an organisation name, guarding single-word Title-Case names (e.g. Square)
+ *  against multi-word proper-noun phrases like "Times Square". */
+export function mentionsOrg(text, name) {
+  const s = String(text || "");
+  const n = String(name || "").trim();
+  if (!s || !n) return false;
+  const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "g");
+  const singleTitle = !/\s/.test(n) && /^[A-Z][a-z]+$/.test(n);
+  for (const m of s.matchAll(re)) {
+    if (!singleTitle) return true;
+    const before = s.slice(0, m.index);
+    const prev = /([A-Za-z0-9]+)[ \t]+$/.exec(before);
+    if (prev && /^[A-Z]/.test(prev[1]) && !HEADLINE_LEAD.test(prev[1])) continue;
+    return true;
+  }
+  return false;
+}
 
 /** Picks at most one organisation the person named that is not in any saved map, keeping personal words and any
  *  optional website domain out of the query. */
@@ -582,11 +610,10 @@ async function intelCheck({ needs, said = "", domain = "", env }) {
       call: r.provenance,
     };
   }
-  const needle = words(target.name);
   const items = readHeadlines(r.data)
     .filter((h) => {
       const hay = `${h.title} ${h.snippet || ""}`;
-      return words(hay).includes(needle) && INCIDENT_WORDS.test(hay);
+      return mentionsOrg(hay, target.name) && isIncidentHeadline(hay);
     })
     .slice(0, 3)
     .map((h) => ({
