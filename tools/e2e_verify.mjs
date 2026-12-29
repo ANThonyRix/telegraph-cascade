@@ -780,6 +780,7 @@ try {
       });
       if (kind === "offline") return r.abort();
       if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
+      if (kind === "unclear") return r.fulfill({ status: 422, json: { ok: false, limited: "Cascade could not tell what you do from those words." } });
       if (kind === "limited") return r.fulfill({ status: 429, json: { ok: false, limited: "You have used your 6 runs of your own situation for today." } });
       return r.fulfill({ json: situationReply(body, kind === "one") });
     });
@@ -816,6 +817,12 @@ try {
     assert.ok(at("What you rely on") === 0, titles.join(" | "));
     assert.ok(at("What you rely on") < at("Who relies on you") && at("Who relies on you") < at("What has happened") && at("What has happened") < at("Could this reach you?"), titles.join(" | "));
     assert.match(await page.locator(".brief.about").innerText(), /Suggested by AI, not checked: National Australia Bank/);
+    // Words that describe nothing: it says so, keeps them, and does not offer to ask the same again.
+    (await ask("unclear", "asdf qwerty nothing"))();
+    await status.getByText("could not tell what you do").waitFor();
+    await seen();
+    assert.equal(await status.getByRole("button", { name: "Try again" }).count(), 0);
+    assert.equal(await page.getByLabel("What you do").inputValue(), "asdf qwerty nothing");
     // Failed, then tried again.
     for (const [kind, words, said] of [["failed", "I am a dentist in Perth", /Neither AI service gave an answer that could be read/], ["offline", "I move freight in Melbourne", /The request did not get through/]]) {
       (await ask(kind, words))();

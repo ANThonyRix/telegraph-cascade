@@ -71,7 +71,10 @@ async function handle(req, res) {
   if (!asking.has(id)) asking.set(id, paidFor(req, asked).finally(() => asking.delete(id)));
   const done = await asking.get(id);
   if (!done.ran) return send(res, { ok: false, limited: done.message, error: done.message }, 429);
-  const { ok, ...rest } = done.value;
+  const { ok, unclear, ...rest } = done.value;
+  // Words that describe nothing are said to be so. Asking again would not help, so this reads like a limit, with no retry.
+  const vague = "Cascade could not tell what you do from those words. Say it in a few plain ones, such as: I run a small cafe in Hobart.";
+  if (unclear) return send(res, { ok: false, limited: vague, error: vague }, 422);
   send(res, ok ? { ok, ...rest } : { ok, error: "Neither AI service gave an answer that could be read. Try again in a minute.", ...rest }, ok ? 200 : 502);
 }
 export default (req, res) => withDeadline(38_000, () => handle(req, res));
