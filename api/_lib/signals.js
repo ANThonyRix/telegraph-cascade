@@ -120,16 +120,23 @@ export async function deliver(events, env = process.env, transport = fetch) {
     return "failed";
   }
 }
+/** The publisher's list of notices. A dropped connection is tried once more; a refusal is left alone. The reason is
+ *  kept, because Node calls every connection failure "fetch failed". */
+export async function readIndex(fetchPage = read) {
+  for (let go = 1; ; go++) {
+    try {
+      return { pages: discover(await fetchPage(index)), error: null };
+    } catch (e) {
+      if (go === 1 && e?.message === "fetch failed") continue;
+      const why = [e?.message || e, e?.cause?.code || e?.cause?.message].filter(Boolean).join(": ");
+      return { pages: null, error: `Page unreadable: the publisher refused or failed the direct read (${String(why).slice(0, 120)})` };
+    }
+  }
+}
 export async function monitor() {
   if (!enabled()) throw Error("Link private storage before scheduling.");
   const { etag, ...history } = await readHistory(true);
-  let indexError = null;
-  const pages = await read(index)
-    .then(discover)
-    .catch((e) => {
-      indexError = `Page unreadable: the publisher refused or failed the direct read (${String(e?.message || e).slice(0, 120)})`;
-      return null;
-    });
+  const { pages, error: indexError } = await readIndex();
   const first = INCIDENTS[0];
   const extra = (pages || []).filter((p) => !first.sources.some((s) => s.url === p.url));
   // Each case takes up to four paid calls. When they do not all fit, the day decides where to start.

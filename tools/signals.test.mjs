@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { INCIDENTS, CALIBRATION_LEDGER, computeBrierMetrics, cite, replay } from "../api/_lib/cascade-data.js";
 import { compareNotice, runCascadeInvestigation } from "../api/investigate.js";
-import { deliver, discover, extendLedger, mergeEvents } from "../api/_lib/signals.js";
+import { deliver, discover, extendLedger, mergeEvents, readIndex } from "../api/_lib/signals.js";
 import { createHmac } from "node:crypto";
 import { registerHooks } from "node:module";
 import handler from "../api/signals.js";
@@ -211,4 +211,29 @@ test("A publisher that refuses the direct read makes the check unreadable, not a
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("A dropped connection to the publisher's list is tried once more, and the reason is kept", async () => {
+  const dropped = () => Object.assign(Error("fetch failed"), { cause: { code: "ECONNRESET" } });
+  let tries = 0;
+  const failed = await readIndex(async () => {
+    tries++;
+    throw dropped();
+  });
+  assert.equal(tries, 2);
+  assert.equal(failed.pages, null);
+  assert.match(failed.error, /^Page unreadable: .*fetch failed: ECONNRESET/);
+  tries = 0;
+  const second = await readIndex(async () => {
+    if (!tries++) throw dropped();
+    return "<html></html>";
+  });
+  assert.deepEqual(second, { pages: [], error: null });
+  tries = 0;
+  const refused = await readIndex(async () => {
+    tries++;
+    throw Error("HTTP 403");
+  });
+  assert.equal(tries, 1, "a refusal is not pressed");
+  assert.match(refused.error, /HTTP 403/);
 });
