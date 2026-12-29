@@ -1749,6 +1749,7 @@ function aboutBrief() {
           ...h.partialNeeds.map((n) => div("strand", el("strong", "", n.label), el("p", "", n.what))),
         ),
       ),
+    furtherSection(r, saidBy),
     section("Who relies on you", ...(r.serves.length ? r.serves.map((x) => strand(x, true)) : [el("p", "muted", "Neither answer said who relies on you.")])),
     r.ask.length ? askMore(r) : null,
     section(
@@ -1815,6 +1816,36 @@ function nextSection(r) {
   );
 }
 // One or two questions whose answers change the list. Nothing is sent until the button is pressed.
+// ---------- further along the chain: what the companies you may rely on rely on themselves ----------
+function furtherSection(r, saidBy) {
+  const names = [...new Map(r.needs.flatMap((need) => need.names.filter((n) => n.relies?.length).map((n) => [n.org, { need, n }]))).values()];
+  if (!names.length) return null;
+  const from = (x) => {
+    const s = x.source;
+    const when = s.publishedAt ? `, ${date(s.publishedAt, true)}` : "";
+    return s.url ? link(s.url, `${s.publisher || "Source"}${when}`) : span("muted", `${s.publisher || "Source"}${when}`);
+  };
+  const row = (x) => div("hop", el("p", "", `${x.says}.`), el("small", "", from(x)), ...hops(x.then, x.name));
+  // Providers seen only in public records are one line, after what a document says.
+  function hops(list, whose) {
+    const web = list.filter((x) => x.how !== "document");
+    return [
+      ...list.filter((x) => x.how === "document").map(row),
+      web.length ? div("hop", el("p", "", `${whose}${whose.endsWith("s") ? "'" : "'s"} website or email uses ${listOf(web.map((x) => x.name))}.`), el("small", "", from(web[0]))) : null,
+    ].filter(Boolean);
+  }
+  return section(
+    "Further along the chain",
+    el("p", "muted", "What the companies on your list depend on themselves. Each line comes from a published document or a public record. It shows who relies on whom, not that anything has failed."),
+    ...(r.shared || []).slice(0, 2).map((x) => el("p", "", el("strong", "", x.name), ` is used by ${listOf(x.under)}, so one failure there could touch ${x.under.length === 2 ? "both" : "all of them"}.`)),
+    ...names.map(({ need, n }) => {
+      const d = details(`${n.name} · ${n.relies.length}`, el("p", "muted", `You would meet it through ${need.label.toLowerCase()}. ${saidBy(n.name) ? `You named ${n.name} yourself.` : `That you use ${n.name} is suggested by AI, not checked.`}`), ...hops(n.relies, n.name));
+      d.classList.add("further");
+      return d;
+    }),
+    el("small", "muted", "Only companies on Cascade's saved maps can be followed this way, and these lists are not complete."),
+  );
+}
 // ---------- best, baseline and worst case for your own situation ----------
 const daysOf = (n) => `${n} ${n === 1 ? "day" : "days"}`;
 const dollars = (n) => `A$${n.toLocaleString("en-AU")}`;

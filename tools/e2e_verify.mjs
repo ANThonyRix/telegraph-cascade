@@ -4,6 +4,7 @@
 // Headless Chrome: every route at phone, tablet, laptop and desktop sizes in both themes under the production CSP,
 // with accessibility checks and the core journeys (select, scenario, replay, layout, search, detonate, footprint).
 import { readAnswer, combine, nextQuestions } from "../api/_lib/situation.js";
+import { shared } from "../api/_lib/chain.js";
 import { reports as checkableReports } from "../public/assurance.js";
 import { townIn } from "../api/_lib/conditions.js";
 import { loadCascades } from "../api/_lib/detonate.js";
@@ -67,7 +68,7 @@ browser.newContext = async (options) => {
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
 function situationReply({ text, answers, domain }, one = false) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
-  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
+  const read = readAnswer({ answer: JSON.stringify({ needs: [{ ...row("payments", "card payments", ["National Australia Bank", "Commonwealth Bank"]), behind: "electricity" }, { ...row("power", "lights and a sewing machine"), behind: "gas" }], serves: [row("customers", "couples with a date set")] }) });
   const heard = [{ miner: "First", read }, { miner: "Second", read: one ? null : { ...read, needs: read.needs.slice(1) } }];
   const states = answers.map((a) => a.a);
   const lines = combine(heard, loadCascades());
@@ -97,7 +98,7 @@ function situationReply({ text, answers, domain }, one = false) {
         payments: { status: "checked", kind: "port wait", miner: "Countersign Maritime & Delay Risk (#6596)", source: "Port of Melbourne shipping schedule", asOf: "2026-12-28", days: { baseline: 2 }, summary: "Port wait at Port of Melbourne (AUMEL): ~48 h (moderate congestion)." },
       }
     : {};
-  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
+  return { ok: true, about: text, domain: domain || null, answers, states, town: townIn(states[0], [text, ...answers.map((a) => a.a)].join(" ")), ...lines, shared: shared(lines.needs.flatMap((n) => n.names)), agreed: 2, heard: heard.map((h) => ({ miner: h.miner, usable: !!h.read, why: h.read ? null : "Its answer was cut off before the end" })), ask: nextQuestions(heard, states, answers), grid: null, gridRoutes: [], dns, dnsRoutes, delays, calls: [], note: "" };
 }
 const routes = ["/live", "/affected", "/money", "/providers", "/detonate", "/replay", "/footprint", "/calibration", "/developers"];
 const viewports = [
@@ -532,6 +533,10 @@ try {
         assert.match(await page.locator(".panel.right").innerText(), /Public DNS and web check/);
         assert.match(await page.locator(".panel.right").innerText(), /dresses\.example\.com\.au/);
         assert.match(await page.locator(".panel.right").innerText(), /with no source/);
+        // Further along: a company they may rely on opens to what it relies on, each line with where it comes from.
+        const further = page.locator("details.further", { hasText: "Commonwealth Bank" });
+        await further.locator("summary").click();
+        assert.match(await further.innerText(), /website or email uses[\s\S]*Cloudflare[\s\S]*Public DNS/);
         await page.getByRole("button", { name: "VIC", exact: true }).last().click();
         await page.getByRole("button", { name: "Update with my answers" }).click();
         await page.waitForFunction(() => !document.querySelector(".brief.about .chip.toggle"), null, { timeout: 20000 });

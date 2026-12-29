@@ -17,6 +17,7 @@ import { core, listed } from "./entities.js";
 import { LINKED_NAMES } from "./company-links.js";
 import { INCIDENTS } from "./records.js";
 import { townIn } from "./conditions.js";
+import { nodeOf, shared, suppliersOf } from "./chain.js";
 import { latest, candidates } from "./store.js";
 import { withRereads } from "./quotes.js";
 import { applyStanding } from "../../public/core.js";
@@ -195,9 +196,8 @@ export function partialNeeds(data) {
 
 // Where an organisation a miner named stands on the saved maps. The map's own words are used, never the miner's.
 function onRecord(name, cascades) {
-  const asx = listed(name);
   return cascades.flatMap((g) => {
-    const n = g.nodes.find((x) => x.kind === "organisation" && (plain(x.name) === plain(name) || (asx && x.ticker === asx.code)));
+    const n = nodeOf(g, name);
     if (!n) return [];
     // Only a node the map itself counts as a consequence is called affected. A name a link merely touches stays possible.
     const standing = n.depth === 0 ? "origin" : n.standing === "consequence" && n.depth > 0 ? "affected" : "possible";
@@ -287,7 +287,7 @@ export function combine(answers, cascades = [], typed = "") {
           for (const w of s.who) {
             let k = listed(w)?.code || core(w) || plain(w);
             if (!names.has(k)) k = [...names].find(([, n]) => !n.by.includes(s.miner) && sameFirm(n.name, w))?.[0] ?? k;
-            const had = names.get(k) || { name: w, by: [], record: onRecord(w, cascades).sort((a, b) => RANK[a.standing] - RANK[b.standing]) };
+            const had = names.get(k) || { name: w, org: listed(w)?.code || plain(w), by: [], record: onRecord(w, cascades).sort((a, b) => RANK[a.standing] - RANK[b.standing]), relies: key === "needs" ? suppliersOf(w, cascades) : [] };
             if (!had.by.includes(s.miner)) had.by.push(s.miner);
             names.set(k, had);
           }
@@ -700,6 +700,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     town,
     needs,
     serves,
+    shared: shared([...new Map(needs.flatMap((n) => n.names).map((n) => [n.org, n])).values()]),
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
     heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? (h.cut ? "Its answer was cut off, so only part of its list could be read" : "Only the list of possible needs could be read") : h.cut ? "Its answer was cut off before the end" : h.unclear ? "It could not tell what the words describe" : h.ok ? "Its answer could not be read" : "It did not answer" })),
     ask: nextQuestions(heard, states, added, text),
