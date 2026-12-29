@@ -564,30 +564,38 @@ test("situation checks #6762 news only for one user-named organisation outside s
 });
 
 test("news matching rejects market-move 'down'/broad words without operational context and preserves capitals for names like Square", () => {
-  // Broad words (down, attack, delay, fault) alone do not match financial or general news.
+  // Broad words (down, attack, delay, fault) alone and contract-lawsuit or market-move noise do not match.
   for (const h of [
     "FedEx shares down 5% after earnings",
+    "FedEx shares down after service revenue misses",
+    "FedEx breach of contract lawsuit",
+    "GoDaddy stock fell down as hosting revenue slows",
     "FedEx faces political attack over trade tariffs",
     "FedEx delays annual board meeting by a week",
     "Analyst finds fault with FedEx margin forecast",
   ]) {
     assert.equal(isIncidentHeadline(h), false, h);
   }
-  // Accepted alongside operational/tech words (systems, network, service, website, delivery) or strong cyber/outage words.
+  // Accepted alongside operational/tech words (systems, network, service, website, delivery) or strong cyber/outage/data-breach words.
   for (const h of [
     "FedEx network down across regional hubs",
     "GoDaddy website down after DNS fault",
     "Square payment systems down for merchants",
     "FedEx reports parcel delivery delays across Victoria",
     "GoDaddy confirms cyberattack on hosting servers",
+    "FedEx confirms data breach affecting customer records",
+    "LINFOX systems hit by ransomware",
   ]) {
     assert.equal(isIncidentHeadline(h), true, h);
   }
-  // Case-sensitive org match: "Times Square" and lowercase "square" do not count as Square.
+  // Case-sensitive org match: "Times Square" and lowercase "square" do not count as Square; ALL CAPS (LINFOX, FEDEX) is accepted.
   assert.equal(mentionsOrg("Times Square website down after fault", "Square"), false);
+  assert.equal(mentionsOrg("TIMES SQUARE website down after fault", "Square"), false);
   assert.equal(mentionsOrg("Federation Square network outage in Melbourne", "Square"), false);
   assert.equal(mentionsOrg("A square box fell down on the service desk", "Square"), false);
   assert.equal(mentionsOrg("fedex network down in regional hub", "FedEx"), false);
+  assert.equal(mentionsOrg("LINFOX systems hit by ransomware", "Linfox"), true);
+  assert.equal(mentionsOrg("FEDEX network outage hits regional parcels", "FedEx"), true);
   assert.equal(mentionsOrg("Square payment systems down across Australia", "Square"), true);
   assert.equal(mentionsOrg("Outage hits Square checkout service", "Square"), true);
   assert.equal(mentionsOrg("Major FedEx network outage hits deliveries", "FedEx"), true);

@@ -86,7 +86,7 @@ export function promptFor(text, answers = []) {
   ].filter(Boolean).join(" ");
 }
 /** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
-const ANSWER_FORM = 2;
+const ANSWER_FORM = 3;
 /** Part of every saved answer's key, so one made under another question or form is never given back. */
 export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 
@@ -523,25 +523,28 @@ async function portDelays({ states, needs, env, said = "" }) {
 const words = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
 const dayOf = (s) => (/^\d{4}-\d{2}-\d{2}/.test(s || "") ? String(s).slice(0, 10) : null);
 const INTEL_KINDS = ["transport", "software", "payments", "connection", "supplies"];
-const STRONG_INCIDENT = /\b(outage|cyber\w*|breach\w*|ransomware|hack(?:ed|ing|s)?|disrupt\w*|downtime|offline|shutdown|compromis\w*)\b/i;
+const STRONG_INCIDENT = /\b(outage|cyber\w*|ransomware|hack(?:ed|ing|s)?|disrupt\w*|downtime|offline|shutdown|compromis\w*)\b|\b(?:data|security|cyber|privacy|systems?|networks?|account|customer|record|server)\s+breach\w*\b|\bbreach\w*\s+of\s+(?:data|security|systems?|networks?|records?|servers?|accounts?|privacy)\b/i;
+const MARKET_NOISE = /\b(?:shares?|stocks?|profits?|revenues?|earnings?|sales|prices?|margins?|guidance|forecasts?)\s+(?:are\s+|is\s+|were\s+|was\s+|fell\s+|drop\w*\s+|slid\w*\s+|tumbl\w*\s+|slipp\w*\s+|sink\w*\s+|sank\s+|edge\w*\s+|dip\w*\s+|down\b)(?:\s*down\b)?|\b(?:services?|clouds?|networks?|deliver(?:y|ies)|payments?|platforms?|hosting|systems?|websites?|sites?|apps?)\s+(?:revenues?|sales|profits?|earnings?|margins?|growth|units?|divisions?|segments?|sectors?|businesses?)\b/gi;
 const BROAD_INCIDENT = /\b(down|attack\w*|delay\w*|fault\w*|incident\w*)\b/i;
 const TECH_CONTEXT = /\b(systems?|networks?|services?|websites?|sites?|servers?|portals?|platforms?|apps?|checkouts?|payments?|deliver(?:y|ies)|parcels?|hosting|dns|cloud|email)\b/i;
-const HEADLINE_LEAD = /^(The|A|An|At|In|On|By|For|To|Of|With|From|After|Before|Over|Into|Via|How|Why|When|What|Is|Are|Was|Were|Has|Have|Had|Did|Does|Do|Can|Could|Will|Would|Major|Global|Widespread|Massive|Brief|Live|Breaking|Report|Reports|Update|Users|Customers|Merchants|Sellers|Outage|Disruption|Incident|Attack|Hack|Breach|Hits|Affects|Stops)$/;
+const HEADLINE_LEAD = /^(The|A|An|At|In|On|By|For|To|Of|With|From|After|Before|Over|Into|Via|How|Why|When|What|Is|Are|Was|Were|Has|Have|Had|Did|Does|Do|Can|Could|Will|Would|Major|Global|Widespread|Massive|Brief|Live|Breaking|Report|Reports|Update|Users|Customers|Merchants|Sellers|Outage|Disruption|Incident|Attack|Hack|Breach|Hits|Affects|Stops)$/i;
 
-/** True when a headline/snippet describes an operational or cyber incident rather than share moves or general news. */
+/** True when a headline/snippet describes an operational or cyber incident rather than share moves, contract disputes or general news. */
 export function isIncidentHeadline(text) {
   const s = String(text || "");
-  return STRONG_INCIDENT.test(s) || (BROAD_INCIDENT.test(s) && TECH_CONTEXT.test(s));
+  if (STRONG_INCIDENT.test(s)) return true;
+  const cleaned = s.replace(MARKET_NOISE, " ");
+  return BROAD_INCIDENT.test(cleaned) && TECH_CONTEXT.test(cleaned);
 }
 
-/** Case-sensitive whole-word match for an organisation name, guarding single-word Title-Case names (e.g. Square)
- *  against multi-word proper-noun phrases like "Times Square". */
+/** Case-sensitive whole-word match for an organisation name (accepting exact capitals or ALL CAPS),
+ *  guarding single-word Title-Case names (e.g. Square) against multi-word proper-noun phrases like "Times Square". */
 export function mentionsOrg(text, name) {
   const s = String(text || "");
   const n = String(name || "").trim();
   if (!s || !n) return false;
-  const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "g");
+  const variants = [...new Set([n, n.toUpperCase()])].map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?<![A-Za-z0-9])(?:${variants.join("|")})(?![A-Za-z0-9])`, "g");
   const singleTitle = !/\s/.test(n) && /^[A-Z][a-z]+$/.test(n);
   for (const m of s.matchAll(re)) {
     if (!singleTitle) return true;
