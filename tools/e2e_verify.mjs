@@ -324,7 +324,8 @@ try {
         assert.ok(credit.seen, `credit not visible on ${rt} at ${w}x${h}`);
         if ([360, 1280].includes(w) && !process.env.CASCADE_BASE) {
           // Contrast is judged on the settled page, not part way through the panel fading in.
-          await page.evaluate(() => Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {}))));
+          // A redraw part way through can take the fading element away, and its "finished" then never comes, so 2 seconds is the most it waits.
+          await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 2000)), Promise.all(document.querySelector(".scroll").getAnimations({ subtree: true }).filter((x) => x.effect.getTiming().iterations !== Infinity).map((x) => x.finished.catch(() => {})))]));
           await page.evaluate(axe);
           const issues = await page.evaluate(async () =>
             (await window.axe.run(document)).violations.map((v) => [v.id, v.nodes.slice(0, 3).map((n) => n.target.join(" "))]),
