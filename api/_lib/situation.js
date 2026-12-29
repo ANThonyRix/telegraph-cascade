@@ -77,7 +77,8 @@ export function promptFor(text, answers = []) {
     "Cover what it sells or works with and who makes or imports that (supplies); how its customers usually pay in this trade, including any lender, insurer, claims system or public funding that pays for them (payments);",
     "who moves its goods or stock in and out, and what kind of carrier (transport); and which regulator or official body it answers to, by its exact name (rules).",
     "Name only organisations you are sure exist and that serve this trade. Do not list general shops or office suppliers.",
-    "Reply with minified JSON only, no markdown:",
+    `If the words are random letters or say nothing about anyone's work, home, study or place, reply only {"unclear":true}. A few plain words such as "cafe owner" are enough to answer.`,
+    "Otherwise reply with minified JSON only, no markdown:",
     `{"needs":[${NEEDS} of {"kind":one of ${UP.join("|")},"what":"max 4 words","who":["0 to 2 real organisations likely to provide it there"],"behind":"what that in turn relies on, max 5 words","if_lost":"first practical thing that breaks and roughly how soon, plain words, max 10 words"}],`,
     `"serves":[2 of {"kind":one of ${DOWN.join("|")},"what":"max 4 words","who":[],"behind":"who relies on those in turn, max 5 words","if_lost":"what these people notice first if the person stops, and how soon, max 10 words"}],`,
     `"ask":[1 of {"q":"one short everyday question whose answer would change this list","options":["","",""]}]}`,
@@ -142,6 +143,9 @@ export function readAnswer(data) {
 }
 
 const unfenced = (data) => String(textOf(data) || "").trim().replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "");
+
+/** True when a miner said the words do not describe anything. It is never read as an answer. */
+export const saysUnclear = (data) => /^\{\s*"unclear"\s*:\s*true\s*\}$/.test(unfenced(data));
 
 /** True when a reply ran into the miner's limit: it says so, or it starts as JSON and never closes. */
 export function cutOff(data) {
@@ -527,7 +531,7 @@ export async function situation({ text, answers = [], domain = "", env = process
   const states = statesIn([about, ...added.map((a) => a.a)].join(". "));
   const prompt = promptFor(about, added);
   const question = `What does this person rely on, and who relies on them: ${about}`;
-  const keep = (data) => !!readAnswer(data);
+  const keep = (data) => !!readAnswer(data) || saysUnclear(data);
   const maps = situationMaps();
   const [one, two, power, coverage, domRes] = await Promise.all([
     ask(MINERS.general, { model: "gemini-router", max_tokens: REPLY_TOKENS, messages: [{ role: "user", content: prompt }] }, { question, env, timeout: 30_000, keep }),
@@ -539,14 +543,18 @@ export async function situation({ text, answers = [], domain = "", env = process
   const heard = [one, two].map((r) => {
     const read = r.ok ? readAnswer(r.data) : null;
     const hints = r.ok && !read ? partialNeeds(r.data) : [];
-    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, read, hints, ok: r.ok, cut: r.ok && !read && cutOff(r.data) };
+    return { miner: r.provenance.miner.name, id: r.provenance.miner.id, read, hints, ok: r.ok, cut: r.ok && !read && cutOff(r.data), unclear: r.ok && saysUnclear(r.data) };
   });
+  // One "unclear" is enough. For "asdf qwerty nothing" the other miner made up a craft brewery, so an answer is no proof
+  // that the words meant something.
+  const unclear = heard.some((h) => h.unclear);
   const { needs, serves } = combine(heard, coverage.maps, [about, ...added.map((a) => a.a)].join(" "));
   const town = townIn(states[0], [about, ...added.map((a) => a.a)].join(" "));
   const portRes = heard.some((h) => h.read) ? await portDelays({ states, needs, env, said: [about, ...added.map((a) => a.a)].join(". ") }) : { delays: {}, call: null };
   const delays = { ...gridDelays(power.grid), ...portRes.delays };
   return {
-    ok: heard.some((h) => h.read),
+    ok: !unclear && heard.some((h) => h.read),
+    unclear,
     about,
     domain: clean,
     answers: added,
@@ -558,7 +566,7 @@ export async function situation({ text, answers = [], domain = "", env = process
     needs,
     serves,
     agreed: [...needs, ...serves].filter((x) => x.agreed).length,
-    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? (h.cut ? "Its answer was cut off, so only part of its list could be read" : "Only the list of possible needs could be read") : h.cut ? "Its answer was cut off before the end" : h.ok ? "Its answer could not be read" : "It did not answer" })),
+    heard: heard.map((h) => ({ miner: h.miner, id: h.id, usable: !!h.read, ...(h.hints.length ? { partialNeeds: h.hints } : {}), why: h.read ? null : h.hints.length ? (h.cut ? "Its answer was cut off, so only part of its list could be read" : "Only the list of possible needs could be read") : h.cut ? "Its answer was cut off before the end" : h.unclear ? "It could not tell what the words describe" : h.ok ? "Its answer could not be read" : "It did not answer" })),
     ask: nextQuestions(heard, states, added),
     grid: power.grid,
     gridRoutes: power.routes,
