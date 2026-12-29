@@ -8,6 +8,7 @@
 //   what the miners suggest   general knowledge, no source, marked with who said it and whether both did
 //   what is on record         an organisation they named that appears in a saved incident map, with that map's own standing
 //   what happened near you    grid events AEMO reported in a state the person gave
+import { createHash } from "node:crypto";
 import { ask } from "./telegraph.js";
 import { MINERS, readPort } from "./capabilities.js";
 import { gridExposure, domainExposure, cleanDomain } from "./footprint.js";
@@ -84,6 +85,10 @@ export function promptFor(text, answers = []) {
     "Use a different kind for each need. Leave who empty when unsure. No figures. Be brief: a reply that runs long is cut off and lost.",
   ].filter(Boolean).join(" ");
 }
+/** Raise when replies are read or lined up differently. A change to the question itself is picked up on its own. */
+const ANSWER_FORM = 2;
+/** Part of every saved answer's key, so one made under another question or form is never given back. */
+export const VERSION = `${ANSWER_FORM}-${createHash("sha256").update(promptFor("?")).digest("hex").slice(0, 8)}`;
 
 // "Telstra" and "Transport for NSW" name an organisation. "Fuel stations", "Banks" and "Local council" describe a kind of one.
 const GENERIC = /^(local|various|other|any|your|the)\b|^(banks?|councils?|customers?|tourists?|parents?|students?|farmers?|suppliers?|wholesalers?|residents?|families|passengers?|patients?|staff|government|police|schools?|utilities|couriers?|insurers?)$/i;
@@ -209,9 +214,55 @@ function knownTo(cascades) {
   return (name) => !!listed(name) || held.has(core(name));
 }
 const spaced = (s) => ` ${plain(s)} `;
+
+// Abbreviations count only in capitals, so "Act" is not the ACT.
+const STATE_FORMS = [
+  [/\bNew South Wales\b/gi, /\bNSW\b/g],
+  [/\bVictorian?\b/gi, /\bVIC\b/g],
+  [/\bQueensland\b/gi, /\bQLD\b/g],
+  [/\bSouth Australian?\b/gi, /\bSA\b/g],
+  [/\bWestern Australian?\b/gi, /\bWA\b/g],
+  [/\bTasmanian?\b/gi, /\bTAS\b/g],
+  [/\bAustralian Capital Territory\b/gi, /\bACT\b/g],
+  [/\bNorthern Territory\b/gi, /\bNT\b/g],
+];
+/** The state a name says, if it says one, and the name without it. */
+function placed(name) {
+  let rest = String(name).replace(/['’]s\b/g, ""),
+    state = null;
+  STATE_FORMS.forEach((forms, i) => {
+    for (const form of forms) {
+      const without = rest.replace(form, " ");
+      if (without !== rest) (rest = without), (state ??= i);
+    }
+  });
+  return { state, stem: plain(rest).replace(/^the | (of|for)$/g, "") };
+}
+/** "Office of Fair Trading" and "Queensland Office of Fair Trading" are one body. Two states' offices stay two, and a
+ *  name with no state is then left on its own, since it could be either. */
+function oneBody(found) {
+  const at = found.map((n) => (listed(n.name) ? { state: null, stem: n.name } : placed(n.name)));
+  const out = new Map();
+  found.forEach((n, i) => {
+    const { state, stem } = at[i];
+    const states = new Set(at.filter((x) => x.stem === stem && x.state !== null).map((x) => x.state));
+    const k = `${stem}|${state ?? (states.size === 1 ? [...states][0] : "")}`;
+    const had = out.get(k);
+    if (!had) return void out.set(k, { ...n, state, aliases: [n.name] });
+    had.aliases.push(n.name);
+    had.by = [...new Set([...had.by, ...n.by])];
+    had.record = [...had.record, ...n.record.filter((r) => !had.record.some((x) => x.incidentId === r.incidentId && x.node === r.node))];
+    // The fuller name, with its state, is the one shown.
+    if (had.state === null && state !== null) (had.name = n.name), (had.state = state);
+  });
+  return [...out.values()];
+}
 // "Henry Schein Dental" and "Henry Schein Australia" are one firm: the shorter name, of two words or more, opens the longer.
 const sameFirm = (a, b) => {
-  const [short, long] = plain(a).length < plain(b).length ? [plain(a), plain(b)] : [plain(b), plain(a)];
+  // Looked for before the names are cut down, which would lose the capitals of "NSW".
+  if (placed(a).state !== null || placed(b).state !== null) return false;
+  const [x, y] = [core(a), core(b)].map(plain);
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
   return short.includes(" ") && `${long} `.startsWith(`${short} `);
 };
 
@@ -231,14 +282,18 @@ export function combine(answers, cascades = [], typed = "") {
         for (const s of said)
           for (const w of s.who) {
             let k = listed(w)?.code || core(w) || plain(w);
-            if (!names.has(k)) k = [...names].find(([, n]) => !n.by.includes(s.miner) && sameFirm(core(n.name), core(w)))?.[0] ?? k;
+            if (!names.has(k)) k = [...names].find(([, n]) => !n.by.includes(s.miner) && sameFirm(n.name, w))?.[0] ?? k;
             const had = names.get(k) || { name: w, by: [], record: onRecord(w, cascades).sort((a, b) => RANK[a.standing] - RANK[b.standing]) };
             if (!had.by.includes(s.miner)) had.by.push(s.miner);
             names.set(k, had);
           }
         const alike = INDUSTRY[kind] && said.some((s) => INDUSTRY[kind][1].test(`${s.what} ${s.behind}`)) ? cascades.filter((g) => g.nodes.some((n) => n.depth === 0 && INDUSTRY[kind][0].test(n.industry || g.seed.sector || ""))) : [];
-        const named = new Set([...names.values()].flatMap((n) => n.record.map((r) => r.incidentId)));
-        for (const n of names.values()) n.open = n.by.length > 1 || n.record.length > 0 || known(n.name) || own.includes(spaced(n.name));
+        const bodies = oneBody([...names.values()]).map(({ aliases, state, ...n }) => ({
+          ...n,
+          record: n.record.sort((a, b) => RANK[a.standing] - RANK[b.standing]),
+          open: n.by.length > 1 || n.record.length > 0 || aliases.some((a) => known(a) || own.includes(spaced(a))),
+        }));
+        const named = new Set(bodies.flatMap((n) => n.record.map((r) => r.incidentId)));
         // Where the services themselves put it, earliest first.
         const at = Math.min(...used.map((a) => a.read[key].findIndex((x) => x.kind === kind)).filter((i) => i >= 0));
         return [{
@@ -247,7 +302,7 @@ export function combine(answers, cascades = [], typed = "") {
           label: KINDS[kind],
           agreed: used.length > 1 ? said.length === used.length : null,
           said: said.map(({ miner, what, behind, ifLost }) => ({ miner, what, behind, ifLost })),
-          names: [...names.values()],
+          names: bodies,
           alike: alike.filter((g) => !named.has(g.incidentId)).map((g) => ({ incidentId: g.incidentId, origin: g.seed.name, start: g.seed.start || null })),
         }];
       })

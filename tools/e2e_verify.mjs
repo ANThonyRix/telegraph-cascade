@@ -163,7 +163,7 @@ async function walk(page) {
   await settle(page);
   assert.match(await page.locator(".panel.right .map-age").innerText(), /^Map updated \d/);
   // Woolworths reported two incidents: they are shown apart, and the lost sales belong to the second.
-  assert.match(await page.locator(".panel.right").innerText(), /Two separate incidents[\s\S]*First incident: [\s\S]*14 million[\s\S]*Second incident: /);
+  assert.match(await page.locator(".panel.right").innerText(), /Two separate incidents[\s\S]*First incident: [\s\S]*14 million[\s\S]*Everyday Rewards members[\s\S]*The Guardian[\s\S]*Second incident: /);
   // Behind "How Cascade knows this": what the map does not show yet, in plain words.
   await page.locator(".panel.right summary", { hasText: "How Cascade knows this" }).click();
   assert.match(await page.locator(".panel.right").innerText(), /What we still don.t know\s+[^\n]*\?/i);
@@ -743,7 +743,7 @@ try {
     assert.equal(await page.getByLabel("What you do").inputValue(), await examples.nth(1).textContent());
     assert.equal(sent.length, 1, "an example asks nothing by itself");
     const form = await page.locator(".panel.left").innerText();
-    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 3 times a day\./);
+    assert.match(form, /two outside AI services, so leave out names and anything private\. It's free for you, up to 6 times a day\./);
     assert.doesNotMatch(form, /miners|#6763|DNS|test USDC/i);
     // A power cut with no sites chosen says what to do.
     await page.goto(`${base}/detonate`, { waitUntil: "domcontentloaded" });
@@ -779,7 +779,7 @@ try {
       });
       if (kind === "offline") return r.abort();
       if (kind === "failed") return r.fulfill({ status: 502, json: { ok: false } });
-      if (kind === "limited") return r.fulfill({ status: 429, json: { ok: false, limited: "You have used your 3 runs of your own situation for today." } });
+      if (kind === "limited") return r.fulfill({ status: 429, json: { ok: false, limited: "You have used your 6 runs of your own situation for today." } });
       return r.fulfill({ json: situationReply(body, kind === "one") });
     });
     await page.route("**/api/situation?*", (r) => r.fulfill({ json: { ok: false } }));
@@ -831,7 +831,7 @@ try {
     }
     // Refused for the day: the reason is shown and nothing offers to try again.
     (await ask("limited", "I cut hair in Hobart"))();
-    await status.getByText("You have used your 3 runs").waitFor();
+    await status.getByText("You have used your 6 runs").waitFor();
     await seen();
     assert.equal(await status.getByRole("button").count(), 0);
     // One answer.

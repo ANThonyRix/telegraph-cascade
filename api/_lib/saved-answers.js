@@ -6,6 +6,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { put } from "@vercel/blob";
 import { readState } from "./blob.js";
+import { VERSION } from "./situation.js";
 
 export const KEPT_FOR = 3 * 3_600_000;
 // With one miner silent, the answer is half of what was asked for, so it is asked again sooner.
@@ -21,9 +22,13 @@ const keyed = (env, label, question) => createHmac("sha256", secretOf(env)).upda
 /** What makes two questions the same: the words, the answers given and the domain, ignoring case and spacing. */
 function fingerprint({ text, answers = [], domain = "" }, env) {
   const question = JSON.stringify([plain(text), answers.map((a) => [plain(a.q), plain(a.a)]), plain(domain)]);
-  return { id: keyed(env, "name", question).toString("hex").slice(0, 32), key: keyed(env, "key", question) };
+  // A saved answer belongs to one version of the question asked and of the answer's form. The count of follow-ups
+  // does not (`asked`), so a new version gives nobody a fresh set of them.
+  const versioned = `${VERSION}|${question}`;
+  const hex = (q) => keyed(env, "name", q).toString("hex").slice(0, 32);
+  return { id: hex(versioned), key: keyed(env, "key", versioned), asked: hex(question) };
 }
-export const idOf = (asked, env = process.env) => fingerprint(asked, env).id;
+export const idOf = (asked, env = process.env) => fingerprint(asked, env).asked;
 const file = (id) => `cascade/answers/${id}.json`;
 
 /** The saved answer for this question, or null. */

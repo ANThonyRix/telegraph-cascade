@@ -33,6 +33,7 @@ const sources = {
   w21: [21, "Distribution centre recovery", newsroom + "21-december-update-on-woolworths-australia.html"],
   w23: [23, "Store delivery update", newsroom + "woolworths-offers-5x-everyday-rewards-points.html"],
   fy: ["2026-08-25", "FY26 results · Appendix 3", investor + "3108623.pdf"],
+  g14: ["2026-12-14", "The Guardian · Woolworths' $180m hit", "https://www.theguardian.com/business/2026/dec/14/woolworths-suffers-180m-hit-after-cyber-attack-as-supermarket-warns-of-further-losses"],
   y14: [14, "Yotpo · Security notice", "https://www.yotpo.com/blog/notice-of-security-incident"],
   y21: [
     21,
@@ -130,8 +131,9 @@ const records = [
       {
         at: "2026-12-04",
         title: "Customer database accessed",
-        text: "Criminals got into a database of about 14 million customer records. Stores and online shopping ran as usual.",
+        text: "Criminals got into a database of about 14 million customer records, including Everyday Rewards members. Stores and online shopping ran as usual.",
         source: { label: "Woolworths notice to the ASX", url: "https://announcements.asx.com.au/asxpdf/20261204/pdf/077gx3xp5414tp.pdf", at: "2026-12-04" },
+        also: { label: "The Guardian", url: "https://www.theguardian.com/business/2026/dec/14/woolworths-suffers-180m-hit-after-cyber-attack-as-supermarket-warns-of-further-losses", at: "2026-12-14" },
       },
       {
         at: "2026-12-08",
@@ -151,7 +153,7 @@ const records = [
       [
         "w4",
         "Customer data accessed",
-        "The affected database held about 14 million Australian records. The number of people affected was still under review.",
+        "The affected database held about 14 million Australian records, including Everyday Rewards members. The number of people affected was still under review.",
       ],
       [
         "w8",
@@ -693,7 +695,7 @@ export const INCIDENTS = records.map(({ paths, timeline, ...r }) => {
     branches,
     scenarios,
     replaySteps,
-    sources: [...new Set([...timeline.map((row) => row[0]), ...(r.id === records[0].id ? ["fy"] : [])])].map(
+    sources: [...new Set([...timeline.map((row) => row[0]), ...(r.id === records[0].id ? ["fy", "g14"] : [])])].map(
       cite,
     ),
     reportedAt: replaySteps[0].at,

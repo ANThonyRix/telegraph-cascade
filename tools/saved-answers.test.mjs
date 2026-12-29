@@ -124,12 +124,12 @@ test("Follow-up answers to a question already answered do not use a run; made-up
   };
   const reply = (a) => [{ q: "Do you sell online?", a }];
   try {
-    for (const text of ["I mend umbrellas", "I sharpen knives", "I repair clocks"]) {
+    for (const text of ["I mend umbrellas", "I sharpen knives", "I repair clocks", "I paint signs", "I bind books", "I fix bikes"]) {
       const r = await post(text);
       assert.equal(r.ok, true, `${text}: ${r.error} ${JSON.stringify(r.calls?.map((c) => c.error))}`);
     }
-    assert.match((await post("I tune pianos")).limited, /3 runs of your own situation/);
-    assert.match((await post("I tune pianos", reply("yes"))).limited, /3 runs/, "answers do not make a new question free");
+    assert.match((await post("I tune pianos")).limited, /6 runs of your own situation/);
+    assert.match((await post("I tune pianos", reply("yes"))).limited, /6 runs/, "answers do not make a new question free");
     const followed = await post("I mend umbrellas", reply("yes"));
     assert.equal(followed.ok, true);
     assert.equal(followed.reusedAt, undefined, "it is asked again, with the answer");
@@ -159,10 +159,29 @@ test("Through the address, two runs with no readable answer are free and the thi
     return JSON.parse(out);
   };
   try {
-    for (let i = 1; i <= 5; i++) assert.match((await post(`I mend kites, try ${i}`)).error, /Neither AI service/, `try ${i}`);
-    assert.match((await post("I mend kites, try 6")).limited, /3 runs of your own situation/);
+    for (let i = 1; i <= 8; i++) assert.match((await post(`I mend kites, try ${i}`)).error, /Neither AI service/, `try ${i}`);
+    assert.match((await post("I mend kites, try 9")).limited, /6 runs of your own situation/);
   } finally {
     globalThis.fetch = real;
     for (const k of Object.keys(set)) delete process.env[k];
   }
+});
+
+test("An answer saved under another prompt or form is not given back, and follow-up rounds are not renewed by it", async () => {
+  const { createHmac } = await import("node:crypto");
+  const { idOf } = await import("../api/_lib/saved-answers.js");
+  const { VERSION, promptFor } = await import("../api/_lib/situation.js");
+  files.clear();
+  await remember(asked, result(), env);
+  const question = JSON.stringify(["i am jane citizen and i sell flowers in geelong", [["which state", "vic"]], "janeflowers.example.com.au"]);
+  const named = (q) => `cascade/answers/${createHmac("sha256", env.CRON_SECRET).update(`name|${q}`).digest("hex").slice(0, 32)}.json`;
+  assert.deepEqual([...files.keys()], [named(`${VERSION}|${question}`)], "the version is part of the file's key");
+  // A file under the name used before the version was part of it is never read.
+  files.set(named(question), [...files.values()][0]);
+  files.delete(named(`${VERSION}|${question}`));
+  assert.equal(await recall(asked, env), null);
+  // The count of follow-ups is kept under the question alone, as before, so a new version gives no fresh rounds.
+  assert.equal(named(question), `cascade/answers/${idOf(asked, env)}.json`);
+  assert.match(VERSION, /^\d+-[a-f0-9]{8}$/);
+  assert.ok(promptFor("?").length > 100);
 });

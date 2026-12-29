@@ -54,7 +54,7 @@ export function incidentsApart(g, meta) {
   return section(
     `${inWords(events.length)} separate incidents`,
     el("p", "muted", `${nameOf(g)} reported these one after the other. This map covers ${events.length === 2 ? "both" : "all of them"}.`),
-    ...events.map((e) => div("finding", div("row", el("strong", "", `${incidentOn(meta, e.at)}: ${e.title}`), el("time", "mono", date(e.at, true))), el("p", "", e.text), link(e.source.url, icon("external", 13), `${e.source.label}, ${date(e.source.at)}`))),
+    ...events.map((e) => div("finding", div("row", el("strong", "", `${incidentOn(meta, e.at)}: ${e.title}`), el("time", "mono", date(e.at, true))), el("p", "", e.text), ...[e.source, e.also].filter(Boolean).map((s) => link(s.url, icon("external", 13), `${s.label}, ${date(s.at)}`)))),
   );
 }
 export function affectedHead(g, meta) {
