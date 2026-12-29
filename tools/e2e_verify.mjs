@@ -35,6 +35,35 @@ const base = process.env.CASCADE_BASE || `http://127.0.0.1:${srv.address().port}
 if (!process.env.CASCADE_BASE) await fetch(`${base}/api/live-feed`).then((r) => r.text()).catch(() => {});
 const chromeBin = ["/usr/bin/google-chrome", process.env.CHROME_PATH].find((p) => p && fs.existsSync(p));
 const browser = await chromium.launch({ executablePath: chromeBin });
+// No page ever prints "null", "undefined" or "NaN". Every page of every journey below is watched as it is drawn: its
+// words, and what a screen reader or a tooltip would say. Code samples are left alone.
+const printed = new Set();
+const openContext = browser.newContext.bind(browser);
+browser.newContext = async (options) => {
+  const ctx = await openContext(options);
+  await ctx.exposeBinding("__printed", ({ page }, text) => printed.add(`${new URL(page.url()).pathname}: ${text}`));
+  await ctx.addInitScript(() => {
+    const bad = /(?<![\w.])(null|undefined|NaN)(?!\w)/;
+    const code = "script, style, pre, code";
+    const said = ["aria-label", "title", "placeholder", "alt", "value"];
+    const look = (node) => {
+      if (node.nodeType === 3) {
+        if (bad.test(node.data) && !node.parentElement?.closest(code)) window.__printed?.(node.data.trim().slice(0, 120));
+        return;
+      }
+      if (node.nodeType !== 1 || node.matches(code)) return;
+      for (const name of said) {
+        const value = node.getAttribute(name);
+        if (value && bad.test(value)) window.__printed?.(`${name}="${value.slice(0, 100)}"`);
+      }
+      node.childNodes.forEach(look);
+    };
+    new MutationObserver((all) => {
+      for (const m of all) m.type === "childList" ? m.addedNodes.forEach(look) : look(m.target);
+    }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: said });
+  });
+  return ctx;
+};
 // What the server returns for a situation, made by the real code from fixed answers, so no miner is asked here.
 function situationReply({ text, answers, domain }, one = false) {
   const row = (kind, what, who = []) => ({ kind, what, who, behind: "something further back", if_lost: "work stops for the day" });
@@ -892,6 +921,23 @@ try {
     assert.doesNotMatch(await you.getAttribute("aria-label"), /Order \d/);
     await ctx.close();
   }
+  // Every incident's own pages, and coming to My situation from one of them.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    if (process.env.CASCADE_OFFLINE === "1") await page.route("https://**/*", (route) => route.abort());
+    for (const { incidentId } of loadCascades())
+      for (const path of ["affected", "money", "replay", "providers"]) {
+        await page.goto(`${base}/${path}?id=${incidentId}`, { waitUntil: "domcontentloaded" });
+        await page.locator("#right .brief").first().waitFor({ state: "attached", timeout: 30000 });
+      }
+    await page.goto(`${base}/affected?id=au-woolworths-dc`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "How could this affect me?" }).click();
+    await page.getByText("You came here from the Woolworths").waitFor();
+    await page.waitForTimeout(500);
+    await ctx.close();
+  }
+  assert.deepEqual([...printed], [], "no page prints null, undefined or NaN");
   console.log("Headless Chrome E2E (4 viewports x 2 themes x 9 routes, guided steps, CSP, axe, journeys, reduced motion): ALL PASSED");
 } finally {
   await browser.close();

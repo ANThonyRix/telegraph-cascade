@@ -199,7 +199,7 @@ function modelView(r, ripple, ctx) {
     });
     const x = p();
     const tip = ownPairBad();
-    live.replaceChildren(
+    live.replaceChildren(...[
       div("case-table", ...rows),
       x.spare != null ? el("p", "muted", `Spare capacity each day: ${x.spare} units.`) : null,
       x.queue == null
@@ -215,7 +215,7 @@ function modelView(r, ripple, ctx) {
       el("p", "muted", "Normal demand continues underneath. This is a queue estimate, not a promise of first-come-first-served or your own delivery time."),
       el("p", "", "Worth asking the provider: how much spare capacity do you hold, and does the quoted surcharge apply to every unit?"),
       el("small", "muted", "What you type stays in this browser and is not sent anywhere."),
-    );
+    ].filter(Boolean));
   };
   const dLabel = (d) => `${Number(d)} ${Number(d) === 1 ? "day" : "days"}`;
   const num = (label, key, more = {}) => {

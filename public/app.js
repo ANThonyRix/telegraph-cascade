@@ -1506,7 +1506,8 @@ function footprintForm() {
   known.classList.add("known");
   // Someone who filled this in before finds it open.
   known.open = !!(state.footprint.result || f.domain || f.suppliers.length || f.customers.length);
-  left.replaceChildren(head("What does your day depend on?", "Say what you do, in your own words. Cascade works out what you rely on, who relies on you, and what has already happened to any of them."), state.footprint.context ? el("p", "muted", `You came here from the ${state.footprint.context.name} incident.`) : null, ...aboutForm(), known);
+  // Handed straight to the page, an absent note would be printed as the word "null".
+  left.replaceChildren(...[head("What does your day depend on?", "Say what you do, in your own words. Cascade works out what you rely on, who relies on you, and what has already happened to any of them."), state.footprint.context ? el("p", "muted", `You came here from the ${state.footprint.context.name} incident.`) : null, ...aboutForm(), known].filter(Boolean));
 }
 
 // ---------- your own situation ----------
