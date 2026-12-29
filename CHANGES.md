@@ -95,6 +95,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `api/_lib/situation.js`, `public/app.js` | An office named with and without its state is one body, and two states' offices stay two. The folded list is now "Other names, suggested by one AI and not checked". |
 | `api/_lib/saved-answers.js`, `api/_lib/situation.js` | A saved answer is kept under the version of the question asked and of the answer's form, so an older one is not shown again. |
 | `api/_lib/records.js`, `public/steps.js` | Woolworths' earlier breach says it included Everyday Rewards members, with the Guardian's report as a source. Both from onchaindc (#24). |
+| `public/styles.css` | On a phone, tapping a company's name on the map opened another company: names ignored taps, so the tap went to a link line or another company's loss halo underneath (tapping Inghams opened Chemist Warehouse). Shown names now open their own company; hidden names, halos, pulses and rings take no taps. Tapping each shown name on the Woolworths map at phone size: 12 of 12 open their own company, from 1 of 14 (AdversarialEval, testing Affected and the map) |
 
 ## New files
 
