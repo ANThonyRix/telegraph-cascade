@@ -126,6 +126,11 @@ test("Woolworths' two incidents stay apart, and its lost sales belong to the sec
   const meta = INCIDENTS.find((i) => i.id === "au-woolworths-dc");
   assert.deepEqual(meta.events.map((e) => [e.at, !!e.loss]), [["2026-12-04", false], ["2026-12-08", true]]);
   assert.ok(meta.events.every((e) => e.source.at >= e.at && e.source.url.startsWith("https://announcements.asx.com.au/")));
+  // The earlier breach, with the Everyday Rewards detail and the Guardian's report of it (onchaindc, #24).
+  assert.match(meta.events[0].text, /14 million customer records, including Everyday Rewards members/);
+  assert.match(meta.events[0].also.url, /^https:\/\/www\.theguardian\.com\/business\/2026\/dec\/14\//);
+  assert.ok(meta.sources.some((s) => s.key === "g14" && s.url === meta.events[0].also.url));
+  assert.match(meta.replaySteps[0].known, /including Everyday Rewards members/);
   assert.deepEqual(["2026-12-04", "2026-12-08", "2026-12-14"].map((d) => incidentOn(meta, d)), ["First incident", "Second incident", null]);
   // The saved figure says the same in Woolworths' own words.
   const origin = snapshot("au-woolworths-dc").nodes.find((n) => n.depth === 0);

@@ -7,7 +7,7 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | File | What changed |
 |---|---|
 | `public/app.js` | The status dot says "Checking" until the server answers and names a missing key only when the server does; a box on the home page; "My company" is now "My situation", in the phone's bar; a plain map until there is something of yours to show; three example sentences; plain words in the form |
-| `api/_lib/budget.js`, `api/situation.js`, `api/_lib/saved-answers.js` | Answers to follow-up questions no longer use one of a visitor's three daily runs (3 rounds a question); their cost still counts |
+| `api/_lib/budget.js`, `api/situation.js`, `api/_lib/saved-answers.js` | Answers to follow-up questions no longer use one of a visitor's daily runs (3 rounds a question); their cost still counts |
 | `public/simulate.js`, `public/find.js` | A power cut with no sites chosen asks where you operate; search lists affected companies first and says when none was |
 | `api/_lib/cascade.js`, `api/_lib/entities.js` | Whole-word name matching, share codes checked, failed quote checks lower the finding |
 | `public/core.js`, `public/app.js`, `public/stage.js`, `public/styles.css` | Replay cut-off, live result kept on screen and named, run limit and kept-map notices, offline source pages shown as text |
@@ -88,8 +88,12 @@ Base: commit `f9cbbf0` (25 December 2026). Each change is its own commit after i
 | `public/app.js`, `public/index.html`, `public/shell.css`, `public/ripple-panel.js`, `api/_lib/situation.js`, `api/_lib/signals.js`, `tools/e2e_verify.mjs`, `tools/situation.test.mjs`, `tools/signals.test.mjs` | From a first run on a phone: the wait and any error stay in view with Try again; the result starts with what you rely on; a shorter, more particular question that fits the general model's 600 tokens, and a cut-off reply says so; contract box folded and three examples on Simulate; free shipping and towns called Port are not sea goods; a note when the publisher's list of notices could not be read |
 | `public/app.js`, `public/ripple-panel.js`, `tools/e2e_verify.mjs` | My situation and the switching what-if printed the word "null" where there was nothing to show, found by NFT KING (nftkingiii); the browser journeys now fail if any page prints "null", "undefined" or "NaN" |
 | `api/_lib/situation.js`, `api/_lib/entities.js`, `api/_lib/company-links.js`, `public/app.js`, `tools/situation.test.mjs` | A name only one AI service gave, with no record in ASX's directory, a saved map or a company document, is folded under "Other names one AI suggested, may not exist". What is most particular to the business is listed first, and the question asks how customers pay, who moves the goods and which regulator it answers to. "If it stopped" lines say what breaks first and how soon, marked as the AI's suggestion. No two follow-up questions are about the same thing, and a yes or no that changes nothing is dropped. |
-| `api/_lib/budget.js`, `api/situation.js`, `tools/budget.test.mjs`, `tools/saved-answers.test.mjs` | A run neither AI service could answer readably no longer uses one of a visitor's three, twice a day at most. Its money is still counted. |
+| `api/_lib/budget.js`, `api/situation.js`, `tools/budget.test.mjs`, `tools/saved-answers.test.mjs` | A run neither AI service could answer readably no longer uses one of a visitor's daily runs, twice a day at most. Its money is still counted. |
 | `public/app.js`, `tools/e2e_verify.mjs` | Woolworths' Affected companies page no longer rebuilds itself, closing what the reader had open, when the notice check answers late. |
+| `api/_lib/budget.js`, `api/situation.js`, `public/app.js`, `docs/TELEGRAPH_SETUP.md` | A visitor may ask about their own situation six times a day, up from three, so a tester can try five prompts. A refused run says which limit was reached. The day's money, run and storage limits are unchanged. |
+| `api/_lib/situation.js`, `public/app.js` | An office named with and without its state is one body, and two states' offices stay two. The folded list is now "Other names, suggested by one AI and not checked". |
+| `api/_lib/saved-answers.js`, `api/_lib/situation.js` | A saved answer is kept under the version of the question asked and of the answer's form, so an older one is not shown again. |
+| `api/_lib/records.js`, `public/steps.js` | Woolworths' earlier breach says it included Everyday Rewards members, with the Guardian's report as a source. Both from onchaindc (#24). |
 
 ## New files
 

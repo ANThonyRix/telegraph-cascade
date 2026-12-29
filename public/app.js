@@ -1519,7 +1519,7 @@ function footprintForm() {
 }
 
 // ---------- your own situation ----------
-const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 3 times a day.";
+const PRIVACY = "Your words go to two outside AI services, so leave out names and anything private. It's free for you, up to 6 times a day.";
 const EXAMPLES = [
   "I sell strawberries at a roadside stand in Western Australia",
   "I run a hair salon in Adelaide and most people pay by card",
@@ -1738,7 +1738,7 @@ function aboutBrief() {
       ...(r.needs.length ? r.needs.map((x) => strand(x)) : [el("p", "muted", "Neither answer listed anything you rely on.")]),
       unsure.length
         ? details(
-            "Other names one AI suggested, may not exist",
+            "Other names, suggested by one AI and not checked",
             el("p", "muted", "Only one of the two gave each of these, and Cascade has no record of it. Check that it exists before you act on it."),
             ...unsure.map((x) => el("p", "", el("strong", "", `${x.label}: `), listOf(x.names))),
           )

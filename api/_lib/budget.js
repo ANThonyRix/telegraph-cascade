@@ -14,7 +14,7 @@ import { INCIDENTS } from "./records.js";
 export const MAX_RESERVATIONS = 30;
 export const MCP_RESERVATIONS = 3;
 /** The most times a day one visitor may have their own situation asked about. A reused answer is not counted. */
-export const VISITOR_SITUATIONS = 3;
+export const VISITOR_SITUATIONS = 6;
 /** Answers to follow-up questions that do not use up one of those, for each question a visitor asks about. */
 export const FOLLOW_UPS = 3;
 /** Runs a day that got no readable answer and so do not count against the visitor. After these they do, so nobody can
@@ -63,12 +63,15 @@ const followsOn = (state, visitor, followUp) => !!followUp && (state.followUps?.
 
 function refusal(state, usd, env, { share, job, reserve, visitor, followUp, writes }) {
   const limit = config(env).dailyLimitUsd;
-  if (visitor && !followsOn(state, visitor, followUp) && (state.visitors?.[visitor] || 0) >= VISITOR_SITUATIONS) return `You have used your ${VISITOR_SITUATIONS} runs of your own situation for today. ${RESET}`;
-  if (!job && (state.before || 0) + (state.writes || 0) + writes > MONTH_WRITES) return "This month's paid requests have been used, which keeps storage inside its free plan. They start again on the 1st.";
+  if (visitor && !followsOn(state, visitor, followUp) && (state.visitors?.[visitor] || 0) >= VISITOR_SITUATIONS) {
+    const rounds = followUp ? ` This question has also had its ${FOLLOW_UPS} rounds of follow-up answers.` : "";
+    return `You have used your ${VISITOR_SITUATIONS} runs of your own situation for today, the limit for one visitor.${rounds} ${RESET}`;
+  }
+  if (!job && (state.before || 0) + (state.writes || 0) + writes > MONTH_WRITES) return "The site's monthly storage limit is reached: this month's paid requests have been used, which keeps storage inside its free plan. They start again on the 1st.";
   // Until the daily job has run, part of the money and one of the runs are kept for it.
   const held = job || state.job ? 0 : reserve;
   const kept = held ? `, and ${held.toFixed(2)} of it is kept for the daily job until it has run (05:00 UTC)` : "";
-  if (state.runs >= MAX_RESERVATIONS - (held ? 1 : 0)) return `Today's ${MAX_RESERVATIONS} paid runs have been used${held ? ", keeping one for the daily job" : ""}. ${RESET}`;
+  if (state.runs >= MAX_RESERVATIONS - (held ? 1 : 0)) return `The site's limit of ${MAX_RESERVATIONS} paid runs a day, for all visitors together, is reached${held ? ", keeping one for the daily job" : ""}. ${RESET}`;
   if (share === "mcp") {
     const own = amount(env.CASCADE_MCP_DAILY_USD, 0.25);
     if (state.mcp.runs >= MCP_RESERVATIONS) return `MCP has used its ${MCP_RESERVATIONS} paid runs for today. ${RESET}`;
@@ -76,7 +79,7 @@ function refusal(state, usd, env, { share, job, reserve, visitor, followUp, writ
       return `MCP may use ${own.toFixed(2)} test USDC a day. ${state.mcp.usd.toFixed(2)} is used or set aside and this may need ${usd.toFixed(2)}, so it was not started. ${RESET}`;
   }
   if (usd <= 0 || state.usd + usd > limit - held + 1e-9)
-    return `Today's spending limit is ${limit.toFixed(2)} test USDC${kept}. ${state.usd.toFixed(2)} is used or set aside and this run may need ${Math.max(0, usd).toFixed(2)}, so it was not started. ${RESET}`;
+    return `The site's daily spending limit is ${limit.toFixed(2)} test USDC for all visitors together${kept}. ${state.usd.toFixed(2)} is used or set aside and this run may need ${Math.max(0, usd).toFixed(2)}, so it was not started. ${RESET}`;
   return null;
 }
 

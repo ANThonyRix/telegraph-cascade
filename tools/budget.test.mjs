@@ -264,18 +264,33 @@ test("Small spends cannot take what the map whose turn it is may need", async ()
   assert.ok(seen >= need, `the job has ${seen} for a map that may need ${need}`);
 });
 
-test("A visitor may ask about their own situation three times a day, and others are not affected", async () => {
+test("A visitor may ask about their own situation six times a day, and others are not affected", async () => {
   clear();
   const { withBudget, VISITOR_SITUATIONS, WRITES } = await instance(40);
   const ask = (visitor) => withBudget(0.06, async () => moment(), env, { visitor, writes: WRITES.situation });
   const mine = [];
-  for (let i = 0; i < 5; i++) mine.push(await ask("aaaa"));
+  assert.equal(VISITOR_SITUATIONS, 6);
+  for (let i = 0; i < VISITOR_SITUATIONS + 2; i++) mine.push(await ask("aaaa"));
   assert.equal(mine.filter((d) => d.ran).length, VISITOR_SITUATIONS);
-  assert.match(mine[4].message, /3 runs of your own situation/);
+  assert.match(mine.at(-1).message, /6 runs of your own situation for today, the limit for one visitor/);
   assert.equal((await ask("bbbb")).ran, true);
   // Other paid requests, such as the storm risk read for the same visit, are not counted against the visitor.
   assert.equal((await withBudget(0.02, async () => moment(), env)).ran, true);
-  assert.deepEqual(count().visitors, { aaaa: 3, bbbb: 1 });
+  assert.deepEqual(count().visitors, { aaaa: 6, bbbb: 1 });
+});
+
+test("A refused run says which limit was reached", async () => {
+  clear();
+  const { withBudget, MAX_RESERVATIONS, MONTH_WRITES } = await instance(51);
+  const today = day();
+  const at = (state) => files.set(`cascade/spend/${today}.json`, { body: JSON.stringify({ usd: 0, runs: 0, before: 0, writes: 0, mcp: { usd: 0, runs: 0 }, ...state }), etag: `"${Math.random()}"` });
+  const why = async (usd) => (await withBudget(usd, async () => moment(), env, {})).message;
+  at({ runs: MAX_RESERVATIONS });
+  assert.match(await why(0.02), /site's limit of 30 paid runs a day, for all visitors together/);
+  at({ usd: 1 });
+  assert.match(await why(0.03), /site's daily spending limit is 1\.00 test USDC for all visitors together/);
+  at({ before: MONTH_WRITES });
+  assert.match(await why(0.04), /site's monthly storage limit/);
 });
 
 test("A month's storage writes have a ceiling that the daily job is not held to", async () => {
@@ -308,20 +323,22 @@ test("Unset, the day limit is 1.50 test USDC and the daily job takes 1.00 of it 
   assert.equal((await withBudget(0.5, async () => new Promise((r) => setTimeout(r, 5)), unset)).ran, true);
 });
 
-test("Answers to a follow-up do not use one of a visitor's three runs, and still cost money", async () => {
+test("Answers to a follow-up do not use one of a visitor's six runs, and still cost money", async () => {
   clear();
   const { withBudget, VISITOR_SITUATIONS, FOLLOW_UPS, WRITES } = await instance(43);
   const ask = (followUp) =>
     withBudget(0.06, async () => moment(), env, { visitor: "aaaa", followUp, writes: WRITES.situation });
   for (let i = 0; i < VISITOR_SITUATIONS; i++) assert.equal((await ask(null)).ran, true);
-  assert.match((await ask(null)).message, /3 runs of your own situation/);
+  assert.match((await ask(null)).message, /6 runs of your own situation/);
   for (let i = 0; i < FOLLOW_UPS; i++) assert.equal((await ask("first-question")).ran, true, `follow-up ${i + 1}`);
-  assert.equal((await ask("first-question")).ran, false, "one question cannot be followed up for ever");
+  const last = await ask("first-question");
+  assert.equal(last.ran, false, "one question cannot be followed up for ever");
+  assert.match(last.message, /has also had its 3 rounds of follow-up answers/);
   assert.deepEqual(count().visitors, { aaaa: VISITOR_SITUATIONS });
   assert.equal(count().runs, VISITOR_SITUATIONS + FOLLOW_UPS, "each is still a paid run of the day");
 });
 
-test("A run with no readable answer does not use one of a visitor's three, twice a day at most, and its money is still counted", async () => {
+test("A run with no readable answer does not use one of a visitor's six, twice a day at most, and its money is still counted", async () => {
   clear();
   const { withBudget, VISITOR_SITUATIONS, FREE_RETRIES, WRITES } = await instance(50);
   const { ask } = await import("../api/_lib/telegraph.js");
@@ -345,13 +362,14 @@ test("A run with no readable answer does not use one of a visitor's three, twice
     );
   try {
     const failed = [];
-    for (let i = 0; i < 8; i++) failed.push(await run("aaaa", false));
+    const most = VISITOR_SITUATIONS + FREE_RETRIES;
+    for (let i = 0; i < most + 3; i++) failed.push(await run("aaaa", false));
     assert.equal(FREE_RETRIES, 2);
-    assert.equal(failed.filter((d) => d.ran).length, VISITOR_SITUATIONS + FREE_RETRIES, "no retrying without end");
-    assert.match(failed[5].message, /3 runs of your own situation/);
+    assert.equal(failed.filter((d) => d.ran).length, most, "no retrying without end");
+    assert.match(failed[most].message, /6 runs of your own situation/);
     assert.equal(count().visitors.aaaa, VISITOR_SITUATIONS);
-    assert.equal(count().runs, 5);
-    assert.equal(count().usd, 0.05, "every paid call is in the day's money, freed or not");
+    assert.equal(count().runs, most);
+    assert.equal(count().usd, most / 100, "every paid call is in the day's money, freed or not");
     // An answered run always counts. One that throws is treated as unanswered.
     await run("bbbb", true);
     assert.equal(count().visitors.bbbb, 1);

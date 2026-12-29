@@ -6,7 +6,7 @@ import { withDeadline } from "./_lib/telegraph.js";
 import { situation, statesIn } from "./_lib/situation.js";
 import { cleanDomain } from "./_lib/footprint.js";
 import { input, send } from "./_lib/io.js";
-import { COST, WRITES, withBudget } from "./_lib/budget.js";
+import { COST, VISITOR_SITUATIONS, WRITES, withBudget } from "./_lib/budget.js";
 import { nearby, townIn } from "./_lib/conditions.js";
 import { visitorOf } from "./_lib/limits.js";
 import { answeredBefore, idOf, recall, remember } from "./_lib/saved-answers.js";
@@ -49,7 +49,7 @@ async function handle(req, res) {
     const now = await nearby(query.get("near").toUpperCase(), (query.get("place") || "").slice(0, 40));
     return now ? send(res, { ok: true, now }) : send(res, { ok: false, error: "Give an Australian state or territory, such as SA." }, 400);
   }
-  if (req.method !== "POST") return send(res, { ok: true, usage: "POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Three new questions a day for each visitor; the same question within three hours is answered from what was saved." });
+  if (req.method !== "POST") return send(res, { ok: true, usage: `POST { text: what you do, in your own words (5 to 300 characters), answers?: [{ q, a }], domain?: website domain }. Asks two miners, AEMO notices and port wait where relevant, and optional domain checks via Countersign Enrich (#6763) and SkyClaim DNS (#6769): up to 0.06 test USDC (0.08 with a domain). Up to ${VISITOR_SITUATIONS} new questions a day for each visitor; the same question within three hours is answered from what was saved.` });
   let b;
   try {
     b = await input(req);

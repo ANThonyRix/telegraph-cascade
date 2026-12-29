@@ -451,3 +451,22 @@ test("never two questions about the same thing, and no yes or no that changes no
   assert.equal(shown([ask("Which software vendor do you use?"), ask("How do customers pay you?")]).length, 2);
   assert.deepEqual(shown([ask("Which dealer software do you run?")], [{ q: "Which software vendor do you use?", a: "CDK" }]), []);
 });
+
+test("an office and the same office with its state are one body, and two states' offices stay two", () => {
+  const names = (mine, other) => {
+    const read = (who) => readAnswer(chat({ needs: [need("rules", "dealer licence", who)] }));
+    return combine([{ miner: "A", read: read(mine) }, { miner: "B", read: read(other) }], cascades).needs[0].names.map((n) => [n.name, n.by.length, n.open]);
+  };
+  // A live run's two wordings: both services named it, so it is shown openly.
+  for (const [a, b] of [["Queensland Office of Fair Trading", "Office of Fair Trading"], ["Office of Fair Trading", "Office of Fair Trading Queensland"], ["Office of Fair Trading (QLD)", "Queensland Office of Fair Trading"]])
+    assert.deepEqual(names([a], [b]).map((n) => n.slice(1)), [[2, true]], `${a} / ${b}`);
+  assert.equal(names(["Office of Fair Trading"], ["Queensland Office of Fair Trading"])[0][0], "Queensland Office of Fair Trading", "the name with its state is shown");
+  assert.equal(names(["Health Department WA"], ["Health Department"]).length, 1);
+  // Two states' offices are two, however they are worded.
+  assert.deepEqual(names(["Queensland Office of Fair Trading"], ["NSW Office of Fair Trading"]), [["Queensland Office of Fair Trading", 1, false], ["NSW Office of Fair Trading", 1, false]]);
+  assert.deepEqual(names(["Office of Fair Trading Queensland"], ["Office of Fair Trading NSW"]).map((n) => n[1]), [1, 1]);
+  // With two states named, a name with no state could be either, so it joins neither.
+  assert.deepEqual(names(["Office of Fair Trading"], ["Office of Fair Trading Queensland", "Office of Fair Trading NSW"]).map((n) => n[1]), [1, 1, 1]);
+  // "Act" in a title is not the ACT.
+  assert.equal(names(["Fair Trading Act Office"], ["Fair Trading Office"]).length, 2);
+});
